@@ -2222,9 +2222,58 @@ namespace CrossEngineEditor
                     const auto pixel = viewport->ViewportWorldToScreen(position);
                     return QPointF(pixel.m_x, pixel.m_y) / surface->devicePixelRatio();
                 };
-                const auto mode = [](GizmoMode value)
+                const bool windowsInput = qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1;
+                const auto clickAction = [&](const char* toolbar, const QString& text)
                 {
-                    GizmoControlRequestBus::Broadcast(&GizmoControlRequests::SetGizmoMode, value);
+                    auto* bar = window.findChild<QToolBar*>(toolbar);
+                    QAction* action = nullptr;
+                    if (bar)
+                    {
+                        for (auto* item : bar->actions())
+                        {
+                            if (item->text().remove('&') == text)
+                            {
+                                action = item;
+                                break;
+                            }
+                        }
+                    }
+                    auto* button = action ? bar->widgetForAction(action) : nullptr;
+                    if (!button)
+                    {
+                        Check(false, qPrintable(QStringLiteral("missing toolbar button ") + text));
+                        return;
+                    }
+                    int count = 0;
+                    const auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
+                    const bool sent = ClickOnDesktop(button, button->rect().center());
+                    QObject::disconnect(listener);
+                    qInfo("Windows toolbar %s count=%d", qPrintable(text), count);
+                    Check(sent && count == 1, "one action per viewport toolbar click");
+                };
+                const auto mode = [&](GizmoMode value)
+                {
+                    if (windowsInput)
+                    {
+                        clickAction("ViewportHeaderBar", value == GizmoMode::Select ? "Select" : value == GizmoMode::Move ? "Move" :
+                            value == GizmoMode::Rotate ? "Rotate" : "Scale");
+                    }
+                    else
+                    {
+                        GizmoControlRequestBus::Broadcast(&GizmoControlRequests::SetGizmoMode, value);
+                    }
+                };
+                const auto snap = [&](GizmoControlRequests::SnapFlag flag)
+                {
+                    if (windowsInput)
+                    {
+                        clickAction("ViewportHeaderBar", flag == &GizmoSnapSettings::m_gridSnapEnabled ? "Grid snapping" :
+                            flag == &GizmoSnapSettings::m_angleSnapEnabled ? "Angle snapping" : "Scale snapping");
+                    }
+                    else
+                    {
+                        GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, flag);
+                    }
                 };
                 const auto saved = viewport->CameraTransform();
                 const bool wasDirty = window.IsSceneDirty();
@@ -2258,7 +2307,7 @@ namespace CrossEngineEditor
                 GizmoControlRequestBus::BroadcastResult(grid, &GizmoControlRequests::IsSnapEnabled, &GizmoSnapSettings::m_gridSnapEnabled);
                 if (!grid)
                 {
-                    GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, &GizmoSnapSettings::m_gridSnapEnabled);
+                    snap(&GizmoSnapSettings::m_gridSnapEnabled);
                 }
                 frame();
                 UndoSystem::UndoStack* snapshots = nullptr;
@@ -2362,7 +2411,7 @@ namespace CrossEngineEditor
                     "one undo for all drag frames");
                 if (!grid)
                 {
-                    GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, &GizmoSnapSettings::m_gridSnapEnabled);
+                    snap(&GizmoSnapSettings::m_gridSnapEnabled);
                 }
                 for (const bool rotate : { false, true })
                 {
@@ -2374,7 +2423,7 @@ namespace CrossEngineEditor
                     GizmoControlRequestBus::BroadcastResult(enabled, &GizmoControlRequests::IsSnapEnabled, flag);
                     if (!enabled)
                     {
-                        GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, flag);
+                        snap(flag);
                     }
                     mode(rotate ? GizmoMode::Rotate : GizmoMode::Scale);
                     frame();
@@ -2411,7 +2460,7 @@ namespace CrossEngineEditor
                         "one undo restores original product after snapped drag");
                     if (!enabled)
                     {
-                        GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, flag);
+                        snap(flag);
                     }
                 }
                 const auto prior = viewport->CameraTransform();
