@@ -15,6 +15,7 @@
 #include <Window/ViewPaneRegistry.h>
 #include <Window/PaneLayout.h>
 #include <Viewport/GizmoManager.h>
+#include <AzCore/Component/TransformBus.h>
 #include <Viewport/EditorViewportWidget.h>
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
@@ -209,6 +210,7 @@ namespace CrossEngineEditor
         // mark the scene dirty here (P2 dirty tracking).
         if (m_mirrorBridge)
         {
+            m_mirrorBridge->SetRefreshCallback([this] { RefreshFromEngineKeepingState(); });
             m_mirrorBridge->SetDirtyCallback([this]
             {
                 MarkSceneDirty();
@@ -228,6 +230,7 @@ namespace CrossEngineEditor
         // would otherwise call a dead window - review round 1, R3).
         if (m_mirrorBridge)
         {
+            m_mirrorBridge->SetRefreshCallback({});
             m_mirrorBridge->SetDirtyCallback({});
         }
     }
@@ -627,66 +630,96 @@ namespace CrossEngineEditor
 
     // ------------------------------------------------------- entity operations
 
-    AZ::EntityId EditorMainWindow::CreateEngineEntity()
+    bool EditorMainWindow::CanCreateEntity() const
     {
-        // Migration P0: with an engine backend the engine's native scene is the single source
-        // of truth, so creation goes through the mirror contract (rbfx: a bare scene Node)
-        // instead of the O3DE prefab path. The rbfx mirror deliberately returns an invalid id -
-        // the mirror entity is built on the next full re-sync, which RefreshFromEngine runs.
-        AZ::EntityId createdId;
-        if (IEngineBackend* backend = AZ::Interface<IEngineBackend>::Get())
+        auto* backend = AZ::Interface<IEngineBackend>::Get();
+        return backend && m_mirrorBridge && !HasPendingCreate() && backend->GetEntityMirror().CanCreateObject();
+    }
+
+    bool EditorMainWindow::HasPendingCreate() const
+    {
+        return m_mirrorBridge && m_mirrorBridge->HasPendingCreate();
+    }
+
+    void EditorMainWindow::RetryPendingCreate()
+    {
+        if (HasPendingCreate() && !m_mirrorBridge->RetryPendingCreate())
         {
-            createdId = backend->GetEntityMirror().CreateObject(ObjectSpec{});
-            if (m_mirrorBridge)
-            {
-                RefreshFromEngineKeepingState();
-            }
-            // Only an actual engine-side creation dirties the scene.
-            MarkSceneDirty();
+            statusBar()->showMessage(tr("The new native object is still missing from the mirror."), 5000);
         }
-        return createdId;
+    }
+
+    AZ::EntityId EditorMainWindow::CreateUnderSelection(const AZStd::string& type)
+    {
+        const auto parent = m_mirrorBridge ? m_mirrorBridge->FirstSelectedMirrorId() : AZ::EntityId{};
+        return CreateEngineEntity(parent, AZ::Vector3::CreateZero(), type);
+    }
+
+    AZ::EntityId EditorMainWindow::CreateEngineEntity(AZ::EntityId parent, const AZ::Vector3& local, const AZStd::string& type)
+    {
+        if (!m_mirrorBridge)
+        {
+            return AZ::EntityId{};
+        }
+        ObjectSpec spec;
+        spec.m_typeId = type;
+        spec.m_transform = AZ::Transform::CreateTranslation(local);
+        const auto result = m_mirrorBridge->Create(AZStd::move(spec), parent);
+        if (result.m_status != CreateStatus::Created)
+        {
+            statusBar()->showMessage(QString::fromUtf8(result.m_error.c_str()), 5000);
+        }
+        return result.m_entity;
     }
 
     void EditorMainWindow::DeleteSelection()
     {
-        IEngineBackend* backend = AZ::Interface<IEngineBackend>::Get();
-        if (!backend)
+        auto* backend = AZ::Interface<IEngineBackend>::Get();
+        if (!backend || !m_mirrorBridge || HasPendingCreate())
         {
-            // No engine: plain editor-owned entity deletion.
-            AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
-                &AzToolsFramework::ToolsApplicationRequests::DeleteSelected);
             return;
         }
-
-        IEntityMirror& mirror = backend->GetEntityMirror();
-
-        // Engine side first: destroy the engine nodes behind the selected mirror entities
-        // WHILE they still resolve. OnEditorEntityDeleted fires only after editor-side
-        // removal, at which point ResolveNode can no longer find the live entity, so this
-        // must precede DeleteSelected.
         AzToolsFramework::EntityIdList selection;
         AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
             selection, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
-        for (const AZ::EntityId entityId : selection)
+        const AzToolsFramework::EntityIdSet selected(selection.begin(), selection.end());
+        AzToolsFramework::EntityIdList roots;
+        for (auto id : selected)
         {
-            AZ::Entity* entity = nullptr;
-            AZ::ComponentApplicationBus::BroadcastResult(
-                entity, &AZ::ComponentApplicationBus::Events::FindEntity, entityId);
-            if (entity && entity->FindComponent<EngineNodeComponent>())
+            if (!m_mirrorBridge->Key(id))
             {
-                mirror.DestroyObject(entityId);
+                statusBar()->showMessage(tr("The selection contains an object outside the current scene."), 5000);
+                return;
+            }
+            auto ancestor = id;
+            do
+            {
+                AZ::EntityId parent;
+                AZ::TransformBus::EventResult(parent, ancestor, &AZ::TransformBus::Events::GetParentId);
+                ancestor = parent;
+            } while (ancestor.IsValid() && !selected.contains(ancestor));
+            if (!ancestor.IsValid())
+            {
+                roots.push_back(id);
             }
         }
-
-        // Editor-side removal (undoable), then a full re-mirror so ghosts (e.g. unselected
-        // subtree children whose engine nodes went away with their parent) disappear.
-        AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
-            &AzToolsFramework::ToolsApplicationRequests::DeleteSelected);
-        if (m_mirrorBridge)
+        int removed = 0;
+        for (auto id : roots)
         {
+            if (backend->GetEntityMirror().DestroyObject(id) == EditResult::Changed)
+            {
+                ++removed;
+            }
+        }
+        if (removed)
+        {
+            MarkSceneDirty();
             RefreshFromEngineKeepingState();
         }
-        MarkSceneDirty();
+        if (removed != static_cast<int>(roots.size()))
+        {
+            statusBar()->showMessage(tr("Deleted %1 of %2 selected subtrees.").arg(removed).arg(roots.size()), 5000);
+        }
     }
 
     void EditorMainWindow::CutSelection()
@@ -745,6 +778,10 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::PasteSelection()
     {
+        if (HasPendingCreate())
+        {
+            return;
+        }
         IEngineBackend* backend = AZ::Interface<IEngineBackend>::Get();
         if (!backend)
         {
@@ -781,6 +818,10 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::DuplicateSelection()
     {
+        if (HasPendingCreate())
+        {
+            return;
+        }
         // Blender-style duplicate: serialize + paste without touching the clipboard. v1 keeps
         // the same "under the first selected mirror" placement as paste (a duplicate of a node
         // pasted under itself lands as its child - documented v1 simplification).
@@ -926,6 +967,7 @@ namespace CrossEngineEditor
             }
             if (ConfirmSceneReplacement() && mirror.OpenScene({}))
             {
+                m_mirrorBridge->ResetDocument();
                 RefreshFromEngineKeepingState();
                 m_nativeSavePath.clear();
                 SetSceneDocument({});
@@ -1614,15 +1656,9 @@ namespace CrossEngineEditor
 
             actionManager->RegisterAction(
                 AZStd::string(EditorIdentifiers::MainWindowActionContextIdentifier), actionId, properties,
-                [this, backend, typeId = type.m_typeId]
-                {
-                    // Same path as "Empty Node": create through the mirror contract, then a
-                    // full re-mirror (state-keeping) + dirty mark.
-                    backend->GetEntityMirror().CreateObject(
-                        ObjectSpec{ typeId, "", "", AZ::Transform::CreateIdentity() });
-                    RefreshFromEngineKeepingState();
-                    MarkSceneDirty();
-                });
+                [this, typeId = type.m_typeId] { CreateUnderSelection(typeId); });
+            actionManager->InstallEnabledStateCallback(actionId, [this] { return CanCreateEntity(); });
+            actionManager->AddActionToUpdater(AZStd::string(CeeActions::SelectionUpdater), actionId);
             menuManager->AddActionToMenu(createMenuId, actionId, sortKey);
             sortKey += 10;
         }
@@ -1666,6 +1702,7 @@ namespace CrossEngineEditor
                     QMessageBox::warning(this, tr("Open Level"), tr("The scene is invalid or contains unsupported data."));
                     return;
                 }
+                m_mirrorBridge->ResetDocument();
                 RefreshFromEngineKeepingState();
                 m_nativeSavePath.clear();
                 SetSceneDocument(path);

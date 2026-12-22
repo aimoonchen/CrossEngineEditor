@@ -54,6 +54,7 @@ namespace CrossEngineEditor
         // Guard the whole sync: intake + FinishSync fire the property bus per entity, and
         // echoing those writes back to the engine is pure feedback (plus SetDirty pollution).
         m_syncing = true;
+        m_entities.clear();
         AZStd::vector<AZ::Entity*> mirrored;
         backend->GetEntityMirror().SyncToEditor(mirrored);
 
@@ -80,6 +81,10 @@ namespace CrossEngineEditor
                 &EditorEntityContextRequestBus::Events::AddEditorEntity, entity);
             EditorEntityContextRequestBus::Broadcast(
                 &EditorEntityContextRequestBus::Events::FinalizeEditorEntity, entity);
+            if (const auto* component = entity->FindComponent<EngineNodeComponent>())
+            {
+                m_entities.emplace(component->GetNodeHandle(), entity->GetId());
+            }
         }
 
         // All mirror entities are now added and activated; let the backend wire the
@@ -142,7 +147,7 @@ namespace CrossEngineEditor
 
         auto* backend = GetBackend();
         const AZ::EntityId target = FirstSelectedMirrorId();
-        if (!backend || !target.IsValid())
+        if (!backend || m_pending || !target.IsValid())
         {
             return false;
         }
@@ -154,35 +159,123 @@ namespace CrossEngineEditor
         args.push_back(target.ToString());
         args.push_back(assetPath);
         AZStd::vector<AZ::u8> payload;
+        bool assigned = false;
         if (azstricmp(extension.c_str(), ".mat") == 0
             || azstricmp(extension.c_str(), ".material") == 0)
         {
             args.push_back("0");
-            return backend->InvokeCustom("AssignMaterial", args, payload);
+            assigned = backend->InvokeCustom("AssignMaterial", args, payload);
         }
         if (azstricmp(extension.c_str(), ".ani") == 0)
         {
-            return backend->InvokeCustom("AssignAnimation", args, payload);
+            assigned = backend->InvokeCustom("AssignAnimation", args, payload);
         }
-        return false;
+        if (assigned && m_dirtyCallback)
+        {
+            m_dirtyCallback();
+        }
+        return assigned;
+    }
+
+    AZ::EntityId EntityMirrorBridge::Resolve(AZ::u64 key) const
+    {
+        const auto it = m_entities.find(key);
+        return it != m_entities.end() && Key(it->second) == key ? it->second : AZ::EntityId{};
+    }
+
+    AZStd::optional<AZ::u64> EntityMirrorBridge::Key(AZ::EntityId entity) const
+    {
+        AZ::Entity* current = nullptr;
+        AZ::ComponentApplicationBus::BroadcastResult(current, &AZ::ComponentApplicationBus::Events::FindEntity, entity);
+        if (const auto* node = current ? current->FindComponent<EngineNodeComponent>() : nullptr)
+        {
+            const auto it = m_entities.find(node->GetNodeHandle());
+            if (it != m_entities.end() && it->second == entity)
+            {
+                return it->first;
+            }
+        }
+        return {};
+    }
+
+    CreateResult EntityMirrorBridge::Create(ObjectSpec spec, AZ::EntityId parent)
+    {
+        if (m_syncing || m_pending || !GetBackend())
+        {
+            return CreateResult::Reject("Wait for the pending scene refresh.");
+        }
+        spec.m_parent.reset();
+        if (parent.IsValid())
+        {
+            spec.m_parent = Key(parent);
+            if (!spec.m_parent)
+            {
+                return CreateResult::Reject("The requested parent is not in the current scene.");
+            }
+        }
+        auto result = GetBackend()->GetEntityMirror().CreateObject(spec);
+        if (result.m_status == CreateStatus::Rejected)
+        {
+            return result;
+        }
+        m_pending = result.m_key;
+        m_pendingParent = spec.m_parent;
+        if (m_dirtyCallback)
+        {
+            m_dirtyCallback();
+        }
+        if (!RetryPendingCreate())
+        {
+            result.m_entity = AZ::EntityId{};
+            result.m_status = CreateStatus::CreatedPendingMirror;
+            result.m_error = "Native object created. Retry scene synchronization before editing.";
+            return result;
+        }
+        result.m_entity = Resolve(result.m_key);
+        result.m_status = CreateStatus::Created;
+        return result;
+    }
+
+    bool EntityMirrorBridge::RetryPendingCreate()
+    {
+        if (!m_pending || m_syncing)
+        {
+            return false;
+        }
+        if (m_refresh)
+        {
+            m_refresh();
+        }
+        else
+        {
+            RefreshFromEngine();
+        }
+        const auto id = Resolve(*m_pending);
+        if (!id.IsValid())
+        {
+            return false;
+        }
+        if (m_pendingParent)
+        {
+            AZ::EntityId parent;
+            AZ::TransformBus::EventResult(parent, id, &AZ::TransformBus::Events::GetParentId);
+            if (!parent.IsValid() || Key(parent) != m_pendingParent)
+            {
+                return false;
+            }
+        }
+        m_pending.reset();
+        AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
+            &AzToolsFramework::ToolsApplicationRequests::SetSelectedEntities, AzToolsFramework::EntityIdList{ id });
+        return true;
     }
 
     void EntityMirrorBridge::SpawnAssetAtOrigin(const AZStd::string& assetPath)
     {
-        auto* backend = GetBackend();
-        if (!backend)
-        {
-            return;
-        }
-
         ObjectSpec spec;
         spec.m_assetPath = assetPath;
-        spec.m_transform = AZ::Transform::CreateIdentity();
-        backend->GetEntityMirror().CreateObject(spec);
-
-        // The mirror entity is built on the next full re-sync (rbfx CreateObject deliberately
-        // returns an invalid id - see RbfxBackend::CreateObject).
-        RefreshFromEngine();
+        const auto result = Create(AZStd::move(spec));
+        AZ_Warning("CrossEngineEditor", result.m_status == CreateStatus::Created, "%s", result.m_error.c_str());
     }
 
     void EntityMirrorBridge::OnEntityTransformChanged(const AzToolsFramework::EntityIdList& entityIds)
@@ -193,7 +286,7 @@ namespace CrossEngineEditor
             return;
         }
 
-        if (m_syncing)
+        if (m_syncing || m_pending)
         {
             return;
         }
@@ -221,7 +314,7 @@ namespace CrossEngineEditor
 
     void EntityMirrorBridge::OnEntityComponentPropertyChanged(AZ::ComponentId componentId)
     {
-        if (m_syncing)
+        if (m_syncing || m_pending)
         {
             return;
         }

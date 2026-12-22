@@ -16,6 +16,7 @@
 #include <Framework/EngineProperty.h>
 
 #include <AzCore/base.h>
+#include <AzCore/std/optional.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Math/Aabb.h>
 #include <AzCore/Math/Transform.h>
@@ -35,7 +36,22 @@ namespace CrossEngineEditor
         AZStd::string m_typeId;    //!< Engine-specific object/type identifier (empty = plain node).
         AZStd::string m_category;  //!< Optional engine object category (rbfx ObjectReflection category).
         AZStd::string m_assetPath; //!< Optional source asset (model/prefab) the new object loads.
-        AZ::Transform m_transform = AZ::Transform::CreateIdentity();
+        AZ::Transform m_transform = AZ::Transform::CreateIdentity(); //!< Local to m_parent at the backend boundary.
+        AZStd::optional<AZ::u64> m_parent; //!< Current native key. Absence requests the default parent.
+    };
+
+    enum class EditResult { Rejected, Unchanged, Changed };
+    enum class CreateStatus { Rejected, CreatedPendingMirror, Created };
+
+    struct CreateResult
+    {
+        CreateStatus m_status = CreateStatus::Rejected;
+        AZ::u64 m_key = 0; //!< Runtime correlation key, only valid within this scene.
+        AZ::EntityId m_entity;
+        AZStd::string m_error;
+
+        static CreateResult Reject(const char* reason) { return { CreateStatus::Rejected, 0, AZ::EntityId{}, reason }; }
+        static CreateResult Pending(AZ::u64 key) { return { CreateStatus::CreatedPendingMirror, key, AZ::EntityId{}, {} }; }
     };
 
     //! One creatable object type, enumerated for the editor's Create menu
@@ -76,11 +92,12 @@ namespace CrossEngineEditor
         //! Godot set). Transform changes do NOT use this; they go through OnEditorTransformChanged.
         virtual void OnEditorPropertyChanged(AZ::EntityId entityId) = 0;
 
-        //! Editor -> engine: create a new engine object; returns the mirror entity id.
-        virtual AZ::EntityId CreateObject(const ObjectSpec& spec) = 0;
+        //! Native mutation and mirror availability are separate results.
+        virtual bool CanCreateObject() const { return true; }
+        virtual CreateResult CreateObject(const ObjectSpec& spec) = 0;
 
         //! Editor -> engine: destroy an engine object by its mirror entity id.
-        virtual void DestroyObject(AZ::EntityId entityId) = 0;
+        virtual EditResult DestroyObject(AZ::EntityId entityId) = 0;
 
         //! CPU-side scene loaded during Initialize, independent of Qt surface exposure.
         virtual bool CanSyncWithoutSurface() const { return false; }

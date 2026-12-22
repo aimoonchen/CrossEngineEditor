@@ -108,12 +108,12 @@ namespace CrossEngineEditor
         // shortcuts via CeeActionsHandler) and the EditorRequests bus contract all delegate to
         // these same methods, so there is exactly one backend path per operation.
 
-        //! Create an empty engine node (root level) through the mirror contract and re-sync.
-        //! Returns the mirror id the backend handed back (rbfx deliberately returns an invalid id;
-        //! the real mirror entity appears after the re-sync).
-        AZ::EntityId CreateEngineEntity();
-        //! Delete the selection: engine nodes destroyed first (while they still resolve), then
-        //! editor-side removal, then a full re-mirror so ghosts disappear.
+        AZ::EntityId CreateEngineEntity(AZ::EntityId parent = AZ::EntityId{},
+            const AZ::Vector3& local = AZ::Vector3::CreateZero(), const AZStd::string& type = {});
+        AZ::EntityId CreateUnderSelection(const AZStd::string& type = {});
+        bool CanCreateEntity() const;
+        bool HasPendingCreate() const;
+        void RetryPendingCreate();
         void DeleteSelection();
         //! Blender-style duplicate: serialize + paste without touching the clipboard.
         void DuplicateSelection();

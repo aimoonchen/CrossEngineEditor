@@ -659,13 +659,10 @@ namespace CrossEngineEditor
         ObjectSpec spec;
         spec.m_assetPath = assetPath.toUtf8().constData();
         spec.m_transform = AZ::Transform::CreateTranslation(hitPoint);
-        backend->GetEntityMirror().CreateObject(spec);
-
-        // The mirror entity for the new object is built on the next full re-sync (rbfx
-        // CreateObject deliberately returns an invalid id).
         if (m_mirrorBridge)
         {
-            m_mirrorBridge->RefreshFromEngine();
+            const auto result = m_mirrorBridge->Create(AZStd::move(spec));
+            AZ_Warning("CrossEngineEditor", result.m_status == CreateStatus::Created, "%s", result.m_error.c_str());
         }
     }
 

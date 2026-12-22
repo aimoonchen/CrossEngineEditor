@@ -1074,28 +1074,35 @@ namespace CrossEngineEditor
         }
     }
 
-    AZ::EntityId RbfxBackend::RbfxEntityMirror::CreateObject(const ObjectSpec& spec)
+    CreateResult RbfxBackend::RbfxEntityMirror::CreateObject(const ObjectSpec& spec)
     {
-        if (!m_state.m_scene)
+        if (!m_state.m_scene || !m_state.m_context)
         {
-            return AZ::EntityId();
+            return CreateResult::Reject("rbfx has no active scene.");
         }
-
-        // A typeId names an engine object type (ObjectReflection category member, see
-        // EnumerateObjectTypes): create the node and give it a component of that type.
-        // Empty typeId = plain node.
-        Urho3D::Node* node = m_state.m_scene->CreateChild(
-            spec.m_typeId.empty() ? "Node" : ea::string(spec.m_typeId.c_str()));
-        if (!spec.m_typeId.empty() && m_state.m_context)
+        Urho3D::Node* parent = spec.m_parent ? m_state.m_scene->GetNode(static_cast<unsigned>(*spec.m_parent))
+                                            : m_state.m_scene.Get();
+        if (!parent || (spec.m_parent && parent->GetID() != *spec.m_parent))
         {
-            node->CreateComponent(Urho3D::StringHash(ea::string(spec.m_typeId.c_str())));
+            return CreateResult::Reject("The rbfx parent is no longer available.");
+        }
+        auto* node = parent->CreateChild(spec.m_typeId.empty() ? "Node" : ea::string(spec.m_typeId.c_str()));
+        if (!node)
+        {
+            return CreateResult::Reject("rbfx did not create a child.");
+        }
+        if (!spec.m_typeId.empty() && !node->CreateComponent(Urho3D::StringHash(ea::string(spec.m_typeId.c_str()))))
+        {
+            node->Remove();
+            return CreateResult::Reject("rbfx could not create the requested component.");
         }
 
         // An asset path (asset drop / prefab spawn) loads the source onto the node: a Model via
         // StaticModel, or a scene/prefab XML instanced under the node (the node stays as a
-        // predictable wrapper). Failure only warns - the node itself is still created.
-        if (!spec.m_assetPath.empty() && m_state.m_context)
+        // predictable wrapper). Roll back the wrapper on failure.
+        if (!spec.m_assetPath.empty())
         {
+            bool loaded = false;
             auto* cache = m_state.m_context->GetSubsystem<Urho3D::ResourceCache>();
             if (cache)
             {
@@ -1106,7 +1113,11 @@ namespace CrossEngineEditor
                 if (model)
                 {
                     auto* staticModel = node->CreateComponent<Urho3D::StaticModel>();
-                    staticModel->SetModel(model);
+                    if (staticModel)
+                    {
+                        staticModel->SetModel(model);
+                        loaded = staticModel->GetModel() == model;
+                    }
                 }
                 else
                 {
@@ -1119,6 +1130,7 @@ namespace CrossEngineEditor
                         if (content)
                         {
                             content->SetParent(node);
+                            loaded = content->GetParent() == node;
                         }
                     }
                     else
@@ -1128,30 +1140,44 @@ namespace CrossEngineEditor
                     }
                 }
             }
+            if (!loaded)
+            {
+                node->Remove();
+                return CreateResult::Reject("rbfx could not instantiate the asset.");
+            }
         }
 
         // Place it using the requested O3DE transform, converted to rbfx.
         AZ::Vector3 pos;
         AZ::Quaternion rot;
         EngineTransformConverter::TransformToEngine(k_space, spec.m_transform, pos, rot);
-        node->SetWorldPosition(Urho3D::Vector3(pos.GetX(), pos.GetY(), pos.GetZ()));
-        node->SetWorldRotation(Urho3D::Quaternion(rot.GetW(), rot.GetX(), rot.GetY(), rot.GetZ()));
-
-        // The engine node now exists; its mirror AZ::Entity is created on the next full
-        // SyncToEditor (v1 re-mirrors the whole scene rather than incrementally adding one
-        // entity). The shell triggers that re-sync from the create/delete UI (migration P0);
-        // returning an invalid id reflects that. A targeted single-entity add can be layered on
-        // later without changing the contract.
-        return AZ::EntityId();
-    }
-
-    void RbfxBackend::RbfxEntityMirror::DestroyObject(AZ::EntityId entityId)
-    {
-        if (Urho3D::Node* node = ResolveNode(entityId))
+        node->SetPosition(Urho3D::Vector3(pos.GetX(), pos.GetY(), pos.GetZ()));
+        node->SetRotation(Urho3D::Quaternion(rot.GetW(), rot.GetX(), rot.GetY(), rot.GetZ()));
+        node->SetScale(spec.m_transform.GetUniformScale());
+        const unsigned key = node->GetID();
+        if (!key || m_state.m_scene->GetNode(key) != node || node->GetParent() != parent)
         {
             node->Remove();
-            m_entityToNode.erase(entityId);
+            return CreateResult::Reject("rbfx could not attach the child.");
         }
+        return CreateResult::Pending(key);
+    }
+
+    EditResult RbfxBackend::RbfxEntityMirror::DestroyObject(AZ::EntityId entityId)
+    {
+        auto* node = ResolveNode(entityId);
+        if (!node || !node->GetParent() || !m_state.m_scene)
+        {
+            return EditResult::Rejected;
+        }
+        const auto key = node->GetID();
+        node->Remove();
+        if (m_state.m_scene->GetNode(key))
+        {
+            return EditResult::Rejected;
+        }
+        m_entityToNode.erase(entityId);
+        return EditResult::Changed;
     }
 
     bool RbfxBackend::RbfxEntityMirror::SaveScene(const AZStd::string& path)

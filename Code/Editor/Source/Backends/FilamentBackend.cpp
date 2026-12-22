@@ -1295,11 +1295,13 @@ namespace CrossEngineEditor
             light->spot_inner_cone_angle, light->spot_outer_cone_angle);
     }
 
-    AZ::EntityId FilamentBackend::FilamentEntityMirror::CreateObject(const ObjectSpec& spec)
+    CreateResult FilamentBackend::FilamentEntityMirror::CreateObject(const ObjectSpec& spec)
     {
-        if (!m_s.engine || !m_s.scene)
+        if (!m_s.engine || !m_s.scene || spec.m_parent || !spec.m_assetPath.empty() ||
+            (!spec.m_typeId.empty() && spec.m_typeId != "empty_node" && spec.m_typeId != "directional" &&
+                spec.m_typeId != "point" && spec.m_typeId != "spot"))
         {
-            return AZ::EntityId();
+            return CreateResult::Reject("Filament supports root nodes and lights in an active scene.");
         }
         auto* e = m_s.engine;
 
@@ -1333,6 +1335,7 @@ namespace CrossEngineEditor
         AZ::Vector3 pos;
         AZ::Quaternion rot;
         EngineTransformConverter::TransformToEngine(k_space, spec.m_transform, pos, rot);
+        created.scale[0] = created.scale[1] = created.scale[2] = spec.m_transform.GetUniformScale();
         created.translation[0] = pos.GetX();
         created.translation[1] = pos.GetY();
         created.translation[2] = pos.GetZ();
@@ -1378,9 +1381,7 @@ namespace CrossEngineEditor
         SetCreatedEntityTransform(stored);
         m_s.scene->addEntity(stored.entity);
 
-        // The mirror entity appears on the next full re-sync (shell refreshes after create),
-        // matching the rbfx v1 contract - return an invalid id.
-        return AZ::EntityId();
+        return CreateResult::Pending(k_createdHandleBit | stored.id);
     }
 
     auto FilamentBackend::FilamentEntityMirror::SetCreatedEntityTransform(
@@ -1408,7 +1409,7 @@ namespace CrossEngineEditor
         tm.setTransform(inst, trs);
     }
 
-    void FilamentBackend::FilamentEntityMirror::DestroyObject(AZ::EntityId entityId)
+    EditResult FilamentBackend::FilamentEntityMirror::DestroyObject(AZ::EntityId entityId)
     {
         if (EngineState::CreatedNode* created = ResolveCreated(entityId))
         {
@@ -1419,13 +1420,13 @@ namespace CrossEngineEditor
             }
             m_s.createdNodes.erase(m_s.createdNodes.begin() +
                 static_cast<ptrdiff_t>(created - m_s.createdNodes.data()));
-            return;
+            return EditResult::Changed;
         }
 
         cgltf_node* node = ResolveNode(entityId);
         if (!node || !m_s.cgltfData)
         {
-            return;
+            return EditResult::Rejected;
         }
         const size_t nodeIndex = static_cast<size_t>(node - m_s.cgltfData->nodes);
 
@@ -1442,19 +1443,25 @@ namespace CrossEngineEditor
                         list[j] = list[j + 1];
                     }
                     --count;
-                    return;
+                    return true;
                 }
             }
+            return false;
         };
+        bool removed = false;
         if (node->parent)
         {
-            removeFromList(node->parent->children, node->parent->children_count, node);
+            removed = removeFromList(node->parent->children, node->parent->children_count, node);
         }
         if (m_s.cgltfData->scene)
         {
-            removeFromList(m_s.cgltfData->scene->nodes, m_s.cgltfData->scene->nodes_count, node);
+            removed |= removeFromList(m_s.cgltfData->scene->nodes, m_s.cgltfData->scene->nodes_count, node);
         }
 
+        if (!removed)
+        {
+            return EditResult::Rejected;
+        }
         // Collect the subtree's render entities and destroy them (scene + components + entity).
         EngineState::DeletedNode dead;
         dead.nodeIndex = nodeIndex;
@@ -1481,6 +1488,7 @@ namespace CrossEngineEditor
             }
         }
         m_s.deletedNodes.push_back(AZStd::move(dead));
+        return EditResult::Changed;
     }
 
     bool FilamentBackend::FilamentEntityMirror::SaveScene(const AZStd::string& path)

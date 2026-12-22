@@ -155,8 +155,8 @@ namespace CrossEngineEditor
             void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) override;
             void OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) override;
             void OnEditorPropertyChanged(AZ::EntityId entityId) override;
-            AZ::EntityId CreateObject(const ObjectSpec& spec) override;
-            void DestroyObject(AZ::EntityId entityId) override;
+            CreateResult CreateObject(const ObjectSpec& spec) override;
+            EditResult DestroyObject(AZ::EntityId entityId) override;
             bool SaveScene(const AZStd::string& path) override;
             const char* GetRecoveryExtension() const override { return "tscn"; }
             AZ::Aabb GetWorldBounds(AZ::EntityId entityId) const override;

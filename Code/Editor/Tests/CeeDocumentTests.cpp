@@ -59,6 +59,7 @@
 #include <MaterialEditor/CeeMaterialToolbar.h>
 #include <QCloseEvent>
 #include <BackendAPI/IEngineBackend.h>
+#include <BackendAPI/IEntityMirror.h>
 #include <BackendAPI/IMaterialSource.h>
 #include <MaterialEditor/CeeMaterialDocument.h>
 #include <MaterialEditor/Vendor/AtomToolsFramework/Util/Util.h>
@@ -1424,6 +1425,12 @@ namespace CrossEngineEditor
             void Rejection(EditorMainWindow& window)
             {
                 Check(!window.IsSceneDirty(), "new scene starts clean");
+                auto* create = AZ::Interface<ActionManagerInternalInterface>::Get()->GetAction("cee.action.entity.create");
+                Check(create && !create->isEnabled(), "Null creation is disabled");
+                auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                const auto rejected = mirror.CreateObject(ObjectSpec{});
+                Check(rejected.m_status == CreateStatus::Rejected && !rejected.m_entity.IsValid() && !rejected.m_error.empty(),
+                    "Null backend supplies a rejection reason");
                 for (bool dirty : { false, true })
                 {
                     if (dirty)
@@ -1435,6 +1442,16 @@ namespace CrossEngineEditor
                     EditorRequests::Bus::BroadcastResult(entity, &EditorRequests::CreateNewEntity, AZ::EntityId{});
                     qInfo("Null create valid=%d dirty=%d -> %d", entity.IsValid(), dirty, window.IsSceneDirty());
                     Check(!entity.IsValid(), "Null rejects entity creation");
+                    const AZ::EntityId missing(1234567);
+                    EditorRequests::Bus::BroadcastResult(entity, &EditorRequests::CreateNewEntityAsChild, missing);
+                    Check(!entity.IsValid(), "missing native parent rejected");
+                    EditorRequests::Bus::BroadcastResult(entity, &EditorRequests::CreateNewEntityAtPosition,
+                        AZ::Vector3::CreateAxisX(), missing);
+                    Check(!entity.IsValid(), "missing positioned parent rejected");
+                    window.DeleteSelection();
+                    window.CutSelection();
+                    window.DuplicateSelection();
+                    Check(!window.HasPendingCreate(), "no retry after rejection");
                     Check(window.IsSceneDirty() == dirty && title == window.windowTitle(), "rejected creation preserves dirty and title");
                 }
                 window.ClearSceneDirty(); // Allow the external close even on the broken baseline.

@@ -100,13 +100,14 @@ namespace CrossEngineEditor
     {
     }
 
-    AZ::EntityId NullBackend::NullEntityMirror::CreateObject(const ObjectSpec& /*spec*/)
+    CreateResult NullBackend::NullEntityMirror::CreateObject(const ObjectSpec&)
     {
-        return AZ::EntityId();
+        return CreateResult::Reject("The Null backend has no native scene.");
     }
 
-    void NullBackend::NullEntityMirror::DestroyObject(AZ::EntityId /*entityId*/)
+    EditResult NullBackend::NullEntityMirror::DestroyObject(AZ::EntityId)
     {
+        return EditResult::Rejected;
     }
 
     // --- Migration batch 1 stubs (rbfx-first; Null backend has no engine scene to operate on) ---

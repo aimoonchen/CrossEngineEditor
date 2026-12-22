@@ -95,6 +95,8 @@ namespace CrossEngineEditor
         bool IsLevelDocumentOpen() override;
         AzFramework::EntityContextId GetEntityContextId() override;
         AZ::EntityId CreateNewEntity(AZ::EntityId parentId) override;
+        AZ::EntityId CreateNewEntityAsChild(AZ::EntityId parentId) override;
+        AZ::EntityId CreateNewEntityAtPosition(const AZ::Vector3& position, AZ::EntityId parentId) override;
         void CloneSelection(bool& handled) override;
         void DeleteSelectedEntities(bool includeDescendants) override;
         AZStd::string GetDefaultEntityIcon() override;

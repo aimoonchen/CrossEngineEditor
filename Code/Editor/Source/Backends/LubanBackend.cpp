@@ -255,21 +255,53 @@ namespace CrossEngineEditor
         out.push_back({ "Luban", "Node", "Node" });
     }
 
-    AZ::EntityId LubanBackend::CreateObject(const ObjectSpec& spec)
+    CreateResult LubanBackend::CreateObject(const ObjectSpec& spec)
     {
-        if (spec.m_assetPath.empty() && (spec.m_typeId.empty() || spec.m_typeId == "Node"))
+        if (!spec.m_assetPath.empty() || (!spec.m_typeId.empty() && spec.m_typeId != "Node") ||
+            (spec.m_parent && !*spec.m_parent) || !spec.m_transform.IsFinite() || spec.m_transform.GetUniformScale() <= 0)
         {
-            m_state->m_runtime->Create(0, ToPose(spec.m_transform));
+            return CreateResult::Reject("Luban requires a transform node with positive uniform scale.");
         }
-        return AZ::EntityId(); // The bridge assigns an editor id during the subsequent re-mirror.
+        const auto key = m_state->m_runtime->Create(spec.m_parent.value_or(0), ToPose(spec.m_transform));
+        if (!key)
+        {
+            return CreateResult::Reject("Luban could not resolve the requested parent.");
+        }
+        for (const auto& node : m_state->m_runtime->Nodes())
+        {
+            if (node.m_id == key && (!spec.m_parent || node.m_parent == *spec.m_parent))
+            {
+                return CreateResult::Pending(key);
+            }
+        }
+        // The runtime allocated a key. Never report an unchanged scene or retry creation.
+        return { CreateStatus::CreatedPendingMirror, key, AZ::EntityId{}, "Luban did not confirm the created hierarchy." };
     }
 
-    void LubanBackend::DestroyObject(AZ::EntityId id)
+    EditResult LubanBackend::DestroyObject(AZ::EntityId id)
     {
-        if (const uint64_t handle = m_state->Handle(id))
+        const auto key = m_state->Handle(id);
+        if (!key)
         {
-            m_state->m_runtime->Destroy(handle);
+            return EditResult::Rejected;
         }
+        const auto nodes = m_state->m_runtime->Nodes();
+        for (const auto& node : nodes)
+        {
+            if (node.m_id == key && node.m_parent)
+            {
+                m_state->m_runtime->Destroy(key);
+                for (const auto& remaining : m_state->m_runtime->Nodes())
+                {
+                    if (remaining.m_id == key)
+                    {
+                        return EditResult::Rejected;
+                    }
+                }
+                return EditResult::Changed;
+            }
+        }
+        return EditResult::Rejected;
     }
 
     void LubanBackend::EnumerateRoot(AZStd::vector<AssetEntryInfo>& out)

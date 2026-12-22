@@ -320,9 +320,21 @@ namespace CrossEngineEditor
         RegisterMainWindowAction(
             k_entityCreate.data(), "Empty Node", "Create an empty engine node and re-sync the mirror", [mainWindow]
             {
-                mainWindow->CreateEngineEntity();
+                mainWindow->CreateUnderSelection();
             },
             "Ctrl+Shift+N");
+        m_actionManagerInterface->InstallEnabledStateCallback(AZStd::string(k_entityCreate),
+            [mainWindow] { return mainWindow->CanCreateEntity(); });
+        m_actionManagerInterface->AddActionToUpdater(AZStd::string(CeeActions::SelectionUpdater), AZStd::string(k_entityCreate));
+        if (!mainWindow->CanCreateEntity())
+        {
+            m_actionManagerInterface->SetActionDescription(AZStd::string(k_entityCreate), "This backend cannot create native nodes.");
+        }
+        RegisterMainWindowAction("cee.action.entity.retry", "Retry Scene Synchronization",
+            "Locate the pending node without creating a second one", [mainWindow] { mainWindow->RetryPendingCreate(); });
+        m_actionManagerInterface->InstallEnabledStateCallback("cee.action.entity.retry",
+            [mainWindow] { return mainWindow->HasPendingCreate(); });
+        m_actionManagerInterface->AddActionToUpdater(AZStd::string(CeeActions::SelectionUpdater), "cee.action.entity.retry");
         RegisterSelectionSensitiveAction(
             k_entityCut.data(), "Cut", "Cut the selected entities to the node clipboard", [mainWindow]
             {
@@ -688,6 +700,7 @@ namespace CrossEngineEditor
 
         submenu(EditMenuIdentifier, EntityCreationMenuIdentifier, 300);
         action(EntityCreationMenuIdentifier, k_entityCreate, 100);
+        action(EditMenuIdentifier, "cee.action.entity.retry", 400);
         action(EditMenuIdentifier, k_entityCut, 500);
         action(EditMenuIdentifier, k_entityCopy, 600);
         action(EditMenuIdentifier, k_entityPaste, 700);

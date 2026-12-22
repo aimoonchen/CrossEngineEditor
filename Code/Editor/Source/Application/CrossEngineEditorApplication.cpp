@@ -11,6 +11,7 @@
 #include <Application/CeeAssetBrowserService.h>
 #include <BackendAPI/IEntityMirror.h>
 #include <Application/EntityMirrorBridge.h>
+#include <AzCore/Component/TransformBus.h>
 #include <Framework/EngineNodeComponent.h>
 #include <Backends/NullBackend.h>
 #if defined(CEE_HAVE_LUBAN)
@@ -573,12 +574,32 @@ namespace CrossEngineEditor
         return AzToolsFramework::GetEntityContextId();
     }
 
-    AZ::EntityId CrossEngineEditorApplication::CreateNewEntity([[maybe_unused]] AZ::EntityId parentId)
+    AZ::EntityId CrossEngineEditorApplication::CreateNewEntity(AZ::EntityId parentId)
     {
-        // Delegate to the create path the Edit menu uses. parentId is intentionally unused: the
-        // mirror contract creates engine nodes at the scene root (no parent in ObjectSpec);
-        // parent-aware creation waits for a real consumer (A4 scope ruling).
-        return m_mainWindow ? m_mainWindow->CreateEngineEntity() : AZ::EntityId();
+        return CreateNewEntityAtPosition(AZ::Vector3::CreateZero(), parentId);
+    }
+
+    AZ::EntityId CrossEngineEditorApplication::CreateNewEntityAsChild(AZ::EntityId parentId)
+    {
+        if (!parentId.IsValid())
+        {
+            return AZ::EntityId{};
+        }
+        const auto child = CreateNewEntity(parentId);
+        if (child.IsValid())
+        {
+            AZ::EntityId currentParent;
+            AZ::TransformBus::EventResult(currentParent, child, &AZ::TransformBus::Events::GetParentId);
+            AzToolsFramework::ToolsApplicationNotificationBus::Broadcast(
+                &AzToolsFramework::ToolsApplicationEvents::EntityCreatedAsChild, child, currentParent);
+        }
+        return child;
+    }
+
+    AZ::EntityId CrossEngineEditorApplication::CreateNewEntityAtPosition(const AZ::Vector3& position, AZ::EntityId parentId)
+    {
+        // Like SandboxIntegration, positions with an explicit parent are already local.
+        return m_mainWindow ? m_mainWindow->CreateEngineEntity(parentId, position) : AZ::EntityId{};
     }
 
     void CrossEngineEditorApplication::CloneSelection(bool& handled)

@@ -70,8 +70,9 @@ namespace CrossEngineEditor
             void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) override;
             void OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) override;
             void OnEditorPropertyChanged(AZ::EntityId entityId) override;
-            AZ::EntityId CreateObject(const ObjectSpec& spec) override;
-            void DestroyObject(AZ::EntityId entityId) override;
+            bool CanCreateObject() const override { return false; }
+            CreateResult CreateObject(const ObjectSpec& spec) override;
+            EditResult DestroyObject(AZ::EntityId entityId) override;
             bool RaycastScene(
                 const AZ::Vector3& rayOrigin,
                 const AZ::Vector3& rayDirection,

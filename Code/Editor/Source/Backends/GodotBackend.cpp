@@ -1282,63 +1282,76 @@ namespace CrossEngineEditor
         }
     }
 
-    AZ::EntityId GodotBackend::GodotEntityMirror::CreateObject(const ObjectSpec& spec)
+    CreateResult GodotBackend::GodotEntityMirror::CreateObject(const ObjectSpec& spec)
     {
         GodotApi& api = m_state.m_api;
-        if (!api.IsValid() || !m_state.m_sceneTree)
+        if (!api.IsValid() || !m_state.m_sceneTree || !spec.m_assetPath.empty() ||
+            (!spec.m_typeId.empty() && spec.m_typeId != "Node3D"))
         {
-            return AZ::EntityId();
+            return CreateResult::Reject("Godot requires an active scene and a Node3D.");
         }
-
-        GodotVariant sceneV = api.Call(m_state.m_sceneTree, "get_current_scene");
-        GDExtensionObjectPtr sceneRoot = api.AsObject(sceneV);
-        if (!sceneRoot)
+        auto* root = api.AsObject(api.Call(m_state.m_sceneTree, "get_current_scene"));
+        auto* parent = spec.m_parent ? api.ObjectFromId(*spec.m_parent) : root;
+        if (!root || !parent || (parent != root && api.AsObject(api.Call(parent, "get_owner")) != root))
         {
-            return AZ::EntityId();
+            return CreateResult::Reject("Cannot edit outside the current Godot scene.");
         }
-
-        const char* className = spec.m_typeId.empty() ? "Node3D" : spec.m_typeId.c_str();
-        GDExtensionObjectPtr node = api.ConstructObject(className);
+        auto* node = api.ConstructObject("Node3D");
         if (!node)
         {
-            return AZ::EntityId();
+            return CreateResult::Reject("Godot could not construct Node3D.");
         }
-        GodotVariant nodeV = api.MakeObject(node);
-        api.Call(sceneRoot, "add_child", &nodeV, 1);
-
-        // Position it (Node3D only) using the requested O3DE transform, converted to Godot.
+        auto child = api.MakeObject(node);
+        api.Call(parent, "add_child", &child, 1);
+        auto owner = api.MakeObject(root);
+        if (api.AsObject(api.Call(node, "get_parent")) != parent)
+        {
+            api.Call(node, "free");
+            return CreateResult::Reject("Godot rejected the parent.");
+        }
+        // PackedScene skips unowned children. Set owner after the ancestor exists.
+        api.Call(node, "set_owner", &owner, 1);
+        const auto key = api.InstanceId(node);
+        if (!key || api.AsObject(api.Call(node, "get_owner")) != root)
+        {
+            api.Call(parent, "remove_child", &child, 1);
+            api.Call(node, "free");
+            return CreateResult::Reject("Godot rejected the scene owner.");
+        }
         float raw[12];
         O3deTransformToGodotRaw(spec.m_transform, raw);
-        GodotVariant tm = api.MakeTransform3D(raw);
-        api.Call(node, "set_global_transform", &tm, 1);
-
-        // The engine node now exists; its mirror AZ::Entity appears on the next SyncToEditor
-        // (the shell calls RefreshFromEngine right after create/delete, and v1 re-mirrors the
-        // whole scene).
-        return AZ::EntityId();
+        auto tm = api.MakeTransform3D(raw);
+        api.Call(node, "set_transform", &tm, 1);
+        return CreateResult::Pending(key);
     }
 
-    void GodotBackend::GodotEntityMirror::DestroyObject(AZ::EntityId entityId)
+    EditResult GodotBackend::GodotEntityMirror::DestroyObject(AZ::EntityId entityId)
     {
-        GodotApi& api = m_state.m_api;
-        GDExtensionObjectPtr node = ResolveNode(entityId);
-        if (!node || !api.IsValid())
+        auto& api = m_state.m_api;
+        if (!api.IsValid() || !m_state.m_sceneTree)
         {
-            return;
+            return EditResult::Rejected;
         }
-
-        // Synchronous delete: detach from the parent, then free immediately. queue_free defers
-        // to end-of-frame, so the follow-up RefreshFromEngine would re-mirror the condemned node
-        // as a ghost entity before it dies. Editor UI actions run outside Main::iteration, so
-        // sync free is safe here (the Godot editor itself memdeletes scene-tree nodes).
-        GodotVariant nodeV = api.MakeObject(node);
-        GDExtensionObjectPtr parent = api.AsObject(api.Call(node, "get_parent"));
-        if (parent)
+        auto* node = ResolveNode(entityId);
+        auto* root = api.AsObject(api.Call(m_state.m_sceneTree, "get_current_scene"));
+        if (!node || !root || node == root || api.AsObject(api.Call(node, "get_owner")) != root)
         {
-            api.Call(parent, "remove_child", &nodeV, 1);
+            return EditResult::Rejected;
+        }
+        auto* parent = api.AsObject(api.Call(node, "get_parent"));
+        if (!parent)
+        {
+            return EditResult::Rejected;
+        }
+        auto child = api.MakeObject(node);
+        api.Call(parent, "remove_child", &child, 1);
+        if (api.AsObject(api.Call(node, "get_parent")))
+        {
+            return EditResult::Rejected;
         }
         api.Call(node, "free");
         m_entityToNode.erase(entityId);
+        return EditResult::Changed;
     }
 
     bool GodotBackend::GodotEntityMirror::SaveScene(const AZStd::string& path)

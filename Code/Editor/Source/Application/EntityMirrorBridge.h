@@ -18,6 +18,8 @@
 #include <AzCore/std/functional.h>
 #include <Framework/EngineProperty.h>
 
+#include <BackendAPI/IEntityMirror.h>
+#include <AzCore/std/containers/unordered_map.h>
 #include <AzToolsFramework/API/ToolsApplicationAPI.h>
 #include <AzToolsFramework/Entity/EditorEntityTransformBus.h>
 #include <AzToolsFramework/UI/PropertyEditor/PropertyEditorAPI.h>
@@ -55,6 +57,14 @@ namespace CrossEngineEditor
         //! Spawn a scene asset (.mdl/.xml) at the origin through the backend, then re-sync
         //! (rbfx_migration.md §3.4: AssetBrowser double-click). Mirrors the viewport drop path
         //! minus the raycast placement.
+        // Creation is synchronous when the native key resolves after a single refresh.
+        CreateResult Create(ObjectSpec spec, AZ::EntityId parent = AZ::EntityId{});
+        AZ::EntityId Resolve(AZ::u64 key) const;
+        AZStd::optional<AZ::u64> Key(AZ::EntityId entity) const;
+        bool HasPendingCreate() const { return m_pending.has_value(); }
+        bool RetryPendingCreate();
+        void ResetDocument() { m_pending.reset(); }
+        void SetRefreshCallback(AZStd::function<void()> callback) { m_refresh = AZStd::move(callback); }
         void SpawnAssetAtOrigin(const AZStd::string& assetPath);
 
         //! First selected entity carrying an EngineNodeComponent (the assign / paste-parent
@@ -89,6 +99,10 @@ namespace CrossEngineEditor
         //! True while SyncFromEngine runs: sync writes (SetParent etc.) must not echo back
         //! to the engine through the property bus.
         bool m_syncing = false;
+        AZStd::unordered_map<AZ::u64, AZ::EntityId> m_entities;
+        AZStd::optional<AZ::u64> m_pending;
+        AZStd::optional<AZ::u64> m_pendingParent;
+        AZStd::function<void()> m_refresh;
 
         //! Scene-dirty callback (see SetDirtyCallback); empty until the main window installs it.
         AZStd::function<void()> m_dirtyCallback;

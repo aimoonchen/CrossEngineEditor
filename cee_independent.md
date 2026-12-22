@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。 |
-| 进行中与下一步 | 开始 A6，IEntityMirror 与后端创建和删除契约正在修改，继续统一各入口，补 A6 拒绝及原生测试。 |
-| 验证证据与阻塞 | 见 6.3。原生配置按 6.2 完整构建中，尚未验收。实际拖靠、混合 DPI 及原生流程未验。 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。 |
+| 进行中与下一步 | 继续 A6 原生属性和变换回读、Luban 进程间验证，A7、B 阶段待验。 |
+| 验证证据与阻塞 | 见 6.3 及三个隔离目录的 evidence/A6。原生完整构建尚未完成。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,10 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A6 创建和删除结果**　2026-12-22。IEntityMirror 保留七个纯虚函数。创建返回原生键、状态、镜像 ID 和诊断。桥接层按当前镜像解父键，拒绝不刷新，原生成功只创建一次，刷新后重定位并选择，待镜像时可从 Edit 重试。按 O/Plugins/ComponentEntityEditorPlugin/SandboxIntegration.cpp:429–455、551 处理显式父级局部坐标，视口投放用根级世界坐标。删除对选中父子去重，返回实际成功数量。Godot 按本地 node.cpp:2303 和 packed_scene.cpp:880 设置 owner。Filament 暂拒绝有父级的创建。
+
+- 旧失败见 A5 的 followup-A6.log。按 6.1 增量构建后执行 `ctest --test-dir build/sandbox-null -C profile --output-on-failure --no-tests=error -R '^sandbox_A6$|^sandbox_A5$|^documents$'` 通过 3/3，见 `build/sandbox-null/evidence/A6/create2.log`、create2-test.log、rejection.log。初次缺测试接口头已修复。A6 已进入常规 CTest。按 A1 的 MSBuild ClCompile 分别单编四个后端。第一次 rbfx 编译需显式构造 EntityId，Filament 初次有返回类型错位，均已修复。见 `build/sandbox-engines/evidence/A6/{config,rbfx-create2}.log`、`build/sandbox-native/evidence/A6/{luban-create,godot-create,filament-create2}.log`。Diligent 委托 Null。真实创建与重读、待镜像异常和批量部分失败仍待验。
 
 **A5 焦点与文档历史**　2026-12-22。移除材质面板两份 QShortcut，主菜单与工具栏动作共用焦点和历史可用性判断。焦点在输入框时只用本地历史，材质操作查活动 UUID，另一份文档的通知只更新自己的修改标记。场景暂禁用。按 6.1 增量构建并运行 `ctest --test-dir build/sandbox-null -C profile -R '^documents$|^sandbox_A5$' --output-on-failure --no-tests=error`。首轮 focus-test.log 的隔离桌面没有激活主窗口，保留三条失败，测试增加激活和焦点断言。最终 `build/sandbox-null/evidence/A5-menu/active.log`、active-test.log、active-documents.log、active-A5.log 通过 2/2，日志只对 b.json 各执行一次撤销、重做。浮动面板和原生材质未验证。
 
