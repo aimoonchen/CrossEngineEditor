@@ -2925,30 +2925,43 @@ namespace CrossEngineEditor
                         Check(name->m_value == "CEE child" && named != secondScene, "Outliner rename changes the native scene");
 
                         auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
-                        auto propertyFields = [inspector]<typename T>(const QString& text)
+                        auto propertyFields = [inspector]<typename T>(const QString& text, qsizetype required)
                         {
-                            QEventLoop settle;
-                            QTimer::singleShot(100, &settle, &QEventLoop::quit);
-                            settle.exec();
-                            QList<T*> fields;
-                            for (auto* label : inspector->findChildren<QLabel*>())
+                            // Selection changes rebuild the Inspector asynchronously.
+                            // Wait for the requested row to finish layout before
+                            // sending the one click. Never repeat an edit on timeout.
+                            QElapsedTimer deadline;
+                            deadline.start();
+                            do
                             {
-                                if (label->isVisible() && label->text() == text)
+                                QEventLoop settle;
+                                QTimer::singleShot(25, &settle, &QEventLoop::quit);
+                                settle.exec();
+                                for (auto* label : inspector->findChildren<QLabel*>())
                                 {
+                                    if (!label->isVisible() || label->text() != text)
+                                    {
+                                        continue;
+                                    }
                                     // DPE reparents columns to a shared scroll surface.
+                                    QList<T*> fields;
                                     const QRect row(label->mapTo(inspector, QPoint()), label->size());
                                     for (auto* field : inspector->findChildren<T*>())
                                     {
                                         const auto y = field->mapTo(inspector, field->rect().center()).y();
-                                        if (field->isVisible() && row.top() <= y && y <= row.bottom())
+                                        if (field->isVisible() && field->isEnabled() && row.top() <= y && y <= row.bottom())
                                         {
                                             fields.push_back(field);
                                         }
                                     }
-                                    break;
+                                    if (fields.size() == required)
+                                    {
+                                        qInfo("Windows Inspector %s ready in %lld ms", qPrintable(text), deadline.elapsed());
+                                        return fields;
+                                    }
                                 }
-                            }
-                            return fields;
+                            } while (deadline.elapsed() < 2500);
+                            return QList<T*>{};
                         };
                         auto expose = [](QWidget* widget)
                         {
@@ -2961,7 +2974,7 @@ namespace CrossEngineEditor
                             }
                             QApplication::processEvents();
                         };
-                        QPointer<QCheckBox> box = propertyFields.operator()<QCheckBox>("Disabled").value(0);
+                        QPointer<QCheckBox> box = propertyFields.operator()<QCheckBox>("Disabled", 1).value(0);
                         if (box)
                         {
                             expose(box);
@@ -2996,7 +3009,7 @@ namespace CrossEngineEditor
                         Check(propertyScene != named, "Inspector toggle changes the native scene");
                         for (int axis = 0; axis < 3; ++axis)
                         {
-                            const auto fields = propertyFields.operator()<QDoubleSpinBox>("Translate");
+                            const auto fields = propertyFields.operator()<QDoubleSpinBox>("Translate", 3);
                             if (fields.size() != 3)
                             {
                                 Check(false, "Inspector exposes three translation coordinates");
