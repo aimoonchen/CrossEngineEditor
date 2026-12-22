@@ -74,6 +74,7 @@
 #include <QCloseEvent>
 #include <BackendAPI/IEngineBackend.h>
 #include <BackendAPI/EngineSession.h>
+#include <Application/EntityMirrorBridge.h>
 #include <MaterialEditor/CeeMaterialPreviewPanel.h>
 #include <BackendAPI/IEntityMirror.h>
 #include <Framework/EngineNodeComponent.h>
@@ -96,6 +97,20 @@
 
 namespace CrossEngineEditor
 {
+    // Withhold the actual window callback, keeping the native writer active.
+    struct MirrorRefreshProbe
+    {
+        static void Delay(EditorMainWindow& window)
+        {
+            window.m_mirrorBridge->SetRefreshCallback([] {});
+        }
+
+        static void Resume(EditorMainWindow& window)
+        {
+            window.m_mirrorBridge->SetRefreshCallback([&window] { window.RefreshFromEngineKeepingState(); });
+        }
+    };
+
     namespace
     {
         using namespace AtomToolsFramework;
@@ -1975,6 +1990,38 @@ namespace CrossEngineEditor
                     window.NewLevel();
                     Check(nodes().size() == 1 && !window.CanEditHistory(false) && !window.CanEditHistory(true),
                         "new Luban scene invalidates document history");
+
+                    auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                    const auto empty = mirror.CaptureScene();
+                    if (nodes().empty())
+                    {
+                        return;
+                    }
+                    const auto deferredRoot = nodes().front()->GetEntityId();
+                    MirrorRefreshProbe::Delay(window);
+                    const auto deferred = window.CreateEngineEntity(deferredRoot);
+                    const auto pending = mirror.CaptureScene();
+                    Check(!deferred.IsValid() && pending != empty && window.HasPendingCreate() &&
+                        window.IsSceneDirty() && !window.CanCreateEntity() && !window.CanEditHistory(false),
+                        "native change stays dirty and blocks edits when refresh is delayed");
+                    Check(!window.CreateEngineEntity(deferredRoot).IsValid() && mirror.CaptureScene() == pending,
+                        "a pending creation cannot be submitted twice");
+                    window.RetryPendingCreate();
+                    Check(window.HasPendingCreate() && mirror.CaptureScene() == pending && window.IsSceneDirty(),
+                        "failed synchronization preserves the original native edit");
+                    MirrorRefreshProbe::Resume(window);
+                    window.RetryPendingCreate();
+                    Check(!window.HasPendingCreate() && nodes().size() == 2 && parent(selected()).IsValid() &&
+                        window.IsSceneDirty() && window.CanCreateEntity() && mirror.CaptureScene() == pending,
+                        "delayed child selected after successful retry without a duplicate");
+
+                    // The scene changes out of band between recording and replay.
+                    // A stale undo must not replace the actual scene with an old snapshot.
+                    Check(window.CreateEngineEntity().IsValid() && window.CanEditHistory(false), "record a new edit after retry");
+                    Check(mirror.RestoreScene(pending), "replace native scene outside history");
+                    window.EditHistory(false);
+                    Check(!window.CanEditHistory(false) && !window.CanEditHistory(true) &&
+                        window.IsSceneDirty() && nodes().size() == 2 && mirror.CaptureScene() == pending, "reject stale native replay and clear unsafe history");
                 }
             }
 

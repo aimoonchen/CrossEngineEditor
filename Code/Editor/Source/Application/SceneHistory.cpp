@@ -131,6 +131,10 @@ namespace CrossEngineEditor
         // invalidate after returning from it, when the command is no longer live.
         if (!m_replayOk)
         {
+            // The backend may have changed outside this history, or a
+            // rollback may have failed. Reconcile the mirror with what
+            // actually survived once the void UndoStack callback has returned.
+            RefreshFromEngine();
             ResetDocument(true);
             return false;
         }

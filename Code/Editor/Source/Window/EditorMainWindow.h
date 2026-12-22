@@ -221,6 +221,7 @@ namespace CrossEngineEditor
         void OnTransformModeCombined();
 
     private:
+        friend struct MirrorRefreshProbe;
         void RegisterBuiltInPanes(CeeAssetBrowserService& assets);
         void BuildStatusBar();
 
