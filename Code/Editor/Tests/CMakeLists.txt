@@ -41,6 +41,27 @@ add_test(NAME invalid_paths COMMAND "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:
 set_tests_properties(invalid_paths PROPERTIES TIMEOUT 80)
 
 if(CEE_ENABLE_LUBAN)
+    # Keep the fixture writer's component registry separate from the DLL under test.
+    add_executable(LubanFormatTests LubanFormatTests.cpp)
+    target_include_directories(LubanFormatTests PRIVATE ../Source)
+    target_include_directories(LubanFormatTests SYSTEM PRIVATE "${CEE_LUBAN_ROOT}/third_party/entt/src")
+    foreach(module IN ITEMS scene asset math core)
+        target_include_directories(LubanFormatTests SYSTEM PRIVATE "${CEE_LUBAN_ROOT}/engine/${module}/include")
+    endforeach()
+    target_compile_definitions(LubanFormatTests PRIVATE NOMINMAX LUBAN_PROFILE=0 LUBAN_PROFILE_MEMORY=0 _ENABLE_EXTENDED_ALIGNED_STORAGE)
+    target_compile_features(LubanFormatTests PRIVATE cxx_std_23)
+    target_compile_options(LubanFormatTests PRIVATE /Zc:__cplusplus /permissive- /utf-8 /EHsc /U_HAS_EXCEPTIONS /Zc:preprocessor /bigobj)
+    foreach(lib IN ITEMS luban_scene luban_asset luban_math luban_core xxhash)
+        target_link_libraries(LubanFormatTests PRIVATE
+            "${CEE_LUBAN_PREBUILT}/lib/$<IF:$<CONFIG:debug>,Debug,RelWithDebInfo>/${lib}.lib")
+    endforeach()
+    set_target_properties(LubanFormatTests PROPERTIES FOLDER Tests RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests/$<CONFIG>")
+    add_dependencies(LubanFormatTests CeeLubanRuntime)
+    add_dependencies(CrossEngineEditor LubanFormatTests)
+    add_test(NAME luban_formats COMMAND "${CMAKE_COMMAND}" -E env
+        --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:CeeLubanRuntime>" "$<TARGET_FILE:LubanFormatTests>")
+    set_tests_properties(luban_formats PROPERTIES TIMEOUT 30 LABELS sandbox)
+
     add_executable(LubanRuntimeTests LubanRuntimeTests.cpp)
     target_include_directories(LubanRuntimeTests PRIVATE ../Source)
     target_compile_features(LubanRuntimeTests PRIVATE cxx_std_23)
