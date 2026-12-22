@@ -4,7 +4,9 @@ param(
     [switch]$Documents,
     [string]$RbfxProject,
     [string]$GodotProject,
-    [string]$FilamentScene
+    [string]$FilamentScene,
+    [string]$VerifyScene,
+    [string]$ExpectedNodes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,11 +19,25 @@ $test = Join-Path $work 'LubanRuntimeTests.exe'
 $scene = Join-Path $work 'scene.lbp'
 & cl.exe /nologo /std:c++latest /EHsc /MD /utf-8 "/I$code/Source" "$code/Tests/LubanRuntimeTests.cpp" "/Fo$work/test.obj" "/Fe$test"
 if ($LASTEXITCODE) { throw "Could not compile Luban tests" }
+if ($VerifyScene -or $ExpectedNodes) {
+    if (!$VerifyScene -or !$ExpectedNodes) { throw 'Specify both -VerifyScene and -ExpectedNodes' }
+    $inputScene = (Resolve-Path -LiteralPath $VerifyScene).Path
+    $manifest = (Resolve-Path -LiteralPath $ExpectedNodes).Path
+    $before = (Get-FileHash -LiteralPath $inputScene).Hash
+    & $test --verify $inputScene $manifest
+    if ($LASTEXITCODE -or $before -ne (Get-FileHash -LiteralPath $inputScene).Hash) {
+        throw "Native read-only check failed for $inputScene"
+    }
+    return
+}
 # Legacy CEE v1 Transform-only scene (three nodes, no persistent keys).
 $legacy = Join-Path $work 'legacy.lbp'
 [IO.File]::WriteAllBytes($legacy, [Convert]::FromBase64String("TEJBUAIAAACh4xEFiefTBQEAAAAzjhr6KgAAAAAAAAAAAAAAM8ysRAAAAABAAAAAQAAAAAcBAAAAAAAAQAAAAAMAAAABAAAAAwAAAHgAAAAbAAAAAAAAAP////8AAAAAAAAAAAAAAAAJAAAAAQAAAAEAAAATAAAAAAAAAAAAAADTWYedsRo0GwEAAAADAAAAAAAAAAAAAAAoAAAAAQAAACgAAAAoAAAAAgAAAFAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAABAAABAwAAAAAAAAAAAAAAAAAAAgD8AAABAAAAAQAAAAEAAAIA/AAAAQAAAQMAAAAAAAAAAAAAAAAAAAIA/AAAAQAAAAEAAAABABQAAAFNjZW5lBgAAAFBhcmVudAQAAABOb2Rl"))
-& $test $scene $legacy
+$expected = Join-Path $work 'nodes.txt'
+& $test --generate $scene $expected $legacy
 if ($LASTEXITCODE) { throw "Native Luban round trip failed" }
+& $test --verify $scene $expected
+if ($LASTEXITCODE) { throw "Native Luban read-only check failed" }
 
 $session = Join-Path $work 'EngineSessionTests.exe'
 & cl.exe /nologo /std:c++latest /EHsc /MD /utf-8 "/I$code/Source" "$code/Tests/EngineSessionTests.cpp" "/Fo$work/session.obj" "/Fe$session"

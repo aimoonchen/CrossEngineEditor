@@ -5,7 +5,7 @@ set(ENV{PATH} "${bin_native};$ENV{PATH}")
 string(RANDOM LENGTH 12 id)
 set(work "${CMAKE_CURRENT_BINARY_DIR}/Luban project ${id}")
 file(MAKE_DIRECTORY "${work}")
-execute_process(COMMAND "${FIXTURE}" "${work}/scene.lbp"
+execute_process(COMMAND "${FIXTURE}" --generate "${work}/scene.lbp" "${work}/nodes.txt"
     WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
 set(ENV{QT_FORCE_STDERR_LOGGING} 1)
 set(ENV{CEE_TEST_OUTPUT} "${work}")
@@ -23,3 +23,26 @@ foreach(stage IN ITEMS Luban LubanRead)
         message(FATAL_ERROR "Luban editor failed (${result}) in ${work}. See ${log}\n${output}")
     endif()
 endforeach()
+
+# Verify in a fresh native runtime without Qt, editor mirrors or the save path.
+file(STRINGS "${work}/nodes.txt" nodes)
+list(GET nodes 1 source)
+string(REGEX MATCH "^[0-9]+" source "${source}")
+foreach(key IN ITEMS parent child)
+    file(STRINGS "${work}/keys.ini" value REGEX "^${key}=[0-9]+$")
+    if(NOT value)
+        message(FATAL_ERROR "Missing ${key} key in ${work}")
+    endif()
+    string(REGEX REPLACE "^${key}=" "" ${key} "${value}")
+endforeach()
+# Editor translation (3,-4,5) maps to native Luban (3,5,4).
+file(APPEND "${work}/nodes.txt"
+    "${parent} ${source} 0 0 0 0 0 0 0 1 1 \"Node\"\n"
+    "${child} ${parent} 1 3 5 4 0 0 0 1 1 \"CEE child\"\n")
+file(SHA256 "${work}/scene.lbp" before)
+execute_process(COMMAND "${FIXTURE}" --verify "${work}/scene.lbp" "${work}/nodes.txt"
+    WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
+file(SHA256 "${work}/scene.lbp" after)
+if(NOT after STREQUAL before)
+    message(FATAL_ERROR "Read-only verification changed the scene in ${work}")
+endif()

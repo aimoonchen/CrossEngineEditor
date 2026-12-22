@@ -10,20 +10,76 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <algorithm>
+#include <cwchar>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <string>
 #include <vector>
 
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #expr); return 1; } } while (false)
 
+// One line per node in breadth-first sibling order. IDs are decimal uint64_t,
+// followed by disabled, position XYZ, rotation XYZW, scale and a quoted UTF-8 name.
+static int Verify(const wchar_t* file, const wchar_t* expected, CrossEngineEditor::LubanRuntime& runtime)
+{
+    std::ifstream input(std::filesystem::path(file), std::ios::binary | std::ios::ate);
+    CHECK(input && input.tellg() > 0);
+    std::vector<char> product(static_cast<size_t>(input.tellg()));
+    CHECK(input.seekg(0).read(product.data(), static_cast<std::streamsize>(product.size())));
+    CHECK(runtime.Load(product));
+    std::ifstream manifest{ std::filesystem::path(expected) };
+    CHECK(manifest);
+    const auto nodes = runtime.Nodes();
+    CHECK(!nodes.empty());
+    for (const auto& node : nodes)
+    {
+        uint64_t id{}, parent{};
+        bool disabled{};
+        CrossEngineEditor::LubanPose pose;
+        std::string name;
+        CHECK(manifest >> id >> parent >> disabled);
+        for (auto& value : pose.m_position)
+        {
+            CHECK(manifest >> value);
+        }
+        for (auto& value : pose.m_rotation)
+        {
+            CHECK(manifest >> value);
+        }
+        CHECK(manifest >> pose.m_scale >> std::quoted(name));
+        std::printf("Verify node %llu parent %llu %s\n", node.m_id, node.m_parent, node.m_name);
+        CHECK(node.m_id == id && node.m_parent == parent && node.m_disabled == disabled && name == node.m_name);
+        CHECK(std::equal(std::begin(pose.m_position), std::end(pose.m_position), node.m_local.m_position));
+        CHECK(std::equal(std::begin(pose.m_rotation), std::end(pose.m_rotation), node.m_local.m_rotation));
+        CHECK(pose.m_scale == node.m_local.m_scale);
+    }
+    CHECK((manifest >> std::ws).eof());
+    std::puts("Luban read-only verification passed");
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     using namespace CrossEngineEditor;
-    CHECK(argc == 2 || argc == 3);
+    const bool verify = argc > 1 && std::wcscmp(argv[1], L"--verify") == 0;
+    const bool generate = argc > 1 && std::wcscmp(argv[1], L"--generate") == 0;
+    CHECK(verify ? argc == 4 : generate ? (argc == 4 || argc == 5) :
+        ((argc == 2 || argc == 3) && argv[1][0] != L'-'));
     HMODULE library = LoadLibraryW(L"CeeLubanRuntime.dll");
     CHECK(library);
     auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV2"));
     CHECK(create);
     std::unique_ptr<LubanRuntime> runtime(create(L".", 42));
     CHECK(runtime && runtime->Nodes().size() == 1);
+    if (verify)
+    {
+        const int result = Verify(argv[2], argv[3], *runtime);
+        runtime.reset();
+        FreeLibrary(library);
+        return result;
+    }
     const auto root = runtime->Nodes().front().m_id;
     const LubanPose pose{ { 1, 2, -3 }, { 0, 0, 0, 1 }, 2 };
     CHECK(!create(L".", 43));
@@ -96,15 +152,24 @@ int wmain(int argc, wchar_t** argv)
     CHECK(!edited.empty() && runtime->Load(edited));
     CHECK(runtime->Nodes().size() == 2);
     FILE* file = nullptr;
-    CHECK(_wfopen_s(&file, argv[1], L"wb") == 0);
+    if (generate)
+    {
+        std::ofstream manifest{ std::filesystem::path(argv[3]) };
+        manifest << root << " 0 0 0 0 0 0 0 0 1 1 \"Scene\"\n"
+                 << child << ' ' << root << " 1 1 2 -3 0 0 0 1 2 \"Parent\"\n"
+                 << leaf << ' ' << child << " 0 1 2 -3 0 0 0 1 2 \"Node\"\n";
+        manifest.close();
+        CHECK(manifest);
+    }
+    CHECK(_wfopen_s(&file, argv[generate ? 2 : 1], L"wb") == 0);
     CHECK(std::fwrite(original.data(), 1, original.size(), file) == original.size());
     CHECK(std::fclose(file) == 0);
     runtime.reset();
     runtime.reset(create(L".", 44));
     CHECK(runtime && runtime->Nodes().size() == 1);
-    if (argc == 3)
+    if (argc == (generate ? 5 : 3))
     {
-        CHECK(_wfopen_s(&file, argv[2], L"rb") == 0);
+        CHECK(_wfopen_s(&file, argv[generate ? 4 : 2], L"rb") == 0);
         std::vector<char> legacy(327);
         CHECK(std::fread(legacy.data(), 1, legacy.size(), file) == legacy.size());
         CHECK(std::fclose(file) == 0);

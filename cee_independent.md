@@ -29,8 +29,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。B2 前置实验 `3594809`。A6 依赖契约检查通过。A6 契约检查 `dbccef1`。变换和属性结果、Luban 两进程编辑与保存重读通过。A6 写回与镜像修复 `22c77a8`。A7 自动回归 Null 11/11、原生 12/12、搬迁、依赖、Luban 冒烟通过。自动报告 `8f1151c`。B1 Luban 属性、改名、变换及共用的创建删除回放自动检查通过。B1 提交 `2897e69`。B2 Luban 子树序列化、复制、换父及回放自动检查通过。B2 提交 `8581638`。B3 首选项搜索、应用和取消自动检查通过。B3 视角、速度及选择计数自动检查通过。B3 首选项 `a390fcc`，相机与状态栏 `7954ba3`。控制台、错误报告及保持活动标签测试通过。B3 控制台及报告 `282da55`。设置导入导出自动检查通过。B3 画笔设置对象及通知、Python 无运行器禁用自动检查通过。A5 工具栏焦点回归通过。B3 设置 `4fa23f7`、画笔终端 `f2f33e2`、A5 回归 `d8a0224`，控制台变量编辑自动检查通过。B3 控制台变量 `3ab2930`，反射资产创建、写盘及反序列化自动检查通过。B3 资产编辑器 `e73bb1c`，A2 资产页资源回归通过。 |
-| 进行中与下一步 | B4 Luban 只读独立重读，Godot 材质保存失败及预览，阶段回归。 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。B2 前置实验 `3594809`。A6 依赖契约检查通过。A6 契约检查 `dbccef1`。变换和属性结果、Luban 两进程编辑与保存重读通过。A6 写回与镜像修复 `22c77a8`。A7 自动回归 Null 11/11、原生 12/12、搬迁、依赖、Luban 冒烟通过。自动报告 `8f1151c`。B1 Luban 属性、改名、变换及共用的创建删除回放自动检查通过。B1 提交 `2897e69`。B2 Luban 子树序列化、复制、换父及回放自动检查通过。B2 提交 `8581638`。B3 首选项搜索、应用和取消自动检查通过。B3 视角、速度及选择计数自动检查通过。B3 首选项 `a390fcc`，相机与状态栏 `7954ba3`。控制台、错误报告及保持活动标签测试通过。B3 控制台及报告 `282da55`。设置导入导出自动检查通过。B3 画笔设置对象及通知、Python 无运行器禁用自动检查通过。A5 工具栏焦点回归通过。B3 设置 `4fa23f7`、画笔终端 `f2f33e2`、A5 回归 `d8a0224`，控制台变量编辑自动检查通过。B3 控制台变量 `3ab2930`，反射资产创建、写盘及反序列化自动检查通过。B3 资产编辑器 `e73bb1c`，A2 资产页资源回归通过。A2 资源 `094b831`，B4 Luban 原生只读五节点清单及错误清单拒绝通过。 |
+| 进行中与下一步 | B4 修复 Godot StandardMaterial3D 保存时资源失效，验证预览与跨进程重读，再做阶段回归。 |
 | 验证证据与阻塞 | A7 仍缺人工和异常路径。B1 仅对 Luban 可保持身份的场景开放，使用完整场景快照，内存开销随场景和历史长度增长。见 6.3。 |
 
 ### 0.2 首次实施先保存现状
@@ -351,6 +351,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**B4 Luban 只读重读**　2026-12-22。在 VS x64 下按脚本 cl 参数构建 `LubanRuntimeTests`。保留原有生成入口，另加 `--generate scene.lbp nodes.txt [legacy.lbp]` 和 `--verify scene.lbp nodes.txt`。清单每行依次是十进制键、父键、禁用位、原生局部位置 XYZ、四元数 XYZW、统一缩放、带双引号的 UTF-8 名称，按广度优先与兄弟顺序。运行 `cmake -DBIN=... -DPROBE=... -DFIXTURE=... -P Code/Editor/Tests/RunLuban.cmake`，两次编辑器进程后以无 Qt 的新进程只读验证，初次清单误用编辑器坐标，按 EngineTransformConverter 确认 (3,-4,5) 对应原生 (3,5,4)，修正后 5 节点通过。`Scripts/cee_smoke_luban.ps1 -Bin $bin -VerifyScene $file -ExpectedNodes $manifest` 只读验证通过，错名反例被拒，两次核对 SHA256 未变。详见原生 `evidence/B4/read-only-ok.log`、`verify-script.log`、`reject-name.log` 与同目录样本。生成的三节点样本也已验证。
 
 **A2 资产页图标**　2026-12-22。B3 的 A5 运行日志报 `:/Cards/img/UI20/Cards/warning.svg` 不存在。核对 AzQtComponents/Components/resources.qrc 后改为已注册的同名 PNG。原生增量构建，`ctest --test-dir build/sandbox-native -C profile -R '^(sandbox_A5|sandbox_godot)$' --output-on-failure` 中 A5 通过，`evidence/B4/asset-warning.log` 无原警告。新增 Godot 项失败另行处理，见 `evidence/B4/godot-before-test.log`。
 
