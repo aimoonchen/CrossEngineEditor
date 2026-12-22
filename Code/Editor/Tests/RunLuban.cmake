@@ -10,19 +10,37 @@ execute_process(COMMAND "${FIXTURE}" --generate "${work}/scene.lbp" "${work}/nod
 set(ENV{QT_FORCE_STDERR_LOGGING} 1)
 set(ENV{CEE_TEST_OUTPUT} "${work}")
 set(args "--engine=luban \"--project=${work}\" --scene=scene.lbp")
-foreach(stage IN ITEMS Luban LubanRead)
+set(stages Luban LubanRead)
+set(frames "[1-9][0-9]*")
+if(CLIPBOARD)
+    set(ENV{CEE_TEST_PRIVATE_CLIPBOARD} 1)
+    set(stages Clipboard)
+    set(frames "[0-9]+") # Noninteractive station, no swap chain.
+endif()
+foreach(stage IN LISTS stages)
     set(ENV{CEE_USER_ROOT} "${work}/user-${stage}")
     set(ENV{CEE_SANDBOX_STAGE} "${stage}")
     set(log "${CMAKE_CURRENT_BINARY_DIR}/sandbox_${stage}.log")
     execute_process(COMMAND "${PROBE}" "${bin_native}" "${args}" "${log}" "CEE Sandbox ${stage} finished" luban "${work}"
         RESULT_VARIABLE result)
+    if(CLIPBOARD AND result EQUAL 77)
+        message(STATUS "SKIP: exclusive Windows clipboard unavailable")
+        return()
+    endif()
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Editor probe failed (${result}) in ${work}. See ${log}")
+    endif()
     file(READ "${log}" output)
-    if(NOT result EQUAL 0 OR NOT output MATCHES "CEE Sandbox ${stage} passed"
-            OR NOT output MATCHES "CEE session luban starts=1 stops=1 frames=[1-9][0-9]* violations=0"
+    if(NOT output MATCHES "CEE Sandbox ${stage} passed"
+            OR NOT output MATCHES "CEE session luban starts=1 stops=1 frames=${frames} violations=0"
             OR output MATCHES "Trace::Assert|Trace::Error|CEE session violation|Sandbox failure")
         message(FATAL_ERROR "Luban editor failed (${result}) in ${work}. See ${log}\n${output}")
     endif()
 endforeach()
+
+if(CLIPBOARD)
+    return()
+endif()
 
 # Verify in a fresh native runtime without Qt, editor mirrors or the save path.
 file(STRINGS "${work}/nodes.txt" nodes)

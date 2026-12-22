@@ -2,6 +2,10 @@
 #include <functional>
 #include "LubanFaults.h"
 #include <QStatusBar>
+#include <QClipboard>
+#include <QTreeView>
+#include <QDropEvent>
+#include <AzToolsFramework/UI/Outliner/EntityOutlinerListModel.hxx>
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
 #include <Application/EditorPaths.h>
@@ -104,6 +108,7 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTimer>
+#include <qt_windows.h>
 
 namespace CrossEngineEditor
 {
@@ -1704,6 +1709,38 @@ namespace CrossEngineEditor
                     historyUndo->trigger();
                     Check(input.text().isEmpty() && historyRedo->isEnabled(), "toolbar retains text target");
                 }
+                const auto click = [&](QWidget* widget, QPoint pos, QAction* action)
+                {
+                    int count = 0;
+                    auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
+                    for (auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease })
+                    {
+                        QMouseEvent event(type, pos, widget->mapToGlobal(pos), Qt::LeftButton,
+                            type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                        QApplication::sendEvent(widget, &event);
+                    }
+                    QObject::disconnect(listener);
+                    Check(count == 1, "exactly one shared QAction triggered by click");
+                };
+                input.setFocus();
+                auto* button = toolbar ? toolbar->widgetForAction(historyRedo) : nullptr;
+                Check(button && button->isVisible(), "visible redo tool button");
+                if (button)
+                {
+                    click(button, button->rect().center(), historyRedo);
+                    Check(input.text() == "edit", "toolbar click redoes focused text");
+                }
+                auto* edit = menus->GetMenu(AZStd::string(EditorIdentifiers::EditMenuIdentifier));
+                if (edit)
+                {
+                    edit->popup(window.mapToGlobal(QPoint(50, 50)));
+                    QApplication::processEvents();
+                    click(edit, edit->actionGeometry(historyUndo).center(), historyUndo);
+                    edit->hide();
+                    Check(input.text().isEmpty(), "menu click undoes focused text");
+                    // No OS foreground activation follows a popup on the hidden desktop.
+                    QApplication::setActiveWindow(window.window());
+                }
                 window.setFocus();
                 Check(QApplication::focusWidget() == &window, "return focus to the scene");
                 Check(!historyUndo->isEnabled() && !historyRedo->isEnabled(), "scene cannot consume other document history");
@@ -1872,6 +1909,51 @@ namespace CrossEngineEditor
                 {
                     GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, &GizmoSnapSettings::m_gridSnapEnabled);
                 }
+                for (const bool rotate : { false, true })
+                {
+                    auto& bridge = MirrorRefreshProbe::Bridge(window);
+                    const auto id = bridge.FirstSelectedMirrorId();
+                    Check(id.IsValid(), "undo retains the gizmo target");
+                    const auto flag = rotate ? &GizmoSnapSettings::m_angleSnapEnabled : &GizmoSnapSettings::m_scaleSnapEnabled;
+                    bool enabled = false;
+                    GizmoControlRequestBus::BroadcastResult(enabled, &GizmoControlRequests::IsSnapEnabled, flag);
+                    if (!enabled)
+                    {
+                        GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, flag);
+                    }
+                    mode(rotate ? GizmoMode::Rotate : GizmoMode::Scale);
+                    frame();
+                    auto* beforeGesture = snapshots ? snapshots->GetTop() : nullptr;
+                    const auto start = rotate ? screen(AZ::Vector3(1.05f * scale, 0.f, 1.05f * scale)) : axis;
+                    const auto finish = rotate ? screen(AZ::Vector3(0.25f * scale, 0.f, 1.46f * scale)) : end;
+                    mouse(QEvent::MouseMove, start, Qt::NoButton);
+                    frame();
+                    mouse(QEvent::MouseButtonPress, start, Qt::LeftButton);
+                    mouse(QEvent::MouseMove, (start + finish) * 0.5, Qt::LeftButton);
+                    frame();
+                    mouse(QEvent::MouseMove, finish, Qt::LeftButton);
+                    frame();
+                    mouse(QEvent::MouseButtonRelease, finish, Qt::LeftButton);
+                    frame();
+                    AZ::Transform local = AZ::Transform::CreateIdentity();
+                    AZ::TransformBus::EventResult(local, id, &AZ::TransformBus::Events::GetLocalTM);
+                    const auto value = rotate ? AZ::RadToDeg(local.GetRotation().GetAngle()) : local.GetUniformScale();
+                    const float steps = rotate ? value / 10.f : value / 0.1f;
+                    qInfo("Snapped %s = %.4f, undo=%d, extra AZ command=%s", rotate ? "angle" : "scale", value,
+                        window.CanEditHistory(false), snapshots && snapshots->GetTop() != beforeGesture && snapshots->GetTop()
+                            ? snapshots->GetTop()->GetName().c_str() : "none");
+                    Check(value > 1.01f && AZ::IsClose(steps, std::round(steps), 0.001f) &&
+                        window.CanEditHistory(false) && snapshots && snapshots->GetTop() == beforeGesture,
+                        rotate ? "angle snap with a single native command" : "scale snap with a single native command");
+                    window.EditHistory(false);
+                    Check(!window.CanEditHistory(false) && window.CanEditHistory(true) && window.IsSceneDirty() == wasDirty &&
+                        AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() == initial,
+                        "one undo restores original product after snapped drag");
+                    if (!enabled)
+                    {
+                        GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, flag);
+                    }
+                }
                 const auto prior = viewport->CameraTransform();
                 mouse(QEvent::MouseMove, center, Qt::NoButton);
                 frame();
@@ -1884,6 +1966,63 @@ namespace CrossEngineEditor
                 frame();
                 Check(!viewport->CameraTransform().IsClose(prior), "mouse pan changes viewport camera");
                 viewport->RestoreCamera(saved);
+            }
+
+            void Clipboard(EditorMainWindow& window)
+            {
+                wchar_t name[256]{};
+                DWORD length{};
+                if (!GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, name, sizeof(name), &length) ||
+                    !_wcsicmp(name, L"WinSta0") || !qEnvironmentVariableIsSet("CEE_TEST_PRIVATE_CLIPBOARD"))
+                {
+                    Check(false, "refuse to replace the interactive clipboard");
+                    return;
+                }
+                auto& bridge = MirrorRefreshProbe::Bridge(window);
+                auto& native = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                const auto before = native.CaptureScene();
+                AzToolsFramework::EntityList entities;
+                EditorEntityContextRequestBus::Broadcast(&EditorEntityContextRequestBus::Events::GetLooseEditorEntities, entities);
+                for (auto* entity : entities)
+                {
+                    if (entity->GetName() == "Node")
+                    {
+                        ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ entity->GetId() });
+                    }
+                }
+                const auto key = bridge.Key(bridge.FirstSelectedMirrorId());
+                Check(key.has_value(), "clipboard source");
+                auto* actions = AZ::Interface<ActionManagerInternalInterface>::Get();
+                const auto shortcut = [&](const char* actionId, Qt::Key letter)
+                {
+                    auto* action = actions->GetAction(actionId);
+                    int count = 0;
+                    auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
+                    QApplication::setActiveWindow(window.window());
+                    window.setFocus();
+                    QKeyEvent press(QEvent::KeyPress, letter, Qt::ControlModifier);
+                    QKeyEvent release(QEvent::KeyRelease, letter, Qt::ControlModifier);
+                    QApplication::sendEvent(&window, &press);
+                    QApplication::sendEvent(&window, &release);
+                    QApplication::processEvents();
+                    QObject::disconnect(listener);
+                    qInfo("Shortcut %s triggered %d", actionId, count);
+                    Check(count == 1, actionId);
+                };
+                const auto serial = GetClipboardSequenceNumber();
+                shortcut("cee.action.entity.copy", Qt::Key_C);
+                Check(EditorMainWindow::HasNodeClipboard() && GetClipboardSequenceNumber() != serial &&
+                    native.CaptureScene() == before && !window.CanEditHistory(false), "Windows clipboard copy changes no scene data");
+                shortcut("cee.action.entity.paste", Qt::Key_V);
+                const auto pasted = native.CaptureScene();
+                Check(pasted != before && bridge.Key(bridge.FirstSelectedMirrorId()) != key, "clipboard paste selects new child");
+                shortcut("cee.action.entity.cut", Qt::Key_X);
+                Check(native.CaptureScene() == before && EditorMainWindow::HasNodeClipboard(), "cut removes only the copy");
+                shortcut("o3de.action.edit.undo", Qt::Key_Z);
+                Check(native.CaptureScene() == pasted, "one undo for cut");
+                shortcut("o3de.action.edit.undo", Qt::Key_Z);
+                Check(native.CaptureScene() == before && !window.IsSceneDirty() && !window.CanEditHistory(false),
+                    "one undo for paste reaches clean document");
             }
 
             void Luban(EditorMainWindow& window, bool readBack)
@@ -2167,6 +2306,47 @@ namespace CrossEngineEditor
                         return;
                     }
                     {
+                        auto* dock = window.GetPaneRegistry().Dock("OutlinerDock");
+                        auto* tree = dock ? dock->findChild<QTreeView*>("m_objectTree") : nullptr;
+                        Check(tree && tree->isVisible(), "visible Outliner tree");
+                        if (tree)
+                        {
+                            tree->expandAll();
+                            QApplication::processEvents();
+                            auto* model = tree->model();
+                            const auto lookup = [&](AZ::EntityId id)
+                            {
+                                return model->match(model->index(0, 0), EntityOutlinerListModel::EntityIdRole,
+                                    QVariant::fromValue(static_cast<AZ::u64>(id)), 1, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+                            };
+                            const auto from = lookup(selected());
+                            const auto to = lookup(find(sourceKey)->GetEntityId());
+                            Check(from.isValid() && to.isValid(), "Outliner drag source and destination");
+                            if (from.isValid() && to.isValid())
+                            {
+                                tree->scrollTo(to);
+                                const auto pt = tree->visualRect(to).center();
+                                std::unique_ptr<QMimeData> mime(model->mimeData({from}));
+                                QDragEnterEvent enter(pt, tree->defaultDropAction(), mime.get(), Qt::LeftButton, Qt::NoModifier);
+                                QDragMoveEvent move(pt, tree->defaultDropAction(), mime.get(), Qt::LeftButton, Qt::NoModifier);
+                                QDropEvent drop(pt, tree->defaultDropAction(), mime.get(), Qt::LeftButton, Qt::NoModifier);
+                                QApplication::sendEvent(tree->viewport(), &enter);
+                                QApplication::sendEvent(tree->viewport(), &move);
+                                QApplication::sendEvent(tree->viewport(), &drop);
+                                QApplication::processEvents();
+                                qInfo("Outliner enter=%d move=%d drop=%d", enter.isAccepted(), move.isAccepted(), drop.isAccepted());
+                                Check(drop.isAccepted() && window.IsSceneDirty() && parent(selected()) == find(sourceKey)->GetEntityId(),
+                                    "Outliner drop reparents a native child");
+                                if (window.IsSceneDirty())
+                                {
+                                    replay(undo);
+                                }
+                                Check(!window.IsSceneDirty() && parent(selected()) == find(ownerKey)->GetEntityId(),
+                                    "one undo restores the dropped child and selection");
+                            }
+                        }
+                    }
+                    {
                         ScopedUndoBatch batch("Reparent");
                         AZ::TransformBus::Event(selected(), &AZ::TransformBus::Events::SetParentRelative, find(sourceKey)->GetEntityId());
                     }
@@ -2374,7 +2554,7 @@ namespace CrossEngineEditor
         const auto work = qEnvironmentVariable("CEE_TEST_OUTPUT");
         const bool godotTest = (stage == "Godot" || stage == "GodotRead") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=godot")) && args.contains(QStringLiteral("--project=") + work);
-        const bool lubanTest = (stage == "Luban" || stage == "LubanRead") && !work.isEmpty() &&
+        const bool lubanTest = (stage == "Luban" || stage == "LubanRead" || stage == "Clipboard") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=luban")) && args.contains(QStringLiteral("--project=") + work) &&
             args.contains(QStringLiteral("--scene=scene.lbp"));
         if ((!qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS") && stage.isEmpty()) ||
@@ -2423,6 +2603,12 @@ namespace CrossEngineEditor
                 else if (stage == "Godot" || stage == "GodotRead")
                 {
                     checks.Check(TestGodotMaterial(*window, stage == "GodotRead"), "native Godot material and preview");
+                }
+                else if (stage == "Clipboard")
+                {
+                    checks.Clipboard(*window);
+                    window->ClearSceneDirty();
+                    QTimer::singleShot(1500, window->window(), &QWidget::close);
                 }
                 else if (stage == "Luban" || stage == "LubanRead")
                 {

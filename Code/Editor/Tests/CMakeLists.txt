@@ -71,6 +71,11 @@ if(CEE_ENABLE_LUBAN)
         "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
         "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
     set_tests_properties(sandbox_luban PROPERTIES TIMEOUT 160 LABELS sandbox)
+    add_test(NAME sandbox_clipboard COMMAND "${CMAKE_COMMAND}" -DCLIPBOARD=ON
+        "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
+        "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
+    set_tests_properties(sandbox_clipboard PROPERTIES TIMEOUT 90 LABELS sandbox
+        SKIP_REGULAR_EXPRESSION "SKIP: exclusive Windows clipboard unavailable")
 endif()
 
 if(CEE_ENABLE_GODOT)

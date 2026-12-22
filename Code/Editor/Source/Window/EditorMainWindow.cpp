@@ -1677,6 +1677,16 @@ namespace CrossEngineEditor
         SyncRecentActions();
         RefreshLayoutActions();
 
+        // Copy does not change selection. Paste must also track clipboard
+        // changes before the next shortcut, even if Edit was never opened.
+        connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, []
+        {
+            if (auto* manager = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get())
+            {
+                manager->UpdateAction("cee.action.entity.paste");
+            }
+        });
+
         // --- Dynamic menu content (S3 exceptions; OnActionManagerReady runs once - A7).
         auto hookMenu = [menuManagerInternal, this](AZStd::string_view menuId, auto&& slot)
         {

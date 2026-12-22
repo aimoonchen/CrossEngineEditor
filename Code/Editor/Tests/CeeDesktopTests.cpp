@@ -114,10 +114,46 @@ int wmain(int argc, wchar_t** argv)
     const std::wstring exe = std::wstring(argv[1]) + L"\\CrossEngineEditor.exe";
     std::wstring command = L"\"" + exe + L"\" " + argv[2];
     std::wstring desktopName = L"CeeTest-" + std::to_wstring(GetCurrentProcessId());
+    // A desktop alone shares the interactive window station's clipboard.
+    // Keep destructive clipboard tests on their own noninteractive station.
+    const bool clipboard = GetEnvironmentVariableW(L"CEE_TEST_PRIVATE_CLIPBOARD", nullptr, 0) > 0;
+    std::wstring stationName;
+    if (clipboard)
+    {
+        HWINSTA station = CreateWindowStationW(nullptr, 0, GENERIC_ALL, nullptr);
+        wchar_t name[256]{};
+        DWORD length{};
+        bool occupied = false;
+        if (!station || !GetUserObjectInformationW(station, UOI_NAME, name, sizeof(name), &length) ||
+            !_wcsicmp(name, L"WinSta0") ||
+            !EnumDesktopsW(station, [](LPWSTR, LPARAM state) -> BOOL
+            {
+                *reinterpret_cast<bool*>(state) = true;
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&occupied)) || occupied || !SetProcessWindowStation(station))
+        {
+            std::fprintf(stderr, "No exclusive noninteractive window station for clipboard test.\n");
+            return 77;
+        }
+        stationName = name;
+    }
     HDESK desktop = CreateDesktopW(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    if (clipboard)
+    {
+        if (!desktop || !SetThreadDesktop(desktop) || !OpenClipboard(nullptr))
+        {
+            std::fprintf(stderr, "Test station clipboard open failed (%lu)\n", GetLastError());
+            return 77;
+        }
+        CloseClipboard();
+    }
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
     HANDLE log = CreateFileW(argv[3], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     STARTUPINFOW startup{ sizeof(startup) };
+    if (clipboard)
+    {
+        desktopName = stationName + L"\\" + desktopName;
+    }
     startup.lpDesktop = desktopName.data();
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdOutput = startup.hStdError = log;
@@ -151,6 +187,14 @@ int wmain(int argc, wchar_t** argv)
         if (output.find(marker) == std::string::npos)
         {
             continue;
+        }
+        if (clipboard)
+        {
+            // The station has no display or foreground window. The editor
+            // schedules a normal close after publishing its result.
+            ok = CheckModules(child.dwProcessId, argv[5], argv[1]) &&
+                WaitForSingleObject(child.hProcess, 20000) == WAIT_OBJECT_0;
+            break;
         }
         EnumDesktopWindows(desktop, FindEditor, reinterpret_cast<LPARAM>(&editor));
         if (editor.m_handle)
