@@ -954,6 +954,12 @@ namespace CrossEngineEditor
                 loop.exec();
                 auto* floating = inspector->window();
                 qInfo("Inspector %s DPR %.2f", qPrintable(floating->screen()->name()), floating->devicePixelRatioF());
+                const auto frame = floating->frameGeometry();
+                const auto visible = frame.intersected(floating->screen()->availableGeometry());
+                qInfo("Inspector frame %d,%d %dx%d visible %dx%d displays=%d", frame.x(), frame.y(),
+                    frame.width(), frame.height(), visible.width(), visible.height(), int(QGuiApplication::screens().size()));
+                Check(visible.top() == frame.top() && visible.width() >= qMin(frame.width(), 160) && visible.height() >= 24,
+                    "floating Inspector title remains reachable after layout restore");
                 Check(floating != window.window() && floating->isVisible() && floating->grab().save(out.filePath("floating.png")),
                     "visible Inspector floating window");
                 Check(window.window()->grab().save(out.filePath("detached.png")), "capture host with detached Inspector");
