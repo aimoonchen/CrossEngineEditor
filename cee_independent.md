@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。最终自动回归 Null 11/11，原生 14/14。 |
 | 里程碑一收尾证据 | 0.4 顺序执行，逐项结果及命令见 6.3 顶部和各构建树 `evidence/M1/`。对应提交用 `git log --oneline 07d937a..HEAD` 查询。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F1 通过。下一项 F2，对照官方窗口和 Qt 6.11.1 窗口。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F2 布局和自动化对照通过，完整视觉验收未通过。下一项 F4，连续编辑、关闭取消、失败重试及独立重读。 |
 | 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。官方 O3DE 26.05 Editor 已启动，确认加载发行包内 Qt 5.15.1，见 F1。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 布局和自动化对照通过，完整视觉验收未通过**　[四组界面对照、差异及复现记录](Docs/SandboxReview/M1/comparison.md) 共 36 图。官方 Qt 5.15.1 与 CEE Qt 6.11.1 的主窗、浮动 Inspector、资产选择和材质四组各有配对，主窗内容区 1600 × 900。纠正 ADS 右下角和隐藏面板尺寸、首次 Expose 后反复丢失的标题栏高度、材质双列裁切。6.2 原生 profile 重建后 `ctest -R "^(documents|sandbox_A4|sandbox_layout|sandbox_godot)$"` 4/4。`RunDocuments.cmake` 的 A2 使用 CEE_VISUAL_CASE=first、restart 和同一 SHARED_USER_ROOT，四组 8 次均通过，A3 四组通过，`RunGodot.cmake` 四组创建和读回均通过。原生 evidence/M1/F2、F2-expose、F2-material 及相应 test.log。原版使用临时项目，未清除 HKCU 设置，未验同一浮窗跨进程恢复，Qt 抓图不含原生 DX12 表面。原版 MaterialEditor 两次关闭异常，改用自动化退出接口后通过。工具栏、标签、灰阶、字形及材质内容有差异，不能签收全视觉一致。
 
 **F1 通过**　用户接受官方 Qt 5.15 系列。使用[官方 Windows 26.05 引导程序](https://o3debinaries.org/main/Latest/Windows/o3de_installer_2605_0.exe)，Authenticode Valid，SHA256 848099130A3DFF3FB473868052EE01E32F7DC12BA8710D5433A5281A8FCA4D8C。按清单下载 stabilization-26050/2026-05-23-8e750500f 下 MSI 和 29 个 CAB，30/30 大小及哈希符合，用 7z 按 MSI 表原位映射 16843 个文件至 `I:/CEE-F1-Official-2605/engine`，未安装系统产品。官方 [2605.0 标签](https://github.com/o3de/o3de/releases/tag/2605.0) 3db6943249 是 359c297830 的父提交，分别从标签和包路径标识 8e750500f 对 359c297830 做 `git diff --stat … 359c297830 -- Code cmake Assets` 无输出，不据此推断二进制构建提交相同。`python run_ref.py F1` 用独立桌面和 ScriptOnlyProject 副本，`Get-Process -Id 30260` 实测 Editor.exe SHA256 50CD634F4E5A33D1A284973FA68C73B5ABAAEAAEBB5157261D06B37AF45FCC4C，Qt5Core、Gui、Widgets 和 platforms/qwindows 均来自该 SDK，版本 5.15.1.0，Qt5Core 的 qVersion 为 5.15.1。见原生 `evidence/M1/F1-{process.txt,editor.log,official-layout.log,extract.py}`。旧版指定提交的隔离源码配置完成后未继续编译，没有替换官方 Qt。此项只验分发和实际装载，界面见 F2。
 

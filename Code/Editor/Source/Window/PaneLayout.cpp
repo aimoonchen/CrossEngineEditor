@@ -4,17 +4,75 @@
 
 #include <DockAreaWidget.h>
 #include <DockManager.h>
+#include <DockSplitter.h>
 #include <DockWidget.h>
 #include <FloatingDockContainer.h>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSettings>
+#include <QTimer>
+#include <QWindow>
 #include <QXmlStreamReader>
 
 namespace CrossEngineEditor
 {
     namespace
     {
+        // The Windows custom frame can change the client area *after* show.
+        // Reapply Qt's validated geometry once the first native expose has
+        // completed. Never keep a resize handler active during user edits.
+        class InitialFrame final : public QObject
+        {
+        public:
+            InitialFrame(ads::CDockManager& manager, const QByteArray& geometry)
+                : QObject(&manager), m_manager(manager), m_geometry(geometry)
+            {
+                auto* handle = manager.window()->windowHandle();
+                if (handle && !handle->isExposed())
+                {
+                    handle->installEventFilter(this);
+                }
+                else
+                {
+                    ScheduleRestore();
+                }
+            }
+
+        private:
+            bool eventFilter(QObject* watched, QEvent* event) override
+            {
+                if (event->type() == QEvent::Expose && static_cast<QWindow*>(watched)->isExposed())
+                {
+                    watched->removeEventFilter(this);
+                    ScheduleRestore();
+                }
+                return false;
+            }
+
+            void ScheduleRestore()
+            {
+                QTimer::singleShot(0, this, [this]
+                {
+                    auto* host = m_manager.window();
+                    if (!host->isMaximized() && !host->isFullScreen() && !host->isMinimized())
+                    {
+                        const auto before = host->size();
+                        if (!host->restoreGeometry(m_geometry))
+                        {
+                            qWarning("Could not restore the session frame after initial exposure");
+                        }
+                        PaneLayout::EnsureReachable(m_manager);
+                        qInfo("Session geometry after exposure %dx%d -> %dx%d", before.width(), before.height(),
+                            host->width(), host->height());
+                    }
+                    deleteLater();
+                });
+            }
+
+            ads::CDockManager& m_manager;
+            QByteArray m_geometry;
+        };
+
         struct SavedPane
         {
             bool closed;
@@ -305,6 +363,13 @@ namespace CrossEngineEditor
         next.version = legacy ? 0 : settings.value("version").toInt();
         if ((legacy || next.version == 1) && Apply(next))
         {
+            if (group == "Session" && !m_manager.window()->isMaximized() && !m_manager.window()->isFullScreen())
+            {
+                QTimer::singleShot(0, &m_manager, [manager = &m_manager, geometry = next.geometry]
+                {
+                    new InitialFrame(*manager, geometry);
+                });
+            }
             return true;
         }
         qWarning("Rejected layout %s (version %d). Keeping the previous layout.", qPrintable(group), next.version);
@@ -331,8 +396,20 @@ namespace CrossEngineEditor
         // the bottom tab group. Scale to the actual available editor area.
         const int width = m_manager.width();
         const int height = m_manager.height();
-        m_manager.setSplitterSizes(m_manager.centralWidget()->dockAreaWidget(),
-            {width * 15 / 100, width * 65 / 100, width / 5});
+        // ADS rejects size lists that omit the closed tools sharing this splitter.
+        auto* inspector = m_registry.Dock("InspectorDock")->dockAreaWidget();
+        auto* split = inspector->parentSplitter();
+        auto sizes = split->sizes();
+        for (int index = 0; index < sizes.size(); ++index)
+        {
+            auto* child = split->widget(index);
+            if (!child->isHidden())
+            {
+                sizes[index] = child == inspector ? width / 5 : width * 4 / 5;
+            }
+        }
+        m_manager.setSplitterSizes(inspector, sizes);
+        m_manager.setSplitterSizes(m_manager.centralWidget()->dockAreaWidget(), {width * 15 / 100, width * 65 / 100});
         m_manager.setSplitterSizes(m_registry.Dock("AssetBrowserDock")->dockAreaWidget(), {height * 3 / 4, height / 4});
     }
 }

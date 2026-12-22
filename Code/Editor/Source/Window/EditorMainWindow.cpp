@@ -85,6 +85,7 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QActionGroup>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QScreen>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
@@ -261,14 +262,6 @@ namespace CrossEngineEditor
                                       {
                                           return new AzToolsFramework::EntityOutlinerWidget(this);
                                       } });
-        AzToolsFramework::ViewPaneOptions inspectorOptions;
-        inspectorOptions.canHaveMultipleInstances = true;
-        m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockInspector), QStringLiteral("Inspector"),
-                                      QStringLiteral("Core"), Qt::RightDockWidgetArea, 200,
-                                      [this]
-                                      {
-                                          return new AzToolsFramework::EntityPropertyEditor(this);
-                                      }, true, {}, false, inspectorOptions, true });
         AzAssetBrowserWindow::createListenerForShowAssetEditorEvent(this);
         AzToolsFramework::ViewPaneOptions browserOptions;
         browserOptions.canHaveMultipleInstances = true;
@@ -320,6 +313,16 @@ namespace CrossEngineEditor
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockConsole), QStringLiteral("Console"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 500,
                                       CreateEditorConsole, true, QString::fromLatin1(k_dockAssetBrowser) });
+        // Match Sandbox's absolute right corner. ADS appends the outer split
+        // last, so Inspector spans both the viewport and the bottom tabs.
+        AzToolsFramework::ViewPaneOptions inspectorOptions;
+        inspectorOptions.canHaveMultipleInstances = true;
+        m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockInspector), QStringLiteral("Inspector"),
+                                      QStringLiteral("Core"), Qt::RightDockWidgetArea, 200,
+                                      [this]
+                                      {
+                                          return new AzToolsFramework::EntityPropertyEditor(this);
+                                      }, true, {}, false, inspectorOptions, true });
         m_paneRegistry.RegisterPane({ "ConsoleVariablesDock", tr("Console Variables"), "Core", Qt::BottomDockWidgetArea,
             505, CreateConsoleVariables, false, QString::fromLatin1(k_dockConsole) });
         m_paneRegistry.RegisterPane({ "ErrorReportDock", tr("Error Report"), "Core", Qt::BottomDockWidgetArea, 510,
@@ -471,11 +474,11 @@ namespace CrossEngineEditor
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockMaterialInspector),
                                       QStringLiteral("Material Inspector"),
                                       QStringLiteral("Material"), Qt::RightDockWidgetArea, 600,
-                                      materialInspectorFactory, false });
+                                      materialInspectorFactory, false, QString::fromLatin1(k_dockInspector) });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockMaterialPreview),
                                       QStringLiteral("Material Preview"),
-                                      QStringLiteral("Material"), Qt::RightDockWidgetArea, 610,
-                                      materialPreviewFactory, false });
+                                      QStringLiteral("Material"), Qt::LeftDockWidgetArea, 610,
+                                      materialPreviewFactory, false, QString::fromLatin1(k_dockOutliner) });
     }
 
     void EditorMainWindow::InitializeViewport(CeeAssetBrowserService& assets)
@@ -1509,8 +1512,23 @@ namespace CrossEngineEditor
             if (!next.IsNull())
             {
                 OnDocumentOpened(next);
+                return;
             }
         }
+        // Return only the shared tabs that are still showing the material.
+        // A detached tool or a user-selected tab keeps its current position.
+        const auto restoreSceneTab = [this](const char* toolName, const char* sceneName)
+        {
+            auto* tool = m_paneRegistry.Dock(toolName);
+            auto* scene = m_paneRegistry.Dock(sceneName);
+            auto* area = tool ? tool->dockAreaWidget() : nullptr;
+            if (area && scene && !scene->isClosed() && scene->dockAreaWidget() == area && area->currentDockWidget() == tool)
+            {
+                scene->setAsCurrentTab();
+            }
+        };
+        restoreSceneTab(k_dockMaterialInspector, k_dockInspector);
+        restoreSceneTab(k_dockMaterialPreview, k_dockOutliner);
     }
 
     void EditorMainWindow::OnDocumentModified(const AZ::Uuid& documentId)
@@ -2253,8 +2271,16 @@ namespace CrossEngineEditor
     {
         if (!m_layout->Restore("Session"))
         {
-            // The splitter sizes are meaningful only after the wrapper is shown.
-            QTimer::singleShot(0, this, [this] { m_layout->SizeDefaultDocks(); });
+            // Wait for the actual wrapper size before placing the first window.
+            QTimer::singleShot(0, this, [this]
+            {
+                auto* host = window();
+                if (host->windowState() == Qt::WindowNoState && host->screen())
+                {
+                    host->move(host->screen()->availableGeometry().center() - host->rect().center());
+                }
+                m_layout->SizeDefaultDocks();
+            });
         }
     }
 

@@ -364,7 +364,21 @@ namespace CrossEngineEditor
             const QImage preview(pixels.data(), 512, 512, QImage::Format_RGBA8888);
             CEE_CHECK(preview.save(project.filePath(readBack ? "reopen.png" : "created.png")));
             CEE_CHECK(preview.pixel(256, 256) != preview.pixel(0, 0));
+            if (qEnvironmentVariableIsSet("CEE_VISUAL_CASE"))
+            {
+                previewPanel->SetImageData(512, 512, pixels);
+                auto* inspector = window.GetPaneRegistry().Dock("MaterialInspectorDock");
+                CEE_CHECK(inspector && inspector->isVisible() && inspector->width() >= 256);
+                CEE_CHECK(previewPanel->isVisible() && previewPanel->width() >= 180);
+                qInfo("Material inspector %d, preview %d", inspector->width(), previewPanel->width());
+                CEE_CHECK(window.window()->grab().save(project.filePath(readBack ? "material-reopen.png" : "material.png")));
+            }
             CEE_CHECK(docs->CloseDocument(id) && docs->GetDocumentCount() == 0);
+            for (const char* name : { "OutlinerDock", "InspectorDock" })
+            {
+                auto* pane = window.GetPaneRegistry().Dock(name);
+                CEE_CHECK(pane && pane->isVisible());
+            }
             return true;
         }
 
@@ -612,6 +626,37 @@ namespace CrossEngineEditor
                     qCritical("Sandbox failure: %s", subject);
                     ++failures;
                 }
+            }
+
+            void CaptureLayout(EditorMainWindow& window)
+            {
+                const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                const bool restart = qgetenv("CEE_VISUAL_CASE") == "restart";
+                auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
+                if (!inspector)
+                {
+                    Check(false, "visual comparison needs Inspector");
+                    return;
+                }
+                qInfo("Host %dx%d, content %dx%d, font %s, locale %s", window.window()->width(),
+                    window.window()->height(), window.width(), window.height(), qPrintable(window.font().toString()),
+                    qPrintable(window.locale().name()));
+                Check(inspector->isInFloatingContainer() == restart, "Inspector floating state persists across restart");
+                Check(window.size() == QSize(1600, 900), "preserve the 1600 x 900 comparison area after startup");
+                if (!restart)
+                {
+                    inspector->setFloating();
+                    auto* screen = QGuiApplication::screens().last();
+                    inspector->window()->setGeometry(QRect(screen->availableGeometry().center() - QPoint(200, 250), QSize(400, 500)));
+                }
+                QEventLoop loop;
+                QTimer::singleShot(500, &loop, &QEventLoop::quit);
+                loop.exec();
+                auto* floating = inspector->window();
+                qInfo("Inspector %s DPR %.2f", qPrintable(floating->screen()->name()), floating->devicePixelRatioF());
+                Check(floating != window.window() && floating->isVisible() && floating->grab().save(out.filePath("floating.png")),
+                    "visible Inspector floating window");
+                Check(window.window()->grab().save(out.filePath("detached.png")), "capture host with detached Inspector");
             }
 
             void Resources(EditorMainWindow& window)
@@ -1249,6 +1294,10 @@ namespace CrossEngineEditor
                     Check(outliner->mapTo(manager, QPoint{}).x() < viewport->mapTo(manager, QPoint{}).x() &&
                         viewport->mapTo(manager, QPoint{}).x() < inspector->mapTo(manager, QPoint{}).x() &&
                         assets->mapTo(manager, QPoint{}).y() > viewport->mapTo(manager, QPoint{}).y(), "left, center, right and bottom placement");
+
+                    Check(assets->mapTo(manager, assets->rect().topRight()).x() < inspector->mapTo(manager, QPoint{}).x() &&
+                        inspector->mapTo(manager, inspector->rect().bottomLeft()).y() > assets->mapTo(manager, QPoint{}).y(),
+                        "Inspector owns the lower-right corner beside the bottom tabs");
 
                     window.SetPanelOpen("InspectorDock", false);
                     window.SaveWorkspace();
@@ -2813,6 +2862,10 @@ namespace CrossEngineEditor
                     checks.Check(window->window()->grab().save(output), "window screenshot");
                     qInfo("Screenshot %s", qPrintable(output));
                     checks.Resources(*window);
+                    if (qEnvironmentVariableIsSet("CEE_VISUAL_CASE"))
+                    {
+                        checks.CaptureLayout(*window);
+                    }
                 }
                 else if (stage == "A3") { checks.Picker(*window, *events); }
                 else if (stage == "A4" && qEnvironmentVariableIsSet("CEE_LAYOUT_CASE")) { checks.Layout(*window, *events); }
