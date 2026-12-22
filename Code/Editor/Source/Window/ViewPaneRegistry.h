@@ -48,6 +48,10 @@ namespace CrossEngineEditor
             const AzToolsFramework::ViewPaneOptions& options, const AZStd::function<QWidget*(QWidget*)>& factory);
         bool Unregister(const QString& name);
         void CreateDefaultDocks();
+        void SetRegistrationCallback(AZStd::function<void(const QString&)> callback)
+        {
+            m_onRegistrationChanged = AZStd::move(callback);
+        }
 
         [[nodiscard]] const AZStd::vector<ViewPaneEntry>& Entries() const { return m_entries; }
         [[nodiscard]] const ViewPaneEntry* Find(const QString& name) const;
@@ -61,6 +65,7 @@ namespace CrossEngineEditor
         ads::CDockWidget* CreateDock(const ViewPaneEntry& entry, const QString& instance);
         ads::CDockManager* m_manager = nullptr;
         AZStd::vector<ViewPaneEntry> m_entries;
+        AZStd::function<void(const QString&)> m_onRegistrationChanged;
         bool m_initialized = false;
     };
 } // namespace CrossEngineEditor

@@ -11,6 +11,9 @@
 #include <AzCore/Interface/Interface.h>
 
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInterface.h>
+#include <AzToolsFramework/ActionManager/Action/ActionManagerInternalInterface.h>
+#include <AzToolsFramework/ActionManager/Menu/MenuManagerInternalInterface.h>
+#include <AzQtComponents/Components/Widgets/ToolBar.h>
 #include <AzToolsFramework/ActionManager/HotKey/HotKeyManagerInterface.h>
 #include <AzToolsFramework/ActionManager/Menu/MenuManagerInterface.h>
 #include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorContextIdentifiers.h>
@@ -20,6 +23,9 @@
 
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QDesktopServices>
+#include <QPointer>
+#include <QSettings>
+#include <QToolBar>
 #include <QUrl>
 AZ_POP_DISABLE_WARNING
 
@@ -77,6 +83,7 @@ namespace CrossEngineEditor
 
     CeeActionsHandler::~CeeActionsHandler()
     {
+        m_mainWindow->GetPaneRegistry().SetRegistrationCallback({});
         AzToolsFramework::ToolsApplicationNotificationBus::Handler::BusDisconnect();
         AzToolsFramework::ActionManagerRegistrationNotificationBus::Handler::BusDisconnect();
     }
@@ -121,21 +128,110 @@ namespace CrossEngineEditor
             AZStd::string(CeeActions::SelectionUpdater), AZStd::string(actionIdentifier));
     }
 
-    void CeeActionsHandler::RegisterCheckableAction(
-        const char* actionIdentifier, const char* name, AZStd::function<void()> handler,
-        AZStd::function<bool()> checkState, int menuSortKey, const AZStd::string& menuId)
+    void CeeActionsHandler::RegisterPaneActions(const ViewPaneEntry& pane)
     {
-        AzToolsFramework::ActionProperties properties;
-        properties.m_name = name;
-        properties.m_category = "View";
-        properties.m_menuVisibility = AzToolsFramework::ActionVisibility::AlwaysShow;
+        const QString name = pane.m_name;
+        const AZStd::string key(name.toUtf8().constData());
+        const auto openId = ToolsOpenActionId(key);
+        const auto toggleId = ViewPanelActionId(key);
+        const QString label = pane.m_options.optionalMenuText.isEmpty() ? pane.m_title : pane.m_options.optionalMenuText;
 
-        m_actionManagerInterface->RegisterCheckableAction(
-            AZStd::string(EditorIdentifiers::MainWindowActionContextIdentifier), AZStd::string(actionIdentifier),
-            properties, AZStd::move(handler), AZStd::move(checkState));
+        // ActionManager has no per-action unregister. Never retain an entry,
+        // factory or widget from an extension in its long-lived callbacks.
+        if (!m_actionManagerInterface->IsActionRegistered(openId))
+        {
+            QPointer<EditorMainWindow> window(m_mainWindow);
+            auto available = [window, name] { return window && window->GetPaneRegistry().Find(name); };
+            RegisterMainWindowAction(openId.c_str(), label.toUtf8().constData(), "Open or activate this pane", [window, name]
+            {
+                if (window)
+                {
+                    window->OpenViewPane(name);
+                }
+            });
+            AzToolsFramework::ActionProperties properties;
+            properties.m_name = pane.m_title.toUtf8().constData();
+            properties.m_category = "View";
+            properties.m_menuVisibility = AzToolsFramework::ActionVisibility::AlwaysShow;
+            m_actionManagerInterface->RegisterCheckableAction(
+                AZStd::string(EditorIdentifiers::MainWindowActionContextIdentifier), toggleId, properties,
+                [window, name]
+                {
+                    if (window)
+                    {
+                        window->SetPanelOpen(name, !window->IsPanelOpen(name));
+                    }
+                },
+                [window, name] { return window && window->IsPanelOpen(name); });
+            m_actionManagerInterface->InstallEnabledStateCallback(openId, available);
+            m_actionManagerInterface->InstallEnabledStateCallback(toggleId, available);
+            m_actionManagerInterface->AddActionToUpdater(AZStd::string(CeeActions::PanelsUpdater), toggleId);
+        }
 
-        m_actionManagerInterface->AddActionToUpdater(AZStd::string(CeeActions::PanelsUpdater), AZStd::string(actionIdentifier));
-        m_menuManagerInterface->AddActionToMenu(menuId, AZStd::string(actionIdentifier), menuSortKey);
+        m_actionManagerInterface->SetActionName(openId, label.toUtf8().constData());
+        m_actionManagerInterface->SetActionName(toggleId, pane.m_title.toUtf8().constData());
+        m_actionManagerInterface->SetActionCategory(openId, pane.m_category.toUtf8().constData());
+        m_actionManagerInterface->SetActionIconPath(openId, pane.m_options.toolbarIcon);
+        const QString binding = QSettings().value("HotKeys/" + QString::fromUtf8(openId.c_str()),
+            pane.m_options.shortcut.toString(QKeySequence::PortableText)).toString();
+        m_hotKeyManagerInterface->SetActionHotKey(openId, binding.toUtf8().constData());
+        m_actionManagerInterface->UpdateAction(openId);
+        m_actionManagerInterface->UpdateAction(toggleId);
+    }
+
+    void CeeActionsHandler::BindPaneActions(const ViewPaneEntry& pane)
+    {
+        const AZStd::string key(pane.m_name.toUtf8().constData());
+        const auto openId = ToolsOpenActionId(key);
+        if (pane.m_options.showInMenu)
+        {
+            m_menuManagerInterface->AddActionToMenu(
+                AZStd::string(EditorIdentifiers::ToolsMenuIdentifier), openId, pane.m_sortKey);
+            m_menuManagerInterface->AddActionToMenu(
+                AZStd::string(EditorIdentifiers::ViewMenuIdentifier), ViewPanelActionId(key), 1000 + pane.m_sortKey);
+        }
+        if (pane.m_options.showOnToolsToolbar)
+        {
+            if (!m_toolsToolbar)
+            {
+                m_toolsToolbar = m_mainWindow->addToolBar(QStringLiteral("Tools"));
+                m_toolsToolbar->setObjectName("ToolsToolBar");
+                AzQtComponents::ToolBar::addMainToolBarStyle(m_toolsToolbar);
+            }
+            m_toolsToolbar->addAction(AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get()->GetAction(openId));
+            m_toolsToolbar->show();
+        }
+    }
+
+    void CeeActionsHandler::RefreshPaneActions(const QString& name)
+    {
+        if (const auto* pane = m_mainWindow->GetPaneRegistry().Find(name))
+        {
+            RegisterPaneActions(*pane);
+            BindPaneActions(*pane);
+        }
+        else
+        {
+            const AZStd::string key(name.toUtf8().constData());
+            const auto openId = ToolsOpenActionId(key);
+            const auto toggleId = ViewPanelActionId(key);
+            m_menuManagerInterface->RemoveActionFromMenu(AZStd::string(EditorIdentifiers::ToolsMenuIdentifier), openId);
+            m_menuManagerInterface->RemoveActionFromMenu(AZStd::string(EditorIdentifiers::ViewMenuIdentifier), toggleId);
+            auto* action = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get()->GetAction(openId);
+            if (m_toolsToolbar)
+            {
+                m_toolsToolbar->removeAction(action);
+                if (m_toolsToolbar->actions().isEmpty())
+                {
+                    m_toolsToolbar->hide();
+                }
+            }
+            action->setIcon({});
+            m_hotKeyManagerInterface->SetActionHotKey(openId, {});
+            m_actionManagerInterface->UpdateAction(openId);
+            m_actionManagerInterface->UpdateAction(toggleId);
+        }
+        AZ::Interface<AzToolsFramework::MenuManagerInternalInterface>::Get()->RefreshMenus();
     }
 
     bool CeeActionsHandler::AnyEntitySelected()
@@ -313,34 +409,9 @@ namespace CrossEngineEditor
                 QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/o3de/o3de")));
             });
 
-        // --- View panel toggles + Tools pane openers (P1-14): real registered actions per
-        // registry pane (the pane set is static before registration runs). State and open/close
-        // go straight through the docking system - the only source of truth (A1).
-        const AZStd::string viewMenu(EditorIdentifiers::ViewMenuIdentifier);
-        for (const ViewPaneEntry& pane : mainWindow->GetPaneRegistry().Entries())
+        for (const auto& pane : mainWindow->GetPaneRegistry().Entries())
         {
-            const AZStd::string dockName(pane.m_name.toUtf8().constData());
-
-            RegisterCheckableAction(
-                ViewPanelActionId(dockName).c_str(), pane.m_title.toUtf8().constData(),
-                [mainWindow, dockName]
-                {
-                    mainWindow->SetPanelOpen(dockName.c_str(), !mainWindow->IsPanelOpen(dockName.c_str()));
-                },
-                [mainWindow, dockName]
-                {
-                    return mainWindow->IsPanelOpen(dockName.c_str());
-                },
-                1000 + pane.m_sortKey, viewMenu);
-
-            RegisterMainWindowAction(
-                ToolsOpenActionId(dockName).c_str(),
-                AZStd::string::format("Open %s", pane.m_title.toUtf8().constData()).c_str(),
-                AZStd::string::format("Bring the %s pane to the front", pane.m_title.toUtf8().constData()).c_str(),
-                [mainWindow, paneName = pane.m_name]
-                {
-                    mainWindow->OpenViewPane(paneName);
-                });
+            RegisterPaneActions(pane);
         }
 
         // --- Backend seam (P1-13 / M1): engine-specific actions come from the backend's static
@@ -463,16 +534,11 @@ namespace CrossEngineEditor
         m_menuManagerInterface->AddActionToMenu(
             AZStd::string(EditorIdentifiers::EntityCreationMenuIdentifier), AZStd::string(k_entityCreate), 100);
 
-        // Tools: one opener per registered pane (bound in registration order = pane sortKey).
-        const AZStd::string toolsMenu(EditorIdentifiers::ToolsMenuIdentifier);
-        for (const ViewPaneEntry& pane : m_mainWindow->GetPaneRegistry().Entries())
+        for (const auto& pane : m_mainWindow->GetPaneRegistry().Entries())
         {
-            m_menuManagerInterface->AddActionToMenu(
-                toolsMenu, ToolsOpenActionId(AZStd::string(pane.m_name.toUtf8().constData())), pane.m_sortKey);
+            BindPaneActions(pane);
         }
 
-        // View: workspaces / palette (panel toggles bind themselves in
-        // RegisterCheckableAction), plus help links below.
         const AZStd::string viewMenu(EditorIdentifiers::ViewMenuIdentifier);
         m_menuManagerInterface->AddSeparatorToMenu(viewMenu, 90000);
         m_menuManagerInterface->AddActionToMenu(viewMenu, AZStd::string(k_workspaceSave), 91000);
@@ -518,6 +584,8 @@ namespace CrossEngineEditor
         if (m_mainWindow)
         {
             m_mainWindow->OnActionManagerReady();
+            m_mainWindow->GetPaneRegistry().SetRegistrationCallback(
+                [this](const QString& name) { RefreshPaneActions(name); });
         }
 
         // Prime the enable states once so the first menu opens honest.

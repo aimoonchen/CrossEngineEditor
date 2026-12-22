@@ -85,6 +85,10 @@ namespace CrossEngineEditor
         if (m_initialized)
         {
             CreateDock(m_entries.back(), {});
+            if (m_onRegistrationChanged)
+            {
+                m_onRegistrationChanged(m_entries.back().m_name);
+            }
         }
         return true;
     }
@@ -276,6 +280,10 @@ namespace CrossEngineEditor
         {
             dock->toggleView(false);
             dock->deleteDockWidget();
+        }
+        if (m_onRegistrationChanged)
+        {
+            m_onRegistrationChanged(name);
         }
         return true;
     }

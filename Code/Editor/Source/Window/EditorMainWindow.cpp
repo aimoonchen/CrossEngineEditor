@@ -1345,6 +1345,10 @@ namespace CrossEngineEditor
         {
             actionManager->TriggerActionUpdater(AZStd::string(CeeActions::PanelsUpdater));
         };
+        connect(m_dockManager, &ads::CDockManager::dockWidgetAdded, this, [this, triggerPanelsUpdater](ads::CDockWidget* dock)
+        {
+            connect(dock, &ads::CDockWidget::viewToggled, this, triggerPanelsUpdater);
+        });
         const auto docks = m_dockManager->dockWidgetsMap();
         for (auto it = docks.cbegin(); it != docks.cend(); ++it)
         {

@@ -11,6 +11,10 @@
 #include <AzCore/Utils/Utils.h>
 #include <AzQtComponents/Components/StyledBusyLabel.h>
 #include <AzToolsFramework/API/ViewPaneOptions.h>
+#include <AzToolsFramework/ActionManager/Menu/MenuManagerInternalInterface.h>
+#include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorMenuIdentifiers.h>
+#include <QMenu>
+#include <QToolBar>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 #include <AzToolsFramework/ToolsComponents/EditorOnlyEntityComponent.h>
 #include <AzCore/Serialization/EditContext.h>
@@ -398,7 +402,12 @@ namespace CrossEngineEditor
             {
                 order += 'R';
                 EditorRequests::Bus::BroadcastResult(atRegistration, &EditorRequests::GetMainWindow);
-                RegisterViewPane<QWidget>(ProbePane, "Tests", ViewPaneOptions{}, [this](QWidget* parent)
+                ViewPaneOptions options;
+                options.shortcut = QKeySequence("Ctrl+Alt+F8");
+                options.optionalMenuText = "Test registered pane";
+                options.showOnToolsToolbar = true;
+                options.toolbarIcon = ":/Icons/Eye.svg";
+                RegisterViewPane<QWidget>(ProbePane, "Tests", options, [this](QWidget* parent)
                 {
                     ++factories;
                     content = new QWidget(parent);
@@ -763,6 +772,45 @@ namespace CrossEngineEditor
                 Check(!events.content && !GetViewPaneWidget<QWidget>(ProbePane), "deletable pane destroyed on close");
                 OpenViewPane(ProbePane);
                 Check(events.factories == 2 && events.content, "factory invoked again on reopen");
+                auto* actions = AZ::Interface<ActionManagerInternalInterface>::Get();
+                auto* menus = AZ::Interface<MenuManagerInternalInterface>::Get();
+                auto* tools = menus->GetMenu(AZStd::string(EditorIdentifiers::ToolsMenuIdentifier));
+                auto* view = menus->GetMenu(AZStd::string(EditorIdentifiers::ViewMenuIdentifier));
+                auto* toolbar = window.findChild<QToolBar*>("ToolsToolBar");
+                auto* open = actions->GetAction("cee.action.tools.open.CEE Sandbox Test Pane");
+                auto* toggle = actions->GetAction("cee.action.view.panel.CEE Sandbox Test Pane");
+                Check(open && tools && tools->actions().count(open) == 1 && open->text() == "Test registered pane" &&
+                    open->shortcut() == QKeySequence("Ctrl+Alt+F8"), "Tools menu text and shortcut");
+                Check(open && !open->icon().isNull() && toolbar && toolbar->actions().contains(open), "same Tools action and icon on toolbar");
+                CloseViewPane(ProbePane);
+                if (open && tools && tools->actions().contains(open))
+                {
+                    open->trigger();
+                }
+                Check(events.factories == 3 && toggle && toggle->isChecked(), "Tools opens once and updates View checkmark");
+                CloseViewPane(ProbePane);
+                QKeyEvent shortcut(QEvent::ShortcutOverride, Qt::Key_F8, Qt::ControlModifier | Qt::AltModifier);
+                QApplication::sendEvent(&window, &shortcut);
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_F8, shortcut.modifiers());
+                QApplication::sendEvent(&window, &press);
+                Check(shortcut.isAccepted() && events.factories == 4 && window.IsPanelOpen(ProbePane), "pane hotkey opens once");
+                UnregisterViewPane(ProbePane);
+                Check(open && toggle && !open->isEnabled() && !toggle->isEnabled() && open->shortcut().isEmpty() &&
+                    !tools->actions().contains(open) && !view->actions().contains(toggle) && toolbar && !toolbar->actions().contains(open),
+                    "unregistered pane actions detached and disabled");
+                ViewPaneOptions replacement;
+                replacement.showInMenu = false;
+                replacement.shortcut = QKeySequence("Ctrl+Alt+F9");
+                RegisterViewPane<QLabel>(ProbePane, "Tests", replacement);
+                Check(open && open == actions->GetAction("cee.action.tools.open.CEE Sandbox Test Pane") && open->isEnabled() &&
+                    open->shortcut() == replacement.shortcut && !tools->actions().contains(open) && !view->actions().contains(toggle),
+                    "re-register hidden tool reuses action with new shortcut");
+                if (open)
+                {
+                    open->trigger();
+                }
+                Check(qobject_cast<QLabel*>(GetViewPaneWidget<QWidget>(ProbePane)) && events.factories == 4,
+                    "reused action resolves replacement factory");
                 UnregisterViewPane(ProbePane);
                 Check(!GetViewPaneWidget<QWidget>(ProbePane), "UnregisterViewPane");
 
@@ -774,6 +822,8 @@ namespace CrossEngineEditor
                 options.canHaveMultipleInstances = true;
                 const auto factory = [](QWidget*) { return new VetoPane; };
                 RegisterViewPane<QWidget>("Late", "Tests", options, factory);
+                auto* late = actions->GetAction("cee.action.tools.open.Late");
+                Check(late && tools && tools->actions().count(late) == 1, "late tool appears without global registration");
                 Check(!registry.RegisterExtension("Late", "Tests", {}, factory) &&
                     !registry.RegisterExtension("Other", "Tests", options, factory), "reject duplicate name and duplicate ADS key");
                 Check(!InstanceViewPane("Late") && !GetViewPaneWidget<QWidget>("Late"), "legacy InstanceViewPane has no side effects");

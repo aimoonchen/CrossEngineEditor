@@ -22,6 +22,8 @@
 #include <AzToolsFramework/ActionManager/ActionManagerRegistrationNotificationBus.h>
 #include <AzToolsFramework/API/ToolsApplicationAPI.h>
 
+class QToolBar;
+
 namespace AzToolsFramework
 {
     class ActionManagerInterface;
@@ -32,6 +34,7 @@ namespace AzToolsFramework
 namespace CrossEngineEditor
 {
     class EditorMainWindow;
+    struct ViewPaneEntry;
 
     class CeeActionsHandler final
         : private AzToolsFramework::ActionManagerRegistrationNotificationBus::Handler
@@ -67,10 +70,10 @@ namespace CrossEngineEditor
         void RegisterSelectionSensitiveAction(
             const char* actionIdentifier, const char* name, const char* description, AZStd::function<void()> operation,
             const char* hotKey = nullptr);
-        //! Checkable action variant (used for the View-menu panel toggles).
-        void RegisterCheckableAction(
-            const char* actionIdentifier, const char* name, AZStd::function<void()> handler,
-            AZStd::function<bool()> checkState, int menuSortKey, const AZStd::string& menuId);
+        void RegisterPaneActions(const ViewPaneEntry& pane);
+        void BindPaneActions(const ViewPaneEntry& pane);
+        void RefreshPaneActions(const QString& name);
+        QToolBar* m_toolsToolbar = nullptr;
 
         //! True when at least one entity is selected (enable state for the edit pool).
         static bool AnyEntitySelected();
