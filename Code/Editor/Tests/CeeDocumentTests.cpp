@@ -1330,11 +1330,25 @@ namespace CrossEngineEditor
                                 "preferences reject duplicate shortcut");
                             capture(Qt::Key_U, Qt::ControlModifier | Qt::AltModifier);
                             Check(create->shortcut() == QKeySequence("Ctrl+Alt+U"), "preferences apply new shortcut");
+                            auto* search = dialog->findChild<QLineEdit*>("PreferencesSearch");
+                            auto* apply = dialog->findChild<QPushButton*>("PreferencesApply");
+                            Check(search && apply, "preferences search and apply");
+                            if (search && apply)
+                            {
+                                search->setText("o3de.action.file.new");
+                                Check(!table->isRowHidden(createRow) && table->isRowHidden(openRow), "filter commands by id");
+                                search->clear();
+                                apply->click();
+                                table->setCurrentCell(createRow, 1);
+                                reset->click();
+                                Check(create->shortcut() == QKeySequence("Ctrl+N"), "preview reset before cancel");
+                            }
                         }
                     }
                     if (dialog)
                     {
                         dialog->reject();
+                        Check(create->shortcut() == QKeySequence("Ctrl+Alt+U"), "cancel restores last applied shortcut");
                     }
                 });
                 window.ShowPreferences();

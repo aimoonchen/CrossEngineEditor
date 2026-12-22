@@ -11,6 +11,10 @@
 #include <AzToolsFramework/UI/PropertyEditor/PropertyEditorAPI_Internals.h>
 
 #include <QDialog>
+#include <QHash>
+#include <QKeySequence>
+#include <QVariant>
+#include <Window/CeePreferences.h>
 #endif
 
 class QAction;
@@ -38,14 +42,14 @@ namespace CrossEngineEditor
     {
         Q_OBJECT
     public:
-        //! \param preferences shared settings object (edited in place).
+        //! \param preferences shared settings object updated by Apply or OK.
         //! \param commands command actions to offer for rebinding (from CollectCommands).
         explicit CeePreferencesDialog(QWidget* parent, CeePreferences* preferences, QList<QAction*> commands);
 
         ~CeePreferencesDialog() override;
 
     Q_SIGNALS:
-        //! Fired after any settings value changed (the owner saves + applies).
+        //! Fired on Apply or OK so the owner persists the accepted changes.
         void PreferencesChanged();
 
     private:
@@ -59,7 +63,16 @@ namespace CrossEngineEditor
         QWidget* BuildSettingsPage();
         QWidget* BuildShortcutsPage();
 
+        void ApplyChanges();
+        void RejectChanges();
         CeePreferences* m_preferences = nullptr;
+        CeePreferences m_draft;
+        struct SavedShortcut
+        {
+            QKeySequence binding;
+            QVariant setting;
+        };
+        QHash<QAction*, SavedShortcut> m_originals;
         QList<QAction*> m_commands;
         QTableWidget* m_shortcutTable = nullptr;
         AzToolsFramework::ReflectedPropertyEditor* m_propertyEditor = nullptr;

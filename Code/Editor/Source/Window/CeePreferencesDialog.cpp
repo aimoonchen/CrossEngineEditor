@@ -23,6 +23,9 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
+#include <QSettings>
+#include <AzToolsFramework/ActionManager/HotKey/HotKeyManagerInterface.h>
 #include <QListWidget>
 #include <QPushButton>
 #include <QAction>
@@ -88,7 +91,16 @@ namespace CrossEngineEditor
         setMinimumSize(650, 420);
         resize(760, 520);
 
+        if (m_preferences)
+        {
+            m_draft = *m_preferences;
+        }
         auto* rootLayout = new QVBoxLayout(this);
+        auto* search = new QLineEdit(this);
+        search->setObjectName("PreferencesSearch");
+        search->setPlaceholderText(tr("Filter settings or shortcuts"));
+        search->setClearButtonEnabled(true);
+        rootLayout->addWidget(search);
 
         auto* body = new QWidget(this);
         auto* bodyLayout = new QHBoxLayout(body);
@@ -111,14 +123,69 @@ namespace CrossEngineEditor
         pages->setCurrentIndex(0);
         connect(categories, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
 
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+        connect(search, &QLineEdit::textChanged, this, [this](const QString& text)
+        {
+            const auto filter = text.trimmed();
+            m_propertyEditor->SetFilterString(filter.toUtf8().constData());
+            m_propertyEditor->InvalidateAll(filter.toUtf8().constData());
+            for (int row = 0; row < m_shortcutTable->rowCount(); ++row)
+            {
+                const auto* label = m_shortcutTable->item(row, 0);
+                const auto* key = m_shortcutTable->item(row, 1);
+                const bool match = label->text().contains(filter, Qt::CaseInsensitive) ||
+                    key->text().contains(filter, Qt::CaseInsensitive) ||
+                    label->data(Qt::UserRole).toString().contains(filter, Qt::CaseInsensitive);
+                m_shortcutTable->setRowHidden(row, !match);
+            }
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply, this);
+        buttons->button(QDialogButtonBox::Apply)->setObjectName("PreferencesApply");
+        connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, &CeePreferencesDialog::ApplyChanges);
+        connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+        connect(this, &QDialog::accepted, this, &CeePreferencesDialog::ApplyChanges);
+        connect(this, &QDialog::rejected, this, &CeePreferencesDialog::RejectChanges);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
         rootLayout->addWidget(body, /*stretch=*/1);
         rootLayout->addWidget(buttons);
     }
 
-    CeePreferencesDialog::~CeePreferencesDialog() = default;
+    CeePreferencesDialog::~CeePreferencesDialog()
+    {
+        m_propertyEditor->ClearInstances();
+    }
+
+    void CeePreferencesDialog::ApplyChanges()
+    {
+        m_originals.clear();
+        if (m_preferences)
+        {
+            *m_preferences = m_draft;
+            Q_EMIT PreferencesChanged();
+        }
+    }
+
+    void CeePreferencesDialog::RejectChanges()
+    {
+        auto* manager = AZ::Interface<AzToolsFramework::HotKeyManagerInterface>::Get();
+        QSettings settings;
+        for (auto it = m_originals.cbegin(); it != m_originals.cend(); ++it)
+        {
+            const QString id = it.key()->objectName();
+            manager->SetActionHotKey(id.toUtf8().constData(), it->binding.toString(QKeySequence::PortableText).toUtf8().constData());
+            const QString path = "HotKeys/" + id;
+            if (it->setting.isValid())
+            {
+                settings.setValue(path, it->setting);
+            }
+            else
+            {
+                settings.remove(path);
+            }
+        }
+        settings.sync();
+        m_originals.clear();
+    }
 
     QWidget* CeePreferencesDialog::BuildSettingsPage()
     {
@@ -137,7 +204,7 @@ namespace CrossEngineEditor
         m_propertyEditor->Setup(serializeContext, this, /*enableScrollbars=*/true, 220);
         if (m_preferences)
         {
-            m_propertyEditor->AddInstance(m_preferences);
+            m_propertyEditor->AddInstance(&m_draft);
             m_propertyEditor->InvalidateAll();
         }
 
@@ -163,7 +230,7 @@ namespace CrossEngineEditor
         auto* card = new AzQtComponents::Card(page);
         card->setTitle(tr("Shortcuts"));
         auto* hint = new QLabel(
-            QStringLiteral("Double-click a shortcut to change it.\nRebindings are applied immediately and restored on the next launch."), card);
+            QStringLiteral("Double-click a shortcut to change it.\nApply keeps your changes. Cancel restores the last applied shortcuts."), card);
         hint->setWordWrap(true);
 
         m_shortcutTable = new QTableWidget(/*rows=*/0, /*columns=*/2, card);
@@ -226,6 +293,10 @@ namespace CrossEngineEditor
             {
                 if (action && action->objectName() == id)
                 {
+                    if (!m_originals.contains(action))
+                    {
+                        m_originals.insert(action, SavedShortcut{ action->shortcut(), QSettings().value("HotKeys/" + id) });
+                    }
                     status->setText(HotKeys::Rebind(action, m_commands, key, restore));
                     m_shortcutTable->item(row, 1)->setText(action->shortcut().toString(QKeySequence::NativeText));
                     return;
@@ -263,8 +334,7 @@ namespace CrossEngineEditor
 
     void CeePreferencesDialog::AfterPropertyModified(AzToolsFramework::InstanceDataNode* /*node*/)
     {
-        // Grid wrote straight into the shared CeePreferences; let the owner persist + apply.
-        Q_EMIT PreferencesChanged();
+        // The grid edits a local copy until Apply or OK.
     }
 
     void CeePreferencesDialog::BeforePropertyModified(AzToolsFramework::InstanceDataNode* /*node*/)
@@ -277,8 +347,6 @@ namespace CrossEngineEditor
 
     void CeePreferencesDialog::SetPropertyEditingComplete(AzToolsFramework::InstanceDataNode* /*node*/)
     {
-        // Editing finished (e.g. slider released) - same handling as a discrete edit.
-        Q_EMIT PreferencesChanged();
     }
 
 } // namespace CrossEngineEditor
