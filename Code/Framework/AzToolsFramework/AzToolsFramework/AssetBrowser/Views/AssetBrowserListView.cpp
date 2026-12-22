@@ -111,7 +111,6 @@ namespace AzToolsFramework
             m_listModel = qobject_cast<AssetBrowserListModel*>(model);
             AZ_Assert(m_listModel, "Expecting AssetBrowserListModel");
             m_sourceFilterModel = qobject_cast<AssetBrowserFilterModel*>(m_listModel->sourceModel());
-            m_delegate->Init();
             AzQtComponents::TableView::setModel(model);
             connect(m_listModel, &AssetBrowserListModel::layoutChanged, this, &AssetBrowserListView::layoutChangedSlot);
 

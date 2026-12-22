@@ -39,6 +39,10 @@ namespace CrossEngineEditor
         bool m_requiresBinding = false;
 
         QString DockName(const QString& instance = {}) const;
+        bool UsesFactoryOnOpen(const QString& instance) const
+        {
+            return m_extension || (!instance.isEmpty() && !m_requiresBinding);
+        }
     };
 
     //! ADS owns the containers. Factories live only as long as their registration.

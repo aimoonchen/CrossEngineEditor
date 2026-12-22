@@ -114,11 +114,13 @@ namespace CrossEngineEditor
             return existing;
         }
 
-        auto* dock = new ads::CDockWidget(m_manager, entry.m_title, m_manager);
+        const bool additional = !entry.m_extension && !instance.isEmpty() && !entry.m_requiresBinding;
+        const auto title = additional ? QStringLiteral("%1 (%2)").arg(entry.m_title, instance) : entry.m_title;
+        auto* dock = new ads::CDockWidget(m_manager, title, m_manager);
         dock->setObjectName(key);
         dock->setProperty("ceePane", entry.m_name);
         dock->setProperty("ceeInstance", instance);
-        if (entry.m_extension)
+        if (entry.UsesFactoryOnOpen(instance))
         {
             dock->setFeature(ads::CDockWidget::CustomCloseHandling, true);
             connect(dock, &ads::CDockWidget::closeRequested, this, [this, name = entry.m_name, instance]
@@ -136,6 +138,10 @@ namespace CrossEngineEditor
             }
             auto* floating = m_manager->addDockWidgetFloating(dock);
             floating->setGeometry(entry.m_options.paneRect);
+        }
+        else if (auto* primary = Dock(entry.m_name); additional && primary && primary->dockAreaWidget())
+        {
+            m_manager->addDockWidget(ads::RightDockWidgetArea, dock, primary->dockAreaWidget());
         }
         else if (auto* sibling = Dock(entry.m_tabWith); sibling && sibling->dockAreaWidget())
         {
@@ -246,7 +252,7 @@ namespace CrossEngineEditor
             return false;
         }
         const auto* entry = Find(name);
-        const bool remove = entry->m_extension && entry->m_options.isDeletable;
+        const bool remove = entry->UsesFactoryOnOpen(instance) && entry->m_options.isDeletable;
         dock->toggleView(false);
         if (remove && dock->widget())
         {
@@ -267,7 +273,8 @@ namespace CrossEngineEditor
             {
                 dock->deleteDockWidget();
             }
-            else if (entry && entry->m_extension && entry->m_options.isDeletable && dock->isClosed() && dock->widget())
+            else if (entry && entry->UsesFactoryOnOpen(dock->property("ceeInstance").toString())
+                && entry->m_options.isDeletable && dock->isClosed() && dock->widget())
             {
                 dock->takeWidget()->deleteLater();
             }

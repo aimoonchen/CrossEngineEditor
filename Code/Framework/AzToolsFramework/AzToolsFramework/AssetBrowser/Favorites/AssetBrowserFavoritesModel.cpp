@@ -50,6 +50,8 @@ namespace AzToolsFramework
         AssetBrowserFavoritesModel ::~AssetBrowserFavoritesModel()
         {
             AssetBrowserFavoritesNotificationBus::Handler::BusDisconnect();
+            delete m_favoriteFolderContainer;
+            delete m_favoritesFolderEntry;
         }
         
         QModelIndex AssetBrowserFavoritesModel::index(int row, int column, const QModelIndex& parent) const
@@ -287,7 +289,7 @@ namespace AzToolsFramework
 
                 const AssetBrowserEntry* selectedEntry = favoriteEntry->GetEntry();
 
-                AZStd::string fullPath = static_cast<const SourceAssetBrowserEntry*>(selectedEntry)->GetFullPath();
+                const AZStd::string fullPath = selectedEntry->GetFullPath();
 
                 if (selectedEntry->GetEntryType() == AssetBrowserEntry::AssetEntryType::Folder)
                 {

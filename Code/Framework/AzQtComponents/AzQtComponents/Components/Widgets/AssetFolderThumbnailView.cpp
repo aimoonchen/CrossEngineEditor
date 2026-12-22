@@ -895,14 +895,9 @@ namespace AzQtComponents
         const QSize itemSize{ m_config.rootThumbnail.width, m_config.rootThumbnail.height + 4 + fontMetrics().height() };
         const int rowHeight = itemSize.height() + m_config.topItemsVerticalSpacing;
 
-        if (m_showSearchResultsMode || !rootIndex().isValid())
-        {
-            updateGeometriesInternal(model()->index(0, 0, {}), x, y);
-        }
-        else
-        {
-            updateGeometriesInternal(rootIndex(), x, y);
-        }
+        // A backend can expose files directly at the model root. Row zero is an
+        // ordinary item, not a synthetic scan folder.
+        updateGeometriesInternal(m_showSearchResultsMode ? QModelIndex{} : rootIndex(), x, y);
 
         verticalScrollBar()->setPageStep(viewport()->height());
         verticalScrollBar()->setSingleStep(m_config.scrollSpeed);

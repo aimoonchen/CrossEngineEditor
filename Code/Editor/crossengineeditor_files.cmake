@@ -32,8 +32,9 @@ set(FILES
     Source/Window/CeeActionsHandler.h
     Source/Window/CeeActionsHandler.cpp
     Source/Window/CeeActionIds.h
-    Source/Window/CeeAssetBrowserPanel.h
-    Source/Window/CeeAssetBrowserPanel.cpp
+    AzAssetBrowser/AzAssetBrowserWindow.h
+    AzAssetBrowser/AzAssetBrowserWindow.ui
+    AzAssetBrowser/AzAssetBrowserWindow.cpp
     Source/Window/ViewPaneRegistry.h
     Source/Window/ViewPaneRegistry.cpp
     Source/Window/PaneLayout.h
@@ -127,10 +128,10 @@ set(FILES
 # QFileIconProvider/QFileInfo pull in the legacy <winsock.h>, which clashes with the
 # <WinSock2.h> other translation units include when merged into a unity chunk. Compile
 # the asset-facing files on their own so the socket headers never collide. The
-# CeeAssetBrowserPanel is kept out of unity chunks as well: the moc-heavy
+# AzAssetBrowserWindow is kept out of unity chunks as well: the moc-heavy
 # AzToolsFramework AssetBrowser widget headers it includes are fragile there.
 set(SKIP_UNITY_BUILD_INCLUSION_FILES
     Source/Backends/NullBackend.cpp
-    Source/Window/CeeAssetBrowserPanel.cpp
+    AzAssetBrowser/AzAssetBrowserWindow.cpp
     Source/MaterialEditor/Vendor/AtomToolsFramework/Inspector/PropertyWidgets/PropertyStringBrowseEditCtrl.cpp
 )

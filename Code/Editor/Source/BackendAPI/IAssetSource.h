@@ -9,7 +9,7 @@
 //! Asset data source feeding the reused AzToolsFramework AssetBrowser
 //! (Plan §A6 C4 asset face / C5 integration cost: 2 enumeration pure-virtual only).
 //!
-//! The consumer (Window/CeeAssetBrowserPanel) builds AssetBrowserEntry trees in
+//! The application service (CeeAssetBrowserService) builds AssetBrowserEntry trees in
 //! memory from the enumerations below and injects them into the official
 //! AssetBrowserModel / AssetBrowserFilterModel / AssetBrowserTreeView stack.
 //! Wiring and verified API ledger: rbfx_migration.md §2 (reuse path, §2.1 wiring recipe).

@@ -34,7 +34,7 @@ namespace AzToolsFramework
             connect(m_filterModel, &QAbstractItemModel::rowsInserted, this, &AssetBrowserListModel::StartUpdateModelMapTimer);
             connect(m_filterModel, &QAbstractItemModel::rowsRemoved, this, &AssetBrowserListModel::StartUpdateModelMapTimer);
             connect(m_filterModel, &QAbstractItemModel::layoutChanged, this, &AssetBrowserListModel::StartUpdateModelMapTimer);
-            connect(m_filterModel, &AssetBrowserFilterModel::filterChanged, this, &AssetBrowserListModel::UpdateListModelMaps);
+            connect(m_filterModel, &QAbstractItemModel::modelReset, this, &AssetBrowserListModel::UpdateListModelMaps);
             connect(m_filterModel, &QAbstractItemModel::dataChanged, this, &AssetBrowserListModel::SourceDataChanged);
         }
 

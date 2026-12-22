@@ -31,7 +31,11 @@
 #include <AzToolsFramework/AssetBrowser/Views/AssetBrowserTreeView.h>
 #include <MaterialEditor/Vendor/AtomToolsFramework/Inspector/PropertyWidgets/PropertyStringBrowseEditCtrl.h>
 #include <AzToolsFramework/UI/PropertyEditor/Model/AssetCompleterModel.h>
+#include <AzToolsFramework/AssetBrowser/Search/SearchWidget.h>
+#include <AzToolsFramework/AssetBrowser/Favorites/AssetBrowserFavoritesModel.h>
 #include <QAbstractProxyModel>
+#include <QMimeData>
+#include <QEventLoop>
 #include <QPainter>
 #include <QToolButton>
 #include <AzToolsFramework/AssetBrowser/Entries/RootAssetBrowserEntry.h>
@@ -618,6 +622,14 @@ namespace CrossEngineEditor
                     Check(frame != empty, "busy icon draws into a thumbnail without a top-level window");
                 }
                 const QString path = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("Picker project/sample.json");
+                auto* browser = window.DockContent("AssetBrowserDock");
+                Check(browser && browser->inherits("AzAssetBrowserWindow"), "original asset browser in ADS");
+                Check(browser && browser->findChild<QWidget*>("m_tableView") && browser->findChild<QWidget*>("m_thumbnailView")
+                    && browser->findChild<QWidget*>("m_assetBrowserListViewWidget"), "asset browser view modes");
+                if (auto* treeMode = browser ? browser->findChild<QToolButton*>("m_treeViewButton") : nullptr)
+                {
+                    treeMode->click();
+                }
                 auto* tree = window.findChild<AssetBrowserTreeView*>();
                 auto* proxy = tree ? qobject_cast<QAbstractProxyModel*>(tree->model()) : nullptr;
                 Check(proxy && proxy->sourceModel() == model, "dock proxy uses application model");
@@ -711,6 +723,199 @@ namespace CrossEngineEditor
                 qInfo("Asset picker resets=%d, ready=%d, selected=%d, source suggestions=%d",
                     resets, events.ready, int(selection.GetResults().size()), completer.rowCount());
                 TestMaterialPicker(path, window);
+                selection.GetResults().clear();
+                if (browser && tree && refresh && favorites && model)
+                {
+                    BrowserViews(window, browser, tree, refresh, model, QFileInfo(path).dir());
+                }
+            }
+
+            void BrowserViews(EditorMainWindow& window, QWidget* browser, AssetBrowserTreeView* tree,
+                QToolButton* refresh, AssetBrowserModel* model, const QDir& project)
+            {
+                // Wait for the original debounced search and proxy model resets.
+                const auto settle = []()
+                {
+                    QEventLoop loop;
+                    QTimer::singleShot(350, &loop, &QEventLoop::quit);
+                    loop.exec();
+                };
+                const auto entryAt = [](const QModelIndex& index)
+                {
+                    return index.data(AssetBrowserModel::Roles::EntryRole).value<const AssetBrowserEntry*>();
+                };
+                const auto find = [&](QAbstractItemView* view, const QString& name)
+                {
+                    auto* source = view->model();
+                    for (int row = 0; row < source->rowCount(view->rootIndex()); ++row)
+                    {
+                        auto index = source->index(row, 0, view->rootIndex());
+                        if (const auto* entry = entryAt(index); entry && entry->GetDisplayName() == name)
+                        {
+                            return index;
+                        }
+                    }
+                    return QModelIndex{};
+                };
+                auto* search = browser->findChild<SearchWidget*>("m_searchWidget");
+                auto* menu = browser->findChild<QAction*>("OpenAnotherAssetBrowser");
+                auto* list = browser->findChild<QAbstractItemView*>("m_assetBrowserListViewWidget");
+                auto* stackTable = browser->findChild<QWidget*>("m_tableView");
+                auto* stackThumb = browser->findChild<QWidget*>("m_thumbnailView");
+                auto* table = stackTable ? stackTable->findChild<QAbstractItemView*>() : nullptr;
+                auto* thumb = stackThumb ? stackThumb->findChild<QAbstractItemView*>() : nullptr;
+                auto* treeMode = browser->findChild<QToolButton*>("m_treeViewButton");
+                auto* tableMode = browser->findChild<QToolButton*>("m_tableViewButton");
+                auto* thumbMode = browser->findChild<QToolButton*>("m_thumbnailViewButton");
+                const bool ready = search && menu && list && table && thumb && treeMode && tableMode && thumbMode;
+                Check(ready, "original browser controls");
+                if (!ready)
+                {
+                    return;
+                }
+                auto& panes = window.GetPaneRegistry();
+                panes.Open("AssetBrowserDock");
+                Check(project.mkpath("nested"), "create nested browser fixture");
+                const auto material = project.filePath("nested/wood.material");
+                QFile file(material);
+                Check(file.open(QFile::WriteOnly) && file.write(R"({"m_schema":{"m_id":"test","m_groups":[]},"m_values":{}})") > 0,
+                    "write nested test material");
+                file.close();
+                refresh->click();
+                settle();
+                Check(tree->isVisible() && find(tree, "sample.json").isValid() && find(tree, "nested").isValid(), "root tree entries");
+                tree->SelectFileAtPath(material.toUtf8().constData());
+                const auto selected = tree->GetSelectedAssets();
+                Check(selected.size() == 1 && selected.front()->GetDisplayPath() == "nested", "nested display path");
+                refresh->click();
+                settle();
+                auto current = tree->GetSelectedAssets();
+                Check(current.size() == 1 && current.front()->GetName() == "wood.material" && tree->isExpanded(find(tree, "nested")),
+                    "restore tree selection and expansion on refresh");
+                tree->clearSelection();
+                thumbMode->click();
+                settle();
+                const auto sample = find(thumb, "sample.json");
+                Check(browser->grab().save(project.absoluteFilePath("../thumbnails.png")), "thumbnail screenshot");
+                qInfo("Thumbnail view %s visible=%d, size=%dx%d, root=%s, rows=%d, sample=%d, width=%d",
+                    thumb->metaObject()->className(), thumb->isVisible(), thumb->width(), thumb->height(),
+                    qPrintable(thumb->rootIndex().data().toString()), thumb->model()->rowCount(thumb->rootIndex()),
+                    sample.row(), thumb->visualRect(sample).width());
+                Check(thumb->isVisible() && sample.isValid() && !thumb->visualRect(sample).isEmpty(), "thumbnail renders a root file");
+                search->SetFilterString("wood");
+                settle();
+                Check(browser->grab().save(project.absoluteFilePath("../thumbnail-search.png")), "thumbnail search screenshot");
+                const auto nestedFolder = find(thumb, "nested");
+                const auto nestedMatch = thumb->model()->index(0, 0, nestedFolder);
+                qInfo("Filtered thumbnails: folder row=%d, child row=%d, width=%d", nestedFolder.row(),
+                    nestedMatch.row(), thumb->visualRect(nestedMatch).width());
+                Check(nestedFolder.isValid() && entryAt(nestedMatch) && entryAt(nestedMatch)->GetName() == "wood.material"
+                    && !thumb->visualRect(nestedMatch).isEmpty(), "thumbnail search renders nested result");
+                search->SetFilterString("");
+                settle();
+                tableMode->click();
+                settle();
+                Check(table->isVisible() && find(table, "sample.json").isValid(), "table renders a root file");
+                tree->SelectFileAtPath(material.toUtf8().constData());
+                settle();
+                Check(find(table, "wood.material").isValid(), "table follows folder selection");
+                search->SetFilterString("wood");
+                settle();
+                Check(table->isVisible() && find(table, "wood.material").isValid() && table->model()->rowCount() == 1,
+                    "filtered table flattens nested matches");
+                treeMode->click();
+                settle();
+                auto match = find(list, "wood.material");
+                Check(list->isVisible() && match.isValid() && list->model()->rowCount() == 1 && list->model()->columnCount() == 2,
+                    "flat list shows only the nested search result with path");
+                if (match.isValid())
+                {
+                    list->selectionModel()->select(match, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                    search->addFavoriteEntriesPressed();
+                    std::unique_ptr<QMimeData> drag(list->model()->mimeData({ match }));
+                    Check(drag && drag->hasUrls() && QFileInfo(drag->urls().front().toLocalFile()) == QFileInfo(material),
+                        "asset drag carries local file for viewport");
+                }
+                menu->trigger();
+                settle();
+                auto* secondDock = panes.Dock("AssetBrowserDock", "2");
+                QPointer<QWidget> second = secondDock ? secondDock->widget() : nullptr;
+                auto* secondTree = second ? second->findChild<AssetBrowserTreeView*>() : nullptr;
+                auto* secondProxy = secondTree ? qobject_cast<QAbstractProxyModel*>(secondTree->model()) : nullptr;
+                auto* secondSearch = second ? second->findChild<SearchWidget*>() : nullptr;
+                auto* secondMode = second ? second->findChild<QToolButton*>("m_treeViewButton") : nullptr;
+                auto* secondList = second ? second->findChild<QAbstractItemView*>("m_assetBrowserListViewWidget") : nullptr;
+                Check(second && second != browser && second->inherits("AzAssetBrowserWindow") && secondProxy
+                    && secondProxy != tree->model() && secondProxy->sourceModel() == model && !model->GetFilterModel(),
+                    "second ADS browser shares only the source model");
+                if (secondSearch && secondMode && secondList)
+                {
+                    secondMode->click();
+                    secondSearch->SetFilterString("alpha");
+                    settle();
+                    refresh->click();
+                    settle();
+                    match = find(list, "wood.material");
+                    Check(find(secondList, "alpha.json").isValid() && secondList->model()->rowCount() == 1
+                        && match.isValid() && list->model()->rowCount() == 1, "independent searches survive refresh");
+                    auto* favorites = AssetBrowserFavoriteRequestBus::FindFirstHandler();
+                    Check(match.isValid() && favorites->GetIsFavoriteAsset(entryAt(match)), "list favorite resolves after refresh");
+                    Check(secondList->isVisible() && secondList->viewport()->height() > 0, "second list has usable space");
+                    Check(window.grab().save(project.absoluteFilePath("../browsers.png")), "two browser screenshot");
+                    secondSearch->SetFilterString("");
+                    settle();
+                    auto* favoriteView = second->findChild<QAbstractItemView*>("m_assetBrowserFavoritesWidget");
+                    auto* items = favoriteView ? qobject_cast<AssetBrowserFavoritesModel*>(favoriteView->model()) : nullptr;
+                    if (items)
+                    {
+                        const auto root = items->index(0, 0);
+                        for (int row = 0; row < items->rowCount(root); ++row)
+                        {
+                            const auto favorite = items->index(row, 0, root);
+                            if (favorite.data().toString() == "wood.material")
+                            {
+                                items->Select(favorite);
+                                break;
+                            }
+                        }
+                    }
+                    settle();
+                    const auto selection = secondTree->GetSelectedAssets();
+                    Check(selection.size() == 1 && selection.front()->GetName() == "wood.material"
+                        && find(list, "wood.material").isValid(), "favorite navigates only its own browser");
+                }
+                Check(panes.Close("AssetBrowserDock", "2"), "close second browser");
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                Check(!second, "second browser releases its proxies");
+                menu->trigger();
+                settle();
+                Check(secondDock && panes.Dock("AssetBrowserDock", "2") == secondDock && secondDock->widget()
+                    && !panes.Dock("AssetBrowserDock", "3"), "reopen reuses the second dock");
+                panes.Close("AssetBrowserDock", "2");
+                search->SetFilterString("sample");
+                settle();
+                Check(find(list, "sample.json").isValid() && list->model()->rowCount() == 1, "primary search after secondary closed");
+                search->SetFilterString("");
+                settle();
+                // Null reads JSON. Register the same document factory for the fixture suffix
+                // to exercise CEE's .material route without a native material SDK.
+                auto* docs = AtomToolsDocumentSystemRequestBus::FindFirstHandler(k_ceeMaterialToolId);
+                const auto folder = find(tree, "nested");
+                const auto index = tree->model()->index(0, 0, folder);
+                if (docs && folder.isValid() && entryAt(index) && entryAt(index)->GetName() == "wood.material")
+                {
+                    auto type = CeeMaterialDocument::BuildDocumentTypeInfo();
+                    type.m_supportedExtensionsToOpen.emplace_back("Test material", "material");
+                    docs->RegisterDocumentType(type);
+                    Events events;
+                    tree->doubleClicked(index);
+                    Check(events.opened == 1 && docs->GetDocumentCount() == 1, "tree double-click opens one CEE material");
+                    Check(docs->CloseAllDocuments(), "close test material");
+                }
+                else
+                {
+                    Check(false, "nested material found after clearing search");
+                }
             }
 
             void TestMaterialPicker(const QString& path, EditorMainWindow& window)
@@ -908,6 +1113,8 @@ namespace CrossEngineEditor
                     window.OpenViewPane("MaterialPreviewDock");
                     window.OpenViewPane(ProbePane);
                     panes.Open(ProbePane, "second");
+                    auto* extraBrowser = panes.Open("AssetBrowserDock", "2");
+                    Check(extraBrowser && extraBrowser->inherits("AzAssetBrowserWindow"), "empty project opens second asset browser");
                     if (auto* second = panes.Dock(ProbePane, "second"))
                     {
                         second->setFloating();
@@ -965,6 +1172,10 @@ namespace CrossEngineEditor
                         Check(candidate == inspector || candidate->property("ceePane").toString() != "InspectorDock",
                             "no stale pin or empty pinned shell after restart");
                     }
+                    auto* extraBrowser = panes.Dock("AssetBrowserDock", "2");
+                    Check(extraBrowser && !extraBrowser->isClosed() && extraBrowser->widget() &&
+                        extraBrowser->widget()->inherits("AzAssetBrowserWindow") && extraBrowser->widget() != assets->widget(),
+                        "second asset browser content restored after restart");
                     auto* extra = panes.Dock(ProbePane, "second");
                     Check(events.factories == 2 && panes.Dock(ProbePane)->widget() && extra && extra->widget() &&
                         extra->widget() != panes.Dock(ProbePane)->widget(), "recreate both instance contents on restart");

@@ -65,7 +65,7 @@ namespace AzToolsFramework
                         return isExactMatch;
                     }
 
-                    return index.parent().isValid() && (index.parent() == m_rootIndex || !index.parent().parent().isValid());
+                    return index.parent() == m_rootIndex;
                 }
             case static_cast<int>(AzQtComponents::AssetFolderThumbnailView::Role::IsVisible):
                 {

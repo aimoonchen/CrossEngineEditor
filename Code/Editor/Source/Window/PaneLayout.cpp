@@ -247,7 +247,8 @@ namespace CrossEngineEditor
                 const auto name = dock->property("ceePane").toString();
                 const auto* entry = m_registry.Find(name);
                 // Built-in material docks are filled after their service starts.
-                if (!entry || (entry->m_extension && !m_registry.EnsureContent(name, dock->property("ceeInstance").toString())))
+                const auto instance = dock->property("ceeInstance").toString();
+                if (!entry || (entry->UsesFactoryOnOpen(instance) && !m_registry.EnsureContent(name, instance)))
                 {
                     return false;
                 }

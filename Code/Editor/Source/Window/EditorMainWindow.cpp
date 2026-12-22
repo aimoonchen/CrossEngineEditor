@@ -6,7 +6,8 @@
 
 #include <Window/EditorMainWindow.h>
 #include <Window/CeeActionIds.h>
-#include <Window/CeeAssetBrowserPanel.h>
+#include <Application/CeeAssetBrowserService.h>
+#include <AzAssetBrowser/AzAssetBrowserWindow.h>
 #include <Window/CeePreferences.h>
 #include <Window/CeePreferencesDialog.h>
 #include <Window/CommandPalette.h>
@@ -81,7 +82,9 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
+#include <QDesktopServices>
 #include <QFileInfo>
+#include <QUrl>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLabel>
@@ -261,12 +264,54 @@ namespace CrossEngineEditor
                                       {
                                           return new AzToolsFramework::EntityPropertyEditor(this);
                                       }, true, {}, false, inspectorOptions, true });
+        AzAssetBrowserWindow::createListenerForShowAssetEditorEvent(this);
+        AzToolsFramework::ViewPaneOptions browserOptions;
+        browserOptions.canHaveMultipleInstances = true;
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockAssetBrowser), QStringLiteral("Asset Browser"),
-                                      QStringLiteral("Core"), Qt::BottomDockWidgetArea, 400,
-                                      [this, &assets]
-                                      {
-                                          return new CeeAssetBrowserPanel(assets, m_mirrorBridge, this);
-                                      } });
+            QStringLiteral("Core"), Qt::BottomDockWidgetArea, 400,
+            [this, &assets]
+            {
+                auto* browser = new AzAssetBrowserWindow(this);
+                connect(browser, &AzAssetBrowserWindow::RefreshAssets, browser, [&assets] { assets.Refresh(); });
+                connect(browser, &AzAssetBrowserWindow::OpenAnotherBrowser, this, [this]
+                {
+                    // Match AzAssetBrowserMultiWindow's slots 1..9, reusing closed instances first.
+                    const auto name = QString::fromLatin1(k_dockAssetBrowser);
+                    for (int id = 1; id < 10; ++id)
+                    {
+                        const QString instance = id == 1 ? QString{} : QString::number(id);
+                        const auto* dock = m_paneRegistry.Dock(name, instance);
+                        if (!dock || dock->isClosed())
+                        {
+                            m_paneRegistry.Open(name, instance);
+                            break;
+                        }
+                    }
+                });
+                connect(browser, &AzAssetBrowserWindow::OpenFile, this, [this](const QString& path)
+                {
+                    const QFileInfo file(path);
+                    const auto extension = file.suffix().toLower();
+                    if (extension == "mdl" || extension == "xml")
+                    {
+                        if (m_mirrorBridge)
+                        {
+                            m_mirrorBridge->SpawnAssetAtOrigin(path.toUtf8().constData());
+                        }
+                    }
+                    else if (extension == "mat" || extension == "material")
+                    {
+                        AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Broadcast(
+                            &AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Events::OpenDocument,
+                            AZStd::string(path.toUtf8().constData()));
+                    }
+                    else if (extension != "ani" && file.isFile())
+                    {
+                        QDesktopServices::openUrl(QUrl::fromLocalFile(file.absoluteFilePath()));
+                    }
+                });
+                return browser;
+            }, true, {}, false, browserOptions });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockConsole), QStringLiteral("Console"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 500,
                                       consoleFactory, true, QString::fromLatin1(k_dockAssetBrowser) });

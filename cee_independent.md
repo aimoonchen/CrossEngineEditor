@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理。常规 CTest 8/8 |
-| 进行中与下一步 | A4 测试面板已跑通。下一步做 A3 第 4 步，在 `E/AzAssetBrowser` 同路径迁入 `AzAssetBrowserWindow.{h,cpp,ui}`，以 `ViewPaneRegistry::Open` 接第二实例，核对独立筛选、路径和 CEE 双击分流。A2/A4 的真实拖靠、自动隐藏和混合 DPI 对照待验。A5、A6 反例保留 |
-| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A4/` 和 `build/sandbox-native/evidence/A1/` 至 `A4/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查。常规 CTest 8/8 |
+| 进行中与下一步 | 下一步 A5 先替换五个原版动作 ID，迁移旧 HotKeys 并验证二次启动，再处理菜单、工具栏与焦点路由。A5 仍有 10 项预期失败，A6 拒绝创建反例保留。A2/A4 真实拖靠、自动隐藏和混合 DPI 对照待验 |
+| 验证证据与阻塞 | 见 6.3 及 `build/sandbox-null/evidence/A3-window/`、`build/sandbox-native/evidence/A3-window/`，原生配置仅编译选定文件。真实后端的材质、分配、拖放和系统关联应用未验 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,11 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A3 第 4 步资产窗口**　2026-12-22，`feature/sandbox-parity`。按 `G:/o3de` 的 `8b6d1afa` 同路径迁入 `E/AzAssetBrowser/AzAssetBrowserWindow.{h,cpp,ui}`。接入 CMake 自动生成 UI 和 moc，验证后移除过渡面板。主窗保留材质和模型双击分流，其他本地文件由 Qt 6 打开。复用 `AssetBrowserDock` 和原版 1 至 9 的编号范围，额外窗口默认并排。按来源窗口处理收藏定位，额外窗口关闭释放内容，布局恢复重建。共享服务持有 TickBus，搜索结果高亮从当前列表取代理。文件源没有产品类型，保留文本搜索与收藏，未启用产品类型选择。项目根直接含文件，缩略图从实际根遍历，路径列以 `.` 表示项目根，子项由父目录生成路径。
+
+- 按 6.1 配置、构建、CTest、依赖检查及只读搬迁。见 `build/sandbox-null/evidence/A3-window/`。接入前 `before-A3.log` 复现原版窗口和视图缺失。首轮消除表格重复布局。隔离桌面在绘制后才有缩略图几何，`views1-A3.log`、`views2-A3.log` 记录绘制前的失败。最终 `views3.log`、`views3-A3.log`、`views3-ctest.log`（8/8）、`views3-guard.log`、`views3-portable.log` 通过。见 `thumbnails.png`、`thumbnail-search.png`、`browsers.png`、`picker.png` 和 `layout_*.log`。测试覆盖 Null 空项目、嵌套文件、树选择恢复、表格、搜索列表、缩略图绘制、收藏重定位、第二窗口筛选与关闭重开、重启恢复、属性回填和取消。保留静态库 sqlite3 缺 PDB 的 LNK4099。
+- 拖放只验证列表 MIME 含视口消费的本地 URL。测试进程为 Null 文档工厂额外注册 `.material` 后缀，双击打开一个 JSON 测试文档。尚未验收实际鼠标投放、真实材质格式、后端资源分配、系统关联程序和无数据源的预览。原生按 6.2 配置，以 `MSBuild.exe .../CrossEngineEditor_autogen.vcxproj /p:Configuration=profile /p:Platform=x64 /p:BuildProjectReferences=false` 生成 UI，按 A1 单编服务、窗口、主窗、注册表和布局，见 `build/sandbox-native/evidence/A3-window/` 的 `autogen.log`、`views-*.log`、`final-*.log` 和 `views3-guard.log`。未链接或运行原生编辑器。
 
 **A4 固定 Inspector**　2026-12-22，`feature/sandbox-parity`。在 `EditorMainWindow` 和 `ViewPaneRegistry` 用 `InspectorDock` 的独立 ADS 实例取代原先的 Qt 工具窗。按上游 `Plugins/ComponentEntityEditorPlugin/SandboxIntegration.cpp:244–275` 调用 `SetOverrideEntityIds` 并更新标题。只接受当前能找到的实体，保留原有四个上限。额外实例使用独立 UUID。当前没有跨进程可验证的原生对象标识，退出不持久化运行时指针或 AZ 实体 ID。重启时移除失去绑定的空容器，保留其他布局。跨进程恢复具体对象仍需后端提供可重定位的标识。
 

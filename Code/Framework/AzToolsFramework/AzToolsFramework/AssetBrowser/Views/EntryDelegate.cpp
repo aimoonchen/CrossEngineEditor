@@ -225,14 +225,6 @@ namespace AzToolsFramework
             LoadBranchPixMaps();
         }
 
-        void SearchEntryDelegate::Init()
-        {
-            AssetBrowserModel* assetBrowserModel;
-            AssetBrowserComponentRequestBus::BroadcastResult(assetBrowserModel, &AssetBrowserComponentRequests::GetAssetBrowserModel);
-            AZ_Assert(assetBrowserModel, "Failed to get filebrowser model");
-            m_assetBrowserFilerModel = assetBrowserModel->GetFilterModel();
-        }
-
         void SearchEntryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
         {
             auto data = index.data(AssetBrowserModel::Roles::EntryRole);
@@ -344,10 +336,12 @@ namespace AzToolsFramework
                 initStyleOption(&optionV4, index);
                 optionV4.state &= ~(QStyle::State_HasFocus | QStyle::State_Selected);
 
-                if (m_assetBrowserFilerModel && m_assetBrowserFilerModel->GetStringFilter()
-                    && !m_assetBrowserFilerModel->GetStringFilter()->GetFilterString().isEmpty())
+                // The asset model is shared. Highlight using this list's own filter.
+                const auto* list = qobject_cast<const QAbstractProxyModel*>(index.model());
+                const auto* filter = list ? qobject_cast<const AssetBrowserFilterModel*>(list->sourceModel()) : nullptr;
+                if (filter && filter->GetStringFilter() && !filter->GetStringFilter()->GetFilterString().isEmpty())
                 {
-                    displayString = RichTextHighlighter::HighlightText(displayString, m_assetBrowserFilerModel->GetStringFilter()->GetFilterString());
+                    displayString = RichTextHighlighter::HighlightText(displayString, filter->GetStringFilter()->GetFilterString());
                 }
 
                 RichTextHighlighter::PaintHighlightedRichText(displayString, painter, optionV4, remainingRect);

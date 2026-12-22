@@ -7,7 +7,6 @@
 #include <Application/CeeAssetBrowserService.h>
 #include <BackendAPI/IAssetSource.h>
 
-#include <AzCore/Console/IConsole.h>
 #include <AzCore/Module/Environment.h>
 #include <AzCore/StringFunc/StringFunc.h>
 #include <AzCore/Utils/Utils.h>
@@ -23,9 +22,6 @@
 #include <AzToolsFramework/AssetBrowser/Entries/SourceAssetBrowserEntry.h>
 #include <AzToolsFramework/AssetBrowser/Favorites/AssetBrowserFavoritesManager.h>
 #include <QTimer>
-
-// Keep the existing tree view until the full list/table window is connected.
-AZ_CVAR_API_EXTERNED(AZTF_API, bool, ed_useNewAssetBrowserListView);
 
 namespace CrossEngineEditor
 {
@@ -159,6 +155,7 @@ namespace CrossEngineEditor
         m_name = info.m_displayName;
         m_displayName = QString::fromUtf8(info.m_displayName.c_str());
         m_visiblePath = m_relativePath = m_name;
+        m_displayPath = QStringLiteral("."); // Folder entries rebase nested paths when adding their children.
         m_diskSize = 0;
         SetFullPath(AZ::IO::Path(info.m_path.c_str()));
     }
@@ -168,6 +165,7 @@ namespace CrossEngineEditor
         m_name = info.m_displayName;
         m_displayName = QString::fromUtf8(info.m_displayName.c_str());
         m_visiblePath = m_relativePath = m_name;
+        m_displayPath = QStringLiteral("."); // Folder entries rebase nested paths when adding their children.
         m_diskSize = 0;
         SetFullPath(AZ::IO::Path(info.m_path.c_str()));
     }
@@ -247,10 +245,10 @@ namespace CrossEngineEditor
         , m_model(AZStd::make_unique<AzToolsFramework::AssetBrowser::AssetBrowserModel>(nullptr))
         , m_root(AZStd::make_shared<CeeRootEntry>())
     {
-        ed_useNewAssetBrowserListView = false;
         m_busy->SetIsBusy(true);
         m_icons->BusConnect();
         m_model->SetRootEntry(m_root);
+        m_model->EnableTickBus();
         BusConnect();
         Refresh();
     }
@@ -261,6 +259,7 @@ namespace CrossEngineEditor
         BusDisconnect();
         m_icons->BusDisconnect();
         (*AssetBrowserFavoritesManager::g_globalInstance)->ClearFavorites();
+        m_model->DisableTickBus();
         m_model.reset();
         m_root.reset();
         AssetBrowserFavoritesManager::DestroyInstance();

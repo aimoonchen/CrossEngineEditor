@@ -31,6 +31,7 @@
 #include <AzToolsFramework/AssetBrowser/Views/AssetBrowserTableView.h>
 #include <AzToolsFramework/AssetBrowser/Views/AssetBrowserThumbnailView.h>
 #include <AzToolsFramework/AssetBrowser/Views/AssetBrowserTreeView.h>
+#include <AzToolsFramework/AssetBrowser/Views/AssetBrowserListView.h>
 
 #include <QModelIndex>
 #include <QSettings>
@@ -102,6 +103,11 @@ namespace AzToolsFramework
                 entries = treeView->GetSelectedAssets();
             }
 
+            if (auto* listView = qobject_cast<AssetBrowserListView*>(sourceWindow))
+            {
+                entries = listView->GetSelectedAssets();
+            }
+
             AssetBrowserTableView* tableView = qobject_cast<AssetBrowserTableView*>(sourceWindow);
             if (tableView)
             {
@@ -134,7 +140,7 @@ namespace AzToolsFramework
         void AssetBrowserFavoritesManager::RemoveEntryFromFavorites(const AssetBrowserEntry* item)
         {
             const auto favoriteIt = m_favoriteEntriesCache.find(item);
-            if (favoriteIt != m_favoriteEntriesCache.end() || !favoriteIt->second)
+            if (favoriteIt != m_favoriteEntriesCache.end() && favoriteIt->second)
             {
                 auto removeIt = AZStd::find(m_favorites.begin(), m_favorites.end(), favoriteIt->second);
 
@@ -144,17 +150,19 @@ namespace AzToolsFramework
                     return;
                 }
 
+                auto* removed = favoriteIt->second;
                 m_favorites.erase(removeIt);
                 m_favoriteEntriesCache.erase(favoriteIt);
 
                 SaveFavorites();
+                delete removed;
             }
         }
 
         void AssetBrowserFavoritesManager::ViewEntryInAssetBrowser(AssetBrowserFavoritesView* targetWindow, const AssetBrowserEntry* favorite)
         {
             const auto favoriteIt = m_favoriteEntriesCache.find(favorite);
-            if (favoriteIt != m_favoriteEntriesCache.end() || !favoriteIt->second)
+            if (favoriteIt != m_favoriteEntriesCache.end() && favoriteIt->second)
             {
                 AssetBrowserFavoritesModel* model = targetWindow->GetModel();
                 if (model)
@@ -184,6 +192,7 @@ namespace AzToolsFramework
             m_favorites.erase(removeIt);
 
             SaveFavorites();
+            delete favorite;
         }
 
         bool AssetBrowserFavoritesManager::GetIsFavoriteAsset(const AssetBrowserEntry* entry)

@@ -272,10 +272,20 @@ namespace AzToolsFramework
             if ((m_attachedThumbnailView && m_attachedThumbnailView->GetThumbnailActiveView()) ||
                 (m_attachedTableView && m_attachedTableView->GetTableViewActive()))
             {
-                lastEntry = aznumeric_cast<uint32_t>(entries.size()) - 2;
+                if (entries.size() == 1)
+                {
+                    // A root-level file has no parent folder to select in the tree.
+                    selectionModel()->clear();
+                }
+                else
+                {
+                    SelectEntry(QModelIndex(), entries, lastEntry - 1);
+                }
             }
-
-            SelectEntry(QModelIndex(), entries, lastEntry);
+            else
+            {
+                SelectEntry(QModelIndex(), entries, lastEntry);
+            }
 
             
             if (m_attachedThumbnailView)
