@@ -173,18 +173,27 @@ namespace CrossEngineEditor
         }
     }
 
-    QWidget* ViewPaneRegistry::EnsureContent(const QString& name, const QString& instance)
+    ads::CDockWidget* ViewPaneRegistry::EnsureDock(const QString& name, const QString& instance)
     {
         const auto* entry = Find(name);
         if (!m_initialized || !entry || (!instance.isEmpty() && !entry->m_options.canHaveMultipleInstances))
         {
             return nullptr;
         }
-        QPointer<ads::CDockWidget> dock = CreateDock(*entry, instance);
+        return CreateDock(*entry, instance);
+    }
+
+    QWidget* ViewPaneRegistry::EnsureContent(const QString& name, const QString& instance)
+    {
+        QPointer<ads::CDockWidget> dock = EnsureDock(name, instance);
+        if (!dock)
+        {
+            return nullptr;
+        }
         if (!dock->widget() && !dock->property("ceeCreating").toBool())
         {
             // A plugin can register another pane while constructing its widget.
-            const auto factory = entry->m_factory;
+            const auto factory = Find(name)->m_factory;
             dock->setProperty("ceeCreating", true);
             QWidget* content = factory();
             if (!dock || dock != Dock(name, instance))
@@ -243,12 +252,24 @@ namespace CrossEngineEditor
         return true;
     }
 
-    bool ViewPaneRegistry::CanCloseAll() const
+    void ViewPaneRegistry::ReleaseClosedContents()
     {
         for (auto* dock : m_manager->dockWidgetsMap())
         {
             const auto* entry = Find(dock->property("ceePane").toString());
-            if (entry && entry->m_extension && !AcceptsClose(dock))
+            if (entry && entry->m_extension && entry->m_options.isDeletable && dock->isClosed() && dock->widget())
+            {
+                dock->takeWidget()->deleteLater();
+            }
+        }
+    }
+
+    bool ViewPaneRegistry::CanCloseAll(const QSet<QString>& keepOpen) const
+    {
+        for (auto* dock : m_manager->dockWidgetsMap())
+        {
+            const auto* entry = Find(dock->property("ceePane").toString());
+            if (entry && entry->m_extension && !keepOpen.contains(dock->objectName()) && !AcceptsClose(dock))
             {
                 return false;
             }

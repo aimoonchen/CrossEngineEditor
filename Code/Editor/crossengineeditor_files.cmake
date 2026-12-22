@@ -36,6 +36,8 @@ set(FILES
     Source/Window/CeeAssetBrowserPanel.cpp
     Source/Window/ViewPaneRegistry.h
     Source/Window/ViewPaneRegistry.cpp
+    Source/Window/PaneLayout.h
+    Source/Window/PaneLayout.cpp
     Source/Window/CeePreferences.h
     Source/Window/CeePreferences.cpp
     Source/Window/CeePreferencesDialog.h

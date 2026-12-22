@@ -44,6 +44,7 @@ namespace CrossEngineEditor
         constexpr AZStd::string_view k_entityDelete = "cee.action.entity.delete";
         constexpr AZStd::string_view k_focusSelection = "cee.action.view.focusSelection";
         constexpr AZStd::string_view k_workspaceSave = "cee.action.view.saveWorkspace";
+        constexpr AZStd::string_view k_factoryLayout = "o3de.action.layout.restoreDefault";
         constexpr AZStd::string_view k_workspaceRestore = "cee.action.view.restoreWorkspace";
         constexpr AZStd::string_view k_commandPalette = "cee.action.view.commandPalette";
         constexpr AZStd::string_view k_preferences = "cee.action.edit.preferences";
@@ -386,6 +387,11 @@ namespace CrossEngineEditor
                 mainWindow->RestoreWorkspace();
             });
         RegisterMainWindowAction(
+            k_factoryLayout.data(), "Restore Default Layout", "Reset the panes to the factory layout", [mainWindow]
+            {
+                mainWindow->RestoreFactoryLayout();
+            });
+        RegisterMainWindowAction(
             k_commandPalette.data(), "Command Palette", "Fuzzy search and run any registered command", [mainWindow]
             {
                 mainWindow->ShowCommandPalette();
@@ -543,6 +549,7 @@ namespace CrossEngineEditor
         m_menuManagerInterface->AddSeparatorToMenu(viewMenu, 90000);
         m_menuManagerInterface->AddActionToMenu(viewMenu, AZStd::string(k_workspaceSave), 91000);
         m_menuManagerInterface->AddActionToMenu(viewMenu, AZStd::string(k_workspaceRestore), 92000);
+        m_menuManagerInterface->AddActionToMenu(viewMenu, AZStd::string(k_factoryLayout), 92500);
         m_menuManagerInterface->AddSeparatorToMenu(viewMenu, 93000);
         m_menuManagerInterface->AddActionToMenu(viewMenu, AZStd::string(k_commandPalette), 94000);
 

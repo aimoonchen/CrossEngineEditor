@@ -50,6 +50,7 @@ namespace ads
 
 namespace CrossEngineEditor
 {
+    class PaneLayout;
     class CeeMaterialDocument;
     class CeeMaterialPreviewPanel;
     class CeeMaterialToolbar;
@@ -141,6 +142,7 @@ namespace CrossEngineEditor
         void ShowPreferences();
         void SaveWorkspace();
         void RestoreWorkspace();
+        void RestoreFactoryLayout();
 
         // ----- Status / scene state ----------------------------------------------------------
 
@@ -275,6 +277,7 @@ namespace CrossEngineEditor
 
         //! Built-ins and extensions share one registry and one ADS manager.
         ViewPaneRegistry m_paneRegistry;
+        AZStd::unique_ptr<PaneLayout> m_layout;
 
         //! Editor preferences (P2): reflected, SettingsRegistry-backed, shared with the dialog.
         AZStd::unique_ptr<CeePreferences> m_preferences;

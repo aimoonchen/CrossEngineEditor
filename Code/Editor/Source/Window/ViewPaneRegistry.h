@@ -12,6 +12,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QSet>
 
 class QWidget;
 namespace ads
@@ -56,10 +57,12 @@ namespace CrossEngineEditor
         [[nodiscard]] const AZStd::vector<ViewPaneEntry>& Entries() const { return m_entries; }
         [[nodiscard]] const ViewPaneEntry* Find(const QString& name) const;
         [[nodiscard]] ads::CDockWidget* Dock(const QString& name, const QString& instance = {}) const;
+        ads::CDockWidget* EnsureDock(const QString& name, const QString& instance);
         QWidget* EnsureContent(const QString& name, const QString& instance = {});
         QWidget* Open(const QString& name, const QString& instance = {});
         bool Close(const QString& name, const QString& instance = {});
-        bool CanCloseAll() const;
+        bool CanCloseAll(const QSet<QString>& keepOpen = {}) const;
+        void ReleaseClosedContents();
 
     private:
         ads::CDockWidget* CreateDock(const ViewPaneEntry& entry, const QString& instance);

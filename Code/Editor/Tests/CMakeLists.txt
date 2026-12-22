@@ -28,6 +28,10 @@ foreach(stage IN LISTS stages)
         "-DSTAGE=${stage}" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunDocuments.cmake")
     set_tests_properties(sandbox_${stage} PROPERTIES TIMEOUT 80 LABELS sandbox)
 endforeach()
+add_test(NAME sandbox_layout COMMAND "${CMAKE_COMMAND}"
+    "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLayouts.cmake")
+set_tests_properties(sandbox_layout PROPERTIES TIMEOUT 180 LABELS sandbox)
 add_test(NAME invalid_paths COMMAND "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/InvalidPaths.cmake")
 set_tests_properties(invalid_paths PROPERTIES TIMEOUT 80)

@@ -29,8 +29,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作。第 6.1 节常规 CTest 7/7 |
-| 进行中与下一步 | A4 在 `C/Window/EditorMainWindow.*`、`ViewPaneRegistry.*` 和 `E/Tests` 补默认尺寸、工作区回退、跨进程实例与固定 Inspector，再做 A3 第 4 步和 A2 的 ADS 交互对照。A5、A6 反例保留 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局和回退自动检查。第 6.1 节常规 CTest 8/8 |
+| 进行中与下一步 | A4 在 `C/Window/EditorMainWindow.*`、`ViewPaneRegistry.*` 和 `E/Tests/CeeDocumentTests.cpp` 迁移固定 Inspector 到 ADS，并验证失效绑定。随后做 A3 第 4 步和 A2 的 ADS 交互对照。A5、A6 反例保留 |
 | 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A4/` 和 `build/sandbox-native/evidence/A1/` 至 `A4/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
 
 ### 0.2 首次实施先保存现状
@@ -351,6 +351,11 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A4 布局与回退**　2026-12-22，`feature/sandbox-parity`。新增 `C/Window/PaneLayout.*`，按上游 `QtViewPaneManager.cpp:1137–1197` 的比例分配当前可用空间。主窗几何由 wrapper 保存，ADS 浮窗通过 `HasNoWindowDecorations` 保持顶层。保存前核对 ADS 的 XML、实际开关、分组、标签和浮动状态。按存储键和实例键重建，保留旧无清单数据入口。出厂动作 `o3de.action.layout.restoreDefault` 与手动 `Workspaces/Default` 分开。
+
+- 按 6.1 增量构建。新增 `ctest --test-dir build/sandbox-null -C profile -R '^sandbox_layout$' --output-on-failure --no-tests=error`。同一临时用户根连续启动 7 次，保存、重启、旧格式、损坏、版本不符、缺失面板、错误几何全部通过。验证第二实例的内容、移出屏幕的浮窗回到可见区域、Console 活动标签、Material Preview、损坏工作区保持当前状态、显式加载和出厂重置。失败会话退出后比对四个原键，未覆盖。没有物理拔除显示器。
+- 见 `build/sandbox-null/evidence/A4/`。实装前 `layout-red.log` 缺版本、清单和初始尺寸。实装后 `layout-test.log` 中手动失败用例混用 QVariant 和字符串，改为分别验证原始字节及布局。最终 `layout-check.log`、`layout-check-test.log`、`layout-ctest.log`（8/8）、`layout-guard.log`、`layout-portable.log` 通过。DPR 1.5 下左右宽 240/320，资产内容高 188 逻辑像素。见 `layout-window.png` 和 `layout_*.log`。重置过程中 Windows 报告一次 wrapper 请求高 1400、实际高 1355 物理像素，保留警告，混合 DPI 拖动待测。原生配置按 6.2 重新配置并按 A1 单编 `PaneLayout.cpp`、`EditorMainWindow.cpp`、`ViewPaneRegistry.cpp`，见 `build/sandbox-native/evidence/A4/layout-*.log`，9 工程依赖检查通过。
 
 **A4 面板动作**　2026-12-22，`feature/sandbox-parity`。`CeeActionsHandler` 通过注册表回调增量更新 Tools、View 和 Tools 工具栏。ActionManager 保留动作，注销清空快捷键并禁用，重注册后按名称找到当前工厂。原版 `shortcut`、`optionalMenuText`、`showInMenu`、`showOnToolsToolbar` 和图标已接入。`CeeDocumentTests` 发送 `ShortcutOverride` 和 `KeyPress`，验证菜单和快捷键分别只调用一次工厂，以及迟注册、移除、复用与替换工厂。
 

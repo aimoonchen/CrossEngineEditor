@@ -11,6 +11,7 @@
 #include <Window/CeePreferencesDialog.h>
 #include <Window/CommandPalette.h>
 #include <Window/ViewPaneRegistry.h>
+#include <Window/PaneLayout.h>
 #include <Viewport/GizmoManager.h>
 #include <Viewport/EditorViewportWidget.h>
 #include <Application/CrossEngineEditorApplication.h>
@@ -69,6 +70,7 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <DockManager.h>
 #include <DockWidget.h>
 #include <DockAreaWidget.h>
+#include <FloatingDockContainer.h>
 AZ_POP_DISABLE_WARNING
 
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
@@ -161,12 +163,19 @@ namespace CrossEngineEditor
         m_preferences->Load();
         AzToolsFramework::SetHelpersVisible(m_preferences->m_showViewportHelpers);
 
+        // ADS saves geometry on the floating container itself. Keep it a
+        // top-level window instead of reparenting it into a second frame.
+        connect(m_dockManager, &ads::CDockManager::floatingWidgetCreated, this, [](ads::CFloatingDockContainer* window)
+        {
+            window->setProperty("HasNoWindowDecorations", true);
+        });
         m_paneRegistry.SetManager(m_dockManager);
     }
 
     void EditorMainWindow::InitializePanels()
     {
         m_paneRegistry.CreateDefaultDocks();
+        m_layout = AZStd::make_unique<PaneLayout>(*m_dockManager, m_paneRegistry);
         RestoreSessionLayout();
 
         // Connect to document notifications so the inspector knows which document is active.
@@ -989,7 +998,10 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::RestoreWorkspace()
     {
-        RestoreWorkspaceLayout(QStringLiteral("Default"));
+        if (!RestoreWorkspaceLayout(QStringLiteral("Default")))
+        {
+            statusBar()->showMessage(tr("Could not restore the saved Default workspace."), 5000);
+        }
     }
 
     // ------------------------------------------------------- status / dirty / toast
@@ -1738,57 +1750,39 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::SaveSessionLayout()
     {
-        // Session slot (editor_polish.md P0-10 / A5): same saveState pair as the named
-        // Workspaces, but in its own QSettings group so automatic persistence never overwrites a
-        // user-named workspace ("Default" included).
-        QSettings settings;
-        settings.beginGroup(QStringLiteral("Session"));
-        settings.setValue(QStringLiteral("geometry"), saveGeometry());
-        settings.setValue(QStringLiteral("state"), m_dockManager->saveState());
-        settings.endGroup();
+        m_layout->Save("Session");
     }
 
     void EditorMainWindow::RestoreSessionLayout()
     {
-        QSettings settings;
-        settings.beginGroup(QStringLiteral("Session"));
-        const QVariant geometry = settings.value(QStringLiteral("geometry"));
-        const QVariant state = settings.value(QStringLiteral("state"));
-        settings.endGroup();
-
-        if (!geometry.isValid() || !state.isValid())
+        if (!m_layout->Restore("Session"))
         {
-            return; // first launch - keep the default layout.
+            // The splitter sizes are meaningful only after the wrapper is shown.
+            QTimer::singleShot(0, this, [this] { m_layout->SizeDefaultDocks(); });
         }
-        restoreGeometry(geometry.toByteArray());
-        m_dockManager->restoreState(state.toByteArray());
     }
 
     void EditorMainWindow::SaveWorkspaceLayout(const QString& name)
     {
-        // saveState must be routed through the docking system so floating/docked windows
-        // are captured correctly (Plan §B5).
-        QSettings settings;
-        settings.beginGroup(QStringLiteral("Workspaces"));
-        settings.setValue(name + QStringLiteral("/geometry"), saveGeometry());
-        settings.setValue(name + QStringLiteral("/state"), m_dockManager->saveState());
-        settings.endGroup();
+        m_layout->Save("Workspaces/" + name);
     }
 
     bool EditorMainWindow::RestoreWorkspaceLayout(const QString& name)
     {
-        QSettings settings;
-        settings.beginGroup(QStringLiteral("Workspaces"));
-        const QVariant geometry = settings.value(name + QStringLiteral("/geometry"));
-        const QVariant state = settings.value(name + QStringLiteral("/state"));
-        settings.endGroup();
-
-        if (!geometry.isValid() || !state.isValid())
+        if (!m_layout->Restore("Workspaces/" + name))
         {
             return false;
         }
-        restoreGeometry(geometry.toByteArray());
-        return m_dockManager->restoreState(state.toByteArray());
+        InitializeMaterialPanels();
+        return true;
+    }
+
+    void EditorMainWindow::RestoreFactoryLayout()
+    {
+        if (!m_layout->RestoreFactory())
+        {
+            qWarning("Could not restore the factory layout.");
+        }
     }
 
     QList<QAction*> EditorMainWindow::CollectCommands() const

@@ -36,6 +36,8 @@
 #include <AzToolsFramework/AssetBrowser/Entries/RootAssetBrowserEntry.h>
 #include <DockAreaWidget.h>
 #include <DockManager.h>
+#include <FloatingDockContainer.h>
+#include <QScreen>
 #include <DockWidget.h>
 #include <QDialogButtonBox>
 #include <QKeyEvent>
@@ -402,7 +404,16 @@ namespace CrossEngineEditor
             {
                 order += 'R';
                 EditorRequests::Bus::BroadcastResult(atRegistration, &EditorRequests::GetMainWindow);
+                if (qgetenv("CEE_LAYOUT_CASE") == "missing")
+                {
+                    return;
+                }
                 ViewPaneOptions options;
+                if (qEnvironmentVariableIsSet("CEE_LAYOUT_CASE"))
+                {
+                    options.preferedDockingArea = Qt::RightDockWidgetArea;
+                    options.canHaveMultipleInstances = true;
+                }
                 options.shortcut = QKeySequence("Ctrl+Alt+F8");
                 options.optionalMenuText = "Test registered pane";
                 options.showOnToolsToolbar = true;
@@ -857,6 +868,108 @@ namespace CrossEngineEditor
                 Check(!custom.widget && events.order == "RCW", "unregister releases content without repeating initialization");
             }
 
+            void Layout(EditorMainWindow& window, const StartupEvents& events)
+            {
+                const QByteArray scenario = qgetenv("CEE_LAYOUT_CASE");
+                auto& panes = window.GetPaneRegistry();
+                auto* manager = window.findChild<ads::CDockManager*>();
+                auto* assets = panes.Dock("AssetBrowserDock");
+                auto* console = panes.Dock("ConsoleDock");
+                auto* outliner = panes.Dock("OutlinerDock");
+                auto* inspector = panes.Dock("InspectorDock");
+                auto* viewport = manager->centralWidget();
+                QSettings settings;
+                auto factory = [&]
+                {
+                    Check(!outliner->isClosed() && !inspector->isClosed() && assets->dockAreaWidget() &&
+                        assets->dockAreaWidget() == console->dockAreaWidget() && assets->dockAreaWidget()->currentDockWidget() == assets &&
+                        !window.IsPanelOpen("MaterialPreviewDock") && !window.IsPanelOpen(ProbePane), "factory layout and active tab");
+                };
+                qInfo("Layout %s, outliner %d, inspector %d, assets %d, factories %d", scenario.constData(),
+                    outliner->width(), inspector->width(), assets->height(), events.factories);
+                if (scenario == "save")
+                {
+                    factory();
+                    Check(assets->height() >= manager->height() / 5 && inspector->width() >= manager->width() / 6 &&
+                        outliner->width() >= manager->width() / 8, "usable initial proportions");
+                    Check(outliner->mapTo(manager, QPoint{}).x() < viewport->mapTo(manager, QPoint{}).x() &&
+                        viewport->mapTo(manager, QPoint{}).x() < inspector->mapTo(manager, QPoint{}).x() &&
+                        assets->mapTo(manager, QPoint{}).y() > viewport->mapTo(manager, QPoint{}).y(), "left, center, right and bottom placement");
+
+                    window.SetPanelOpen("InspectorDock", false);
+                    window.SaveWorkspace();
+                    QDir root(qEnvironmentVariable("CEE_USER_ROOT"));
+                    QSettings legacy(root.filePath("legacy.ini"), QSettings::IniFormat);
+                    legacy.setValue("Session/geometry", window.saveGeometry());
+                    legacy.setValue("Session/state", manager->saveState());
+                    window.OpenViewPane("InspectorDock");
+                    window.SetPanelOpen("OutlinerDock", false);
+                    window.OpenViewPane("MaterialPreviewDock");
+                    window.OpenViewPane(ProbePane);
+                    panes.Open(ProbePane, "second");
+                    if (auto* second = panes.Dock(ProbePane, "second"))
+                    {
+                        second->setFloating();
+                        Check(second->isInFloatingContainer() && second->window() != window.window(), "detached second pane");
+                        if (second->window() != window.window())
+                        {
+                            second->window()->setGeometry(-6000, -6000, 360, 280);
+                        }
+                    }
+                    console->setAsCurrentTab();
+                    Check(events.factories == 2 && window.FindMaterialPreviewPanel(), "two instances and preview before save");
+                    for (const char* fixture : { "damaged", "version", "missing", "geometry" })
+                    {
+                        QSettings bad(root.filePath(QString::fromUtf8(fixture) + ".ini"), QSettings::IniFormat);
+                        for (const char* key : { "geometry", "state", "version", "instances" })
+                        {
+                            const auto suffix = QString::fromUtf8(key);
+                            bad.setValue("Session/" + suffix, settings.value("Workspaces/Default/" + suffix));
+                        }
+                        if (QByteArray(fixture) == "damaged") { bad.setValue("Session/state", QByteArray("broken")); }
+                        if (QByteArray(fixture) == "version") { bad.setValue("Session/version", 999); }
+                        if (QByteArray(fixture) == "geometry") { bad.setValue("Session/geometry", QByteArray("broken")); }
+                    }
+                    Check(settings.contains("Workspaces/Default/instances") && settings.contains("Workspaces/Default/version"),
+                        "workspace version and manifest saved");
+                }
+                else if (scenario == "restart")
+                {
+                    auto* extra = panes.Dock(ProbePane, "second");
+                    Check(events.factories == 2 && panes.Dock(ProbePane)->widget() && extra && extra->widget() &&
+                        extra->widget() != panes.Dock(ProbePane)->widget(), "recreate both instance contents on restart");
+                    Check(extra && extra->isInFloatingContainer() && extra->window()->isVisible() &&
+                        QGuiApplication::screenAt(extra->window()->frameGeometry().center()), "floating tool recovered on screen");
+                    Check(outliner->isClosed() && !inspector->isClosed() && console->dockAreaWidget() &&
+                        console->dockAreaWidget()->currentDockWidget() == console && window.FindMaterialPreviewPanel(),
+                        "session beats named Default and restores the active tab and material panel");
+                    const auto original = settings.value("Workspaces/Default/state");
+                    settings.setValue("Workspaces/Default/state", QByteArray("broken"));
+                    window.RestoreWorkspace();
+                    Check(outliner->isClosed() && window.IsPanelOpen(ProbePane) && extra && extra->isInFloatingContainer(),
+                        "failed manual load leaves the current layout intact");
+                    Check(settings.value("Workspaces/Default/state").toByteArray() == "broken",
+                        "failed manual load preserves the damaged bytes");
+                    settings.setValue("Workspaces/Default/state", original);
+                    window.RestoreWorkspace();
+                    Check(!outliner->isClosed() && inspector->isClosed() && !window.IsPanelOpen(ProbePane), "explicit named Default");
+                    auto* reset = AZ::Interface<ActionManagerInternalInterface>::Get()->GetAction("o3de.action.layout.restoreDefault");
+                    Check(reset, "factory reset action");
+                    if (reset) { reset->trigger(); }
+                    factory();
+                    Check(settings.value("Workspaces/Default/state") == original, "factory reset preserves user Default");
+                }
+                else if (scenario == "legacy")
+                {
+                    Check(!outliner->isClosed() && inspector->isClosed(), "legacy session without version or manifest");
+                }
+                else
+                {
+                    factory();
+                }
+                Check(events.order == "RCW", "layout operations never repeat startup");
+            }
+
             void Actions(EditorMainWindow& window)
             {
                 auto* manager = AZ::Interface<ActionManagerInterface>::Get();
@@ -969,6 +1082,7 @@ namespace CrossEngineEditor
                     checks.Resources(*window);
                 }
                 else if (stage == "A3") { checks.Picker(*window, *events); }
+                else if (stage == "A4" && qEnvironmentVariableIsSet("CEE_LAYOUT_CASE")) { checks.Layout(*window, *events); }
                 else if (stage == "A4") { checks.Panes(*window, *events); }
                 else if (stage == "A5") { checks.Actions(*window); }
                 else if (stage == "A6") { checks.Rejection(*window); }
