@@ -81,7 +81,6 @@ TitleBarOverdrawHandlerWindows::TitleBarOverdrawHandlerWindows(QApplication* app
     {
         // The below DPI related methods exist in the user32.dll only on Windows 10 version 1607 and beyond.  We attempt to locate these
         // methods at runtime through GetProcAddress so this module can still load correctly on older version of windows
-        m_getDpiForSystemFn = (PFNGetDpiForSystem) GetProcAddress(m_user32Module, "GetDpiForSystem");
         m_getDpiForWindowFn = (PFNGetDpiForWindow) GetProcAddress(m_user32Module, "GetDpiForWindow");
         m_adjustWindowRectExForDpiFn = (PFNAdjustWindowRectExForDpi) GetProcAddress(m_user32Module, "AdjustWindowRectExForDpi");
     }
@@ -136,9 +135,10 @@ void TitleBarOverdrawHandlerWindows::applyOverdrawMargins(QWindow* window)
         // We should not create a real window (HWND) yet, so get margins using presumed style
         const static unsigned style = WS_OVERLAPPEDWINDOW & ~WS_OVERLAPPED;
         const static unsigned exStyle = 0;
-        // Estimate for creation only. Once we have an HWND, use its monitor's DPI.
-        const UINT dpi = m_getDpiForSystemFn ? m_getDpiForSystemFn() : 96;
-        const auto margins = customTitlebarMargins(nullptr, style, exStyle, false, static_cast<int>(dpi));
+        // Match Sandbox's logical frame before the HWND exists. At Show the
+        // actual monitor's native margins replace this estimate while keeping
+        // the outer frame. System DPI need not match the target monitor.
+        const auto margins = customTitlebarMargins(nullptr, style, exStyle, false, USER_DEFAULT_SCREEN_DPI);
         // ... and apply them to the creation context for the future window
         window->setProperty("_q_windowsCustomMargins", QVariant::fromValue(margins));
     }
