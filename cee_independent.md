@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。最终自动回归 Null 11/11，原生 14/14。 |
 | 里程碑一收尾证据 | 0.4 顺序执行，逐项结果及命令见 6.3 顶部和各构建树 `evidence/M1/`。对应提交用 `git log --oneline 07d937a..HEAD` 查询。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。B1 性能 两档宿主通过，十万节点超时。下一项 F7，核对命令、资源、窗口及动态入口。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F7 清单和窗口自动回归通过。下一项 F1，核对 Qt 5 指定提交和官方分发。 |
 | 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。当前找到的上游 Editor 配套 Qt 6.11.1，未找到 1.1 指定的 Qt 5 行为样本。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F7 清单和窗口自动回归通过**　原生构建，`python Scripts/audit_sandbox.py G:/o3de build/sandbox-native/evidence/M1/F7-audit`，`ctest --test-dir build/sandbox-native -C profile -R "^(sandbox_A2|sandbox_A4|sandbox_A5|sandbox_hotkeys|sandbox_clipboard)$" -V --no-tests=error`。`F7-reopen-*` 前四项通过，独占剪贴板仍跳过。初版 Welcome 测试未找到装饰窗口内的消息框，超时见 `F7-test.log`。44 项与原菜单和 actions-cee.csv 一一比对，29 个已绑定，14 个禁用逐条核对原因，GameLift 仅有上游菜单引用。已测动态最近文件显示与清空、面板迟注册与注销、工具栏、Console 原图标打开已有变量动作并改值、Welcome 启动选项取消重开，以及 A5 各工具操作。设置导入导出沿用 A1 成功和拒绝记录，未操作系统文件选择器或逐一访问外链。新增两份原 QRC 和原图，174/291 可读。余下 117 为 TrackView 102、多视口 9、引擎关卡选择与新建各 2、启动图 2。`F7-audit/assets.csv` 记录 452 个独立磁盘文件与部署、上游一致，上游另 13 个为 Lambda、示例 Prefab 与图、脚本和 Script Canvas 翻译。无电影系统与 Python Runner，绘制工具、产品管线与游戏服务仍后置。
 
 **B1 性能 两档宿主通过，十万节点超时**　原生 profile 用 `cmake --build build/sandbox-native --config profile --target CrossEngineEditor --parallel 1` 和 `ctest --test-dir build/sandbox-native -C profile -R "^(sandbox_luban|luban_formats)$" -V`，2/2。执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_benchmark_luban.ps1 -Nodes N`，N 为 1000、10000、100000。证据在原生 `evidence/M1/B1-{shared-*,measure-*.log}` 及相应子目录 native.log、host.log。分支数 32 的临时树，每个编辑批次改一次选中节点局部平移，十帧拖动是连续十次 TransformBus 输入，不含显示等待。数值为单次测量，内存用进程 PrivateUsage 差值。
 

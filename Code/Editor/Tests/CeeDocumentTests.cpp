@@ -647,6 +647,10 @@ namespace CrossEngineEditor
                 }
                 qInfo("Sandbox URLs %lld, first batch %d/%d", qlonglong(urls.size()), available, required);
                 Check(urls.size() == 291 && required == 172, "frozen resource inventory");
+                for (auto path : { ":/controls/img/cvar_dark.bmp", ":/WelcomeScreenDialog/DefaultProjectImage.png" })
+                {
+                    Check(!QPixmap(QString::fromUtf8(path)).isNull(), path);
+                }
                 QFile style(":/Assets/Editor/Style/Editor.qss");
                 Check(style.open(QFile::ReadOnly) && !style.readAll().trimmed().isEmpty(), "read Editor.qss");
                 Check(!window.styleSheet().isEmpty(), "main window style");
@@ -1485,6 +1489,31 @@ namespace CrossEngineEditor
                 {
                     return;
                 }
+                QFile inventory(":/CeeTests/actions-cee.csv");
+                Check(inventory.open(QFile::ReadOnly), "CEE action inventory");
+                inventory.readLine();
+                QSet<QByteArray> remaining;
+                int unavailable = 0;
+                while (!inventory.atEnd())
+                {
+                    const auto row = inventory.readLine().trimmed().split(',');
+                    const auto id = row.value(0);
+                    const auto state = row.value(1);
+                    const bool registered = manager->IsActionRegistered(id.constData());
+                    Check(row.size() == 3 && !remaining.contains(id) &&
+                        (state == "bound" || state == "disabled" || state == "unregistered") &&
+                        registered == (state != "unregistered"), id.constData());
+                    remaining.insert(id);
+                    if (registered && state == "disabled")
+                    {
+                        auto* action = internal->GetAction(id.constData());
+                        const auto reason = manager->GetActionDescription(id.constData());
+                        Check(action && !action->isEnabled() && reason.IsSuccess() && !row.value(2).isEmpty() &&
+                            row.value(2) == reason.GetValue().c_str(), id.constData());
+                        qInfo("Unavailable %s %s", id.constData(), row.value(2).constData());
+                        ++unavailable;
+                    }
+                }
                 QFile manifest(":/CeeTests/actions.csv");
                 Check(manifest.open(QFile::ReadOnly), "action manifest");
                 manifest.readLine();
@@ -1494,12 +1523,30 @@ namespace CrossEngineEditor
                 {
                     const auto id = manifest.readLine().split(',').first();
                     const bool registered = manager->IsActionRegistered(id.constData());
+                    Check(remaining.remove(id), id.constData());
                     qInfo("Action %d %s", registered, id.constData());
                     found += registered;
                     ++count;
                 }
                 qInfo("Sandbox action IDs %d/%d", found, count);
                 Check(count == 44, "frozen menu inventory");
+                Check(remaining.isEmpty() && unavailable == 14, "exact action rows and disabled reasons");
+                auto* files = AZ::Interface<MenuManagerInternalInterface>::Get()->GetMenu(
+                    AZStd::string(EditorIdentifiers::FileMenuIdentifier));
+                const QString sample = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("recent level.prefab");
+                QSettings().setValue("Recent/files", QStringList{ sample });
+                Check(files && QMetaObject::invokeMethod(files, "aboutToShow"), "refresh recent menu");
+                auto* recent = manager->IsActionRegistered("o3de.action.file.recent.file1")
+                    ? internal->GetAction("o3de.action.file.recent.file1") : nullptr;
+                auto* clear = internal->GetAction("o3de.action.file.recent.clearAll");
+                Check(recent && recent->isEnabled() && recent->text() == sample && clear && clear->isEnabled(),
+                    "recent slot reflects active backend");
+                if (clear)
+                {
+                    clear->trigger();
+                    Check(!window.HasRecentFiles() && recent && !recent->isEnabled() && !clear->isEnabled(),
+                        "clear recent removes stale callbacks");
+                }
                 Check(found == 43 && !manager->IsActionRegistered("o3de.action.help.documentation.gamelift"),
                     "all actions except the upstream unregistered GameLift link");
                 {
@@ -1590,7 +1637,12 @@ namespace CrossEngineEditor
                 {
                     AZ::ConsoleDataWrapper<int, ConsoleThreadSafety<int>> variable(7, nullptr, "cee_edit_probe_variable",
                         "Check console variable editing", AZ::ConsoleFunctorFlags::Null);
-                    window.OpenViewPane("ConsoleVariablesDock");
+                    auto* variablesButton = console ? console->findChild<QToolButton*>("ConsoleVariablesButton") : nullptr;
+                    Check(variablesButton && !variablesButton->icon().isNull(), "console variable command icon");
+                    if (variablesButton)
+                    {
+                        variablesButton->click();
+                    }
                     auto* variables = window.DockContent("ConsoleVariablesDock");
                     auto* search = variables ? variables->findChild<QLineEdit*>("ConsoleVariableFilter") : nullptr;
                     auto* table = variables ? variables->findChild<QTableView*>("ConsoleVariablesTable") : nullptr;
@@ -1627,6 +1679,27 @@ namespace CrossEngineEditor
                     window.GetPaneRegistry().Dock("ErrorReportDock")->toggleView(false);
                     reportAction->trigger();
                     Check(window.DockContent("ErrorReportDock") == report, "report reopens");
+                }
+                auto* welcome = internal->GetAction("o3de.action.help.welcome");
+                for (int attempt = 0; attempt < 2; ++attempt)
+                {
+                    bool seen = false;
+                    QTimer responder;
+                    QObject::connect(&responder, &QTimer::timeout, [&]
+                    {
+                        for (auto* widget : QApplication::allWidgets())
+                        {
+                            if (auto* box = qobject_cast<QMessageBox*>(widget); box && box->isVisible())
+                            {
+                                seen = !box->iconPixmap().isNull() && box->buttons().size() == 3;
+                                box->reject();
+                                return;
+                            }
+                        }
+                    });
+                    responder.start(25);
+                    welcome->trigger();
+                    Check(seen, "reopen welcome with startup actions");
                 }
                 auto* settingsManager = internal->GetAction("o3de.action.edit.editorSettingsManager");
                 settingsManager->trigger();

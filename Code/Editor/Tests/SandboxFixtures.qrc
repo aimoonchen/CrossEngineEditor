@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/CeeTests">
         <file alias="resources.csv">../../../Docs/SandboxReview/resources.csv</file>
+        <file alias="actions-cee.csv">../../../Docs/SandboxReview/actions-cee.csv</file>
         <file alias="actions.csv">../../../Docs/SandboxReview/actions.csv</file>
     </qresource>
 </RCC>

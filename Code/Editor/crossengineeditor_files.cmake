@@ -7,6 +7,8 @@
 set(FILES
     EditorCryEdit.rc
     MainWindow.qrc
+    Controls/ConsoleSCB.qrc
+    WelcomeScreen/WelcomeScreenDialog.qrc
     Style/resources.qrc
     Style/CeeDocking.qrc
     Source/main.cpp

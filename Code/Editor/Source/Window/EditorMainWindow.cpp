@@ -1908,6 +1908,8 @@ namespace CrossEngineEditor
     {
         QMessageBox welcome(QMessageBox::Information, tr("Welcome to CrossEngineEditor"),
             tr("Create a level or open an existing scene."), QMessageBox::Cancel, this);
+        welcome.setIconPixmap(QPixmap(":/WelcomeScreenDialog/DefaultProjectImage.png")
+            .scaled(128, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
         auto* create = welcome.addButton(tr("New Level"), QMessageBox::ActionRole);
         auto* open = welcome.addButton(tr("Open Level..."), QMessageBox::ActionRole);
         auto* actions = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get();

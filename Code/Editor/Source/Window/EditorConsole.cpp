@@ -8,6 +8,9 @@
 #include <QClipboard>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QToolButton>
+#include <QAction>
+#include <AzToolsFramework/ActionManager/Action/ActionManagerInternalInterface.h>
 #include <QPushButton>
 #include <QTableView>
 #include <QHeaderView>
@@ -213,7 +216,25 @@ namespace CrossEngineEditor
         }
         QObject::connect(console, &BaseLogPanel::TabsReset, console, defaults);
         AddFilter(host, layout);
-        layout->addWidget(new CommandLine(console));
+        auto* entry = new QHBoxLayout();
+        auto* variables = new QToolButton(host);
+        variables->setObjectName("ConsoleVariablesButton");
+        variables->setToolTip(QObject::tr("Console Variables"));
+        variables->setAccessibleName(variables->toolTip());
+        variables->setIcon(QIcon(":/controls/img/cvar_dark.bmp"));
+        QObject::connect(variables, &QToolButton::clicked, host, []
+        {
+            if (auto* manager = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get())
+            {
+                if (auto* open = manager->GetAction("cee.action.tools.open.ConsoleVariablesDock"))
+                {
+                    open->trigger();
+                }
+            }
+        });
+        entry->addWidget(variables);
+        entry->addWidget(new CommandLine(console), 1);
+        layout->addLayout(entry);
         return host;
     }
 
