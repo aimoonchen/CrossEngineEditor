@@ -15,7 +15,7 @@ o3de.action.edit.redo,bound,Focused text or active material or current Luban sce
 o3de.action.edit.snap.toggleGridSnapping,bound,
 o3de.action.edit.snap.toggleAngleSnapping,bound,
 o3de.action.edit.globalPreferences,bound,
-o3de.action.edit.editorSettingsManager,pending-disabled,Settings import and export are unavailable.
+o3de.action.edit.editorSettingsManager,bound,Import or export the four general CEE preferences.
 o3de.action.project.editSettings,disabled,No project settings provider is connected.
 o3de.action.platform.editSettings,disabled,No platform settings provider is connected.
 o3de.action.game.play,disabled,No gameplay runtime is connected.

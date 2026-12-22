@@ -21,6 +21,8 @@
 #include <AzCore/RTTI/TypeInfoSimple.h>
 #include <AzCore/std/string/string.h>
 
+class QString;
+
 namespace AZ
 {
     class ReflectContext;
@@ -50,7 +52,9 @@ namespace CrossEngineEditor
         //! values keep the defaults below.
         void Load();
         //! Push every field into the registry and dump /CEE/Preferences to the settings file.
-        void Save() const;
+        bool Save() const;
+        bool Export(const QString& file) const;
+        bool Import(const QString& file);
 
         bool m_autosaveEnabled = true;
         int m_autosaveIntervalMinutes = 5;   //!< 1..120, clamped on load.

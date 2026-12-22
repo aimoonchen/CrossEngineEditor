@@ -318,6 +318,54 @@ namespace CrossEngineEditor
         m_paneRegistry.RegisterPane({ "ErrorReportDock", tr("Error Report"), "Core", Qt::BottomDockWidgetArea, 510,
             [this] { return CreateErrorReport(DockContent(k_dockConsole)); }, false, QString::fromLatin1(k_dockConsole) });
 
+        m_paneRegistry.RegisterPane({ "SettingsManagerDock", tr("Editor Settings Manager"), "Core",
+            Qt::RightDockWidgetArea, 520, [this]() -> QWidget*
+            {
+                auto* host = new QWidget;
+                auto* layout = new QVBoxLayout(host);
+                auto* info = new QLabel(tr("Transfer the editor autosave interval, autosave switch, viewport helpers and gizmo style. "
+                                          "Project settings and shortcut bindings are excluded."), host);
+                info->setWordWrap(true);
+                layout->addWidget(info);
+                auto* importButton = new QPushButton(tr("Import settings…"), host);
+                auto* exportButton = new QPushButton(tr("Export settings…"), host);
+                layout->addWidget(importButton);
+                layout->addWidget(exportButton);
+                auto* message = new QLabel(host);
+                message->setWordWrap(true);
+                message->setTextFormat(Qt::PlainText);
+                layout->addWidget(message);
+                layout->addStretch();
+                const QString filter = tr("Editor preferences (*.setreg *.json)");
+                connect(exportButton, &QPushButton::clicked, host, [this, host, message, filter]
+                {
+                    const auto file = QFileDialog::getSaveFileName(host, tr("Export preferences"), "cee_preferences.setreg", filter);
+                    if (!file.isEmpty())
+                    {
+                        message->setText(m_preferences->Export(file) ? tr("Saved %1").arg(file) : tr("Could not write %1").arg(file));
+                    }
+                });
+                connect(importButton, &QPushButton::clicked, host, [this, host, message, filter]
+                {
+                    const auto file = QFileDialog::getOpenFileName(host, tr("Import preferences"), {}, filter);
+                    if (file.isEmpty())
+                    {
+                        return;
+                    }
+                    auto draft = *m_preferences;
+                    if (!draft.Import(file) || !draft.Save())
+                    {
+                        message->setText(tr("Could not read or save these settings. Current settings were kept."));
+                        return;
+                    }
+                    *m_preferences = draft;
+                    ApplyAutosaveSettings();
+                    AzToolsFramework::SetHelpersVisible(draft.m_showViewportHelpers);
+                    message->setText(tr("Imported %1. The default gizmo style applies on the next launch.").arg(file));
+                });
+                return host;
+            }, false, QString::fromLatin1(k_dockInspector) });
+
         // Material Inspector dock (material_migration.md §6.5).
         auto materialInspectorFactory = [this] -> QWidget*
         {
@@ -1213,7 +1261,10 @@ namespace CrossEngineEditor
         CeePreferencesDialog dialog(this, m_preferences.get(), CollectCommands());
         connect(&dialog, &CeePreferencesDialog::PreferencesChanged, this, [this]
         {
-            m_preferences->Save();
+            if (!m_preferences->Save())
+            {
+                statusBar()->showMessage(tr("Could not save preferences. Changes apply to this session only."), 6000);
+            }
             ApplyAutosaveSettings();
             AzToolsFramework::SetHelpersVisible(m_preferences->m_showViewportHelpers);
         });

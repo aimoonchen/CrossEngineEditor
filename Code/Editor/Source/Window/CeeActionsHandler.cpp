@@ -503,13 +503,15 @@ namespace CrossEngineEditor
         RegisterMainWindowAction("o3de.action.game.debugging.errorDialog", "Error Report", "Review and copy recent warnings and errors",
             [mainWindow] { mainWindow->OpenViewPane("ErrorReportDock"); });
 
+        RegisterMainWindowAction("o3de.action.edit.editorSettingsManager", "Editor Settings Manager...",
+            "Import or export general editor preferences", [mainWindow] { mainWindow->OpenViewPane("SettingsManagerDock"); });
+
         struct Unavailable { const char* id; const char* name; const char* reason; };
         const Unavailable unavailable[] = {
             { "o3de.action.file.newComponent", "New Component", "Requires the component creation wizard." },
             { "o3de.action.file.saveLevelStatistics", "Save Level Statistics", "Requires a level statistics provider." },
             { "o3de.action.project.new", "New Project...", "No project manager is connected." },
             { "o3de.action.project.open", "Open Project...", "Select a working project at startup with --project." },
-            { "o3de.action.edit.editorSettingsManager", "Editor Settings Manager...", "Settings import and export are unavailable." },
             { "o3de.action.project.editSettings", "Edit Project Settings...", "No project settings provider is connected." },
             { "o3de.action.platform.editSettings", "Edit Platform Settings...", "No platform settings provider is connected." },
             { "o3de.action.game.play", "Play Game", "No gameplay runtime is connected." },

@@ -304,6 +304,16 @@ namespace CrossEngineEditor
             CeePreferences loaded;
             loaded.Load();
             CEE_CHECK(loaded.m_autosaveIntervalMinutes == 13);
+            const auto exportedFile = user.filePath("导出.json");
+            CEE_CHECK(loaded.Export(exportedFile));
+            CeePreferences imported;
+            CEE_CHECK(imported.Import(exportedFile) && imported.m_autosaveIntervalMinutes == 13);
+            QFile invalid(exportedFile);
+            CEE_CHECK(invalid.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            invalid.write(R"({"autosaveIntervalMinutes":0,"defaultGizmoStyle":80})");
+            invalid.close();
+            CEE_CHECK(!imported.Import(exportedFile) && imported.m_autosaveIntervalMinutes == 13);
+            CEE_CHECK(!imported.Export(user.path()));
 
             auto& source = AZ::Interface<IEngineBackend>::Get()->GetAssetSource();
             AZStd::vector<AssetEntryInfo> entries;
@@ -1431,6 +1441,13 @@ namespace CrossEngineEditor
                     reportAction->trigger();
                     Check(window.DockContent("ErrorReportDock") == report, "report reopens");
                 }
+                auto* settingsManager = internal->GetAction("o3de.action.edit.editorSettingsManager");
+                settingsManager->trigger();
+                auto* settingsPane = window.DockContent("SettingsManagerDock");
+                Check(settingsPane && settingsPane->findChildren<QPushButton*>().size() >= 2, "settings import and export buttons");
+                window.GetPaneRegistry().Dock("SettingsManagerDock")->toggleView(false);
+                settingsManager->trigger();
+                Check(window.DockContent("SettingsManagerDock") == settingsPane, "settings manager reopens");
                 auto* play = internal->GetAction("o3de.action.game.play");
                 auto* playBar = window.findChild<QToolBar*>("PlayControlsToolBar");
                 Check(play && !play->isEnabled() && !play->toolTip().isEmpty() && playBar && playBar->actions().count(play) == 1,

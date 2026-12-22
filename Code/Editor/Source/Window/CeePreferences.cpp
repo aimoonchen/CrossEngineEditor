@@ -12,7 +12,10 @@
 #include <AzCore/Serialization/SerializeContext.h>
 #include <AzCore/Settings/SettingsRegistry.h>
 #include <AzCore/Settings/SettingsRegistryImpl.h>
-#include <AzCore/Settings/SettingsRegistryMergeUtils.h>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <AzCore/Utils/Utils.h>
 
 namespace CrossEngineEditor
@@ -76,11 +79,8 @@ namespace CrossEngineEditor
         }
 
         // Merge the persisted file first (if present), then read each field; absent fields keep
-        // their in-place defaults. The ANCHOR is load-bearing: DumpSettingsRegistryToStream
-        // writes the subtree members WITHOUT the /CEE/Preferences path prefix (the export
-        // visitor skips the root key name), so merging with the default (empty) anchor would
-        // land them at the registry root where the reads below never look (review round 1,
-        // review_editor_polish_deepseek.md R1).
+        // their in-place defaults. The saved file holds only the subtree members. Anchor the merge
+        // so unrelated keys at the registry root are untouched.
         const AZStd::string file = SettingsFilePath();
         if (AZ::IO::FileIOBase::GetInstance() != nullptr && AZ::IO::FileIOBase::GetInstance()->Exists(file.c_str()))
         {
@@ -116,12 +116,46 @@ namespace CrossEngineEditor
         m_autosaveIntervalMinutes = AZStd::clamp(m_autosaveIntervalMinutes, 1, 120);
     }
 
-    void CeePreferences::Save() const
+    bool CeePreferences::Export(const QString& file) const
+    {
+        QJsonObject data;
+        data.insert("autosaveEnabled", m_autosaveEnabled);
+        data.insert("autosaveIntervalMinutes", m_autosaveIntervalMinutes);
+        data.insert("showViewportHelpers", m_showViewportHelpers);
+        data.insert("defaultGizmoStyle", static_cast<int>(m_defaultGizmoStyle));
+        const auto bytes = QJsonDocument(data).toJson();
+        QSaveFile out(file);
+        return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit();
+    }
+
+    bool CeePreferences::Import(const QString& file)
+    {
+        QFile in(file);
+        if (!in.open(QIODevice::ReadOnly))
+        {
+            return false;
+        }
+        const auto data = QJsonDocument::fromJson(in.readAll()).object();
+        const int minutes = data.value("autosaveIntervalMinutes").toInt(-1);
+        const int style = data.value("defaultGizmoStyle").toInt(-1);
+        if (in.error() != QFileDevice::NoError || !data.value("autosaveEnabled").isBool() ||
+            !data.value("showViewportHelpers").isBool() || minutes < 1 || minutes > 120 || style < 0 || style > 1)
+        {
+            return false;
+        }
+        m_autosaveEnabled = data.value("autosaveEnabled").toBool();
+        m_autosaveIntervalMinutes = minutes;
+        m_showViewportHelpers = data.value("showViewportHelpers").toBool();
+        m_defaultGizmoStyle = static_cast<GizmoStylePreference>(style);
+        return true;
+    }
+
+    bool CeePreferences::Save() const
     {
         AZ::SettingsRegistryInterface* registry = AZ::SettingsRegistry::Get();
-        if (registry == nullptr)
+        if (!registry || !Export(EditorPaths::Preferences()))
         {
-            return;
+            return false;
         }
 
         registry->Set(JoinKey("autosaveEnabled").c_str(), m_autosaveEnabled);
@@ -130,21 +164,6 @@ namespace CrossEngineEditor
         registry->Set(
             JoinKey("defaultGizmoStyle").c_str(), static_cast<AZ::s64>(static_cast<int>(m_defaultGizmoStyle)));
 
-        // Persist the /CEE/Preferences subtree to the settings file so the next launch merges it
-        // back (anchored MergeSettingsFile in Load). The rest of the registry is not touched.
-        const AZStd::string path = SettingsFilePath();
-        AZ::IO::FileIOStream stream(path.c_str(), AZ::IO::OpenMode::ModeWrite);
-        if (stream.IsOpen())
-        {
-            AZ::SettingsRegistryMergeUtils::DumperSettings dumper;
-            dumper.m_prettifyOutput = true;
-            AZ::SettingsRegistryMergeUtils::DumpSettingsRegistryToStream(
-                *registry, k_registryRoot, stream, dumper);
-        }
-        else
-        {
-            AZ_Warning("CrossEngineEditor", false, "Preferences: cannot open %s for write.",
-                path.c_str());
-        }
+        return true;
     }
 } // namespace CrossEngineEditor
