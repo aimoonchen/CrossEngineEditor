@@ -87,10 +87,10 @@ namespace CrossEngineEditor
             return !xml.hasError() && viewport != panes.cend() && !viewport->closed && !viewport->floating && !viewport->autoHide;
         }
 
-        void MakeReachable(QWidget* window)
+        void MakeReachable(QWidget* window, const QList<QScreen*>& screens)
         {
             const auto frame = window->frameGeometry();
-            for (auto* screen : QGuiApplication::screens())
+            for (auto* screen : screens)
             {
                 const auto visible = screen->availableGeometry().intersected(frame);
                 if (visible.width() >= 48 && visible.top() == frame.top() && visible.height() >= 24)
@@ -98,7 +98,7 @@ namespace CrossEngineEditor
                     return;
                 }
             }
-            if (auto* screen = QGuiApplication::primaryScreen())
+            if (auto* screen = screens.value(0))
             {
                 const QRect bounds = screen->availableGeometry();
                 window->resize(window->size().boundedTo(bounds.size()));
@@ -132,6 +132,21 @@ namespace CrossEngineEditor
         , m_registry(registry)
         , m_factory(Capture())
     {
+        QObject::connect(qGuiApp, &QGuiApplication::screenRemoved, &manager, [&manager](QScreen* screen)
+        {
+            EnsureReachable(manager, screen);
+        });
+    }
+
+    void PaneLayout::EnsureReachable(ads::CDockManager& manager, QScreen* removed)
+    {
+        auto screens = QGuiApplication::screens();
+        screens.removeAll(removed);
+        MakeReachable(manager.window(), screens);
+        for (auto* window : manager.floatingWidgets())
+        {
+            MakeReachable(window, screens);
+        }
     }
 
     PaneLayout::Snapshot PaneLayout::Capture() const
@@ -257,11 +272,7 @@ namespace CrossEngineEditor
             {
                 return false;
             }
-            MakeReachable(m_manager.window());
-            for (auto* window : m_manager.floatingWidgets())
-            {
-                MakeReachable(window);
-            }
+            EnsureReachable(m_manager);
             m_registry.ReleaseClosedContents();
             return true;
         };

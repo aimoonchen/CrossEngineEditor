@@ -3,6 +3,7 @@
 
 #include <QVariantMap>
 
+class QScreen;
 namespace ads { class CDockManager; }
 
 namespace CrossEngineEditor
@@ -18,6 +19,7 @@ namespace CrossEngineEditor
         bool Restore(const QString& group);
         bool RestoreFactory();
         void SizeDefaultDocks();
+        static void EnsureReachable(ads::CDockManager& manager, QScreen* removed = nullptr);
 
     private:
         struct Snapshot

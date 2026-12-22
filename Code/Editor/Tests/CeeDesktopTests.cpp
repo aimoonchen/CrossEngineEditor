@@ -178,7 +178,9 @@ int wmain(int argc, wchar_t** argv)
     {
         marker.push_back(static_cast<char>(c)); // ASCII test markers
     }
-    const auto deadline = GetTickCount64() + 40000;
+    const bool stress = GetEnvironmentVariableW(L"CEE_MIXED_DPI", nullptr, 0) ||
+        GetEnvironmentVariableW(L"CEE_LUBAN_STRESS", nullptr, 0);
+    const auto deadline = GetTickCount64() + (stress ? 90000 : 40000);
     bool ok = false;
     while (GetTickCount64() < deadline && WaitForSingleObject(child.hProcess, 300) == WAIT_TIMEOUT)
     {

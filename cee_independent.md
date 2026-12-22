@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。最终自动回归 Null 11/11，原生 14/14。 |
 | 里程碑一收尾证据 | 0.4 顺序执行，逐项结果及命令见 6.3 顶部和各构建树 `evidence/M1/`。对应提交用 `git log --oneline 07d937a..HEAD` 查询。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F3 部分通过。下一项 F6，补混合 DPI 恢复与移屏。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F6 自动测试通过。下一项 B1，依次测三个规模与 100 次历史。 |
 | 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。当前找到的上游 Editor 配套 Qt 6.11.1，未找到 1.1 指定的 Qt 5 行为样本。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F6 自动测试通过**　原生 6.2 增量构建，`QT_SCREEN_SCALE_FACTORS=1;2`，`CEE_MIXED_DPI=1` 后 `ctest --test-dir build/sandbox-native -C profile -R "^sandbox_luban$" -V --no-tests=error` 通过，移除后一个环境变量后 `-R "^sandbox_layout$"` 通过。主窗和原生表面实际从 DPR 1 到 DELL P2715Q 的 2，重新按坐标拾取、吸附位移 1.2、缩放 2.2、旋转 40°，逐一撤销。原布局代码只在恢复时纠偏，现在连接 QGuiApplication::screenRemoved。把副屏作为已移除传给同一处理函数，检查主窗、Inspector 标题可达、焦点与表面 DPR 回到主屏，复用用户根重启成功，另测越界及损坏布局。原生 `evidence/M1/F6-mixed-*`、`F6-layout-test.log`、`F6-recovered.png`。使用真实双屏、Qt 缩放及合成输入，未物理拔线或执行硬件拖靠。
 
 **F3 部分通过**　原生 `cmake --build build/sandbox-native --config profile --target CrossEngineEditor --parallel 1` 后 `ctest --test-dir build/sandbox-native -C profile -R "^(sandbox_A5|sandbox_luban|sandbox_clipboard)$" -V --no-tests=error`，`evidence/M1/F3-final-*` 中 A5、Luban 通过。Qt 合成点击工具栏和菜单各触发一次，文本焦点恢复；Outliner 用原模型 MIME 及控件默认 CopyAction 投放给实体树，换父后一次撤销还原。移动、Esc、Unreal 旋转 40° 和缩放 2.2 均实测，AZ 栈未多写。`F3-input-sandbox_Clipboard.log` 首次独立 Windows 窗口站 Ctrl+C 修改了系统剪贴板，Ctrl+V 触发 0 次。已接入剪贴板变化刷新 Paste，复测窗口站被占，OpenClipboard 返回 5，见 `F3-station3-test.log`。新增测试只在独占非交互站运行，否则显示 Skipped，不能签收剪贴板修复。未用物理鼠标键盘，未验系统级拖动。
 

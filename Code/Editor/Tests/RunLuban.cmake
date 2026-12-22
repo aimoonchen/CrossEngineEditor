@@ -18,7 +18,11 @@ if(CLIPBOARD)
     set(frames "[0-9]+") # Noninteractive station, no swap chain.
 endif()
 foreach(stage IN LISTS stages)
-    set(ENV{CEE_USER_ROOT} "${work}/user-${stage}")
+    if(stage STREQUAL "LubanRead" AND "$ENV{CEE_MIXED_DPI}" STREQUAL "1")
+        set(ENV{CEE_USER_ROOT} "${work}/user-Luban")
+    else()
+        set(ENV{CEE_USER_ROOT} "${work}/user-${stage}")
+    endif()
     set(ENV{CEE_SANDBOX_STAGE} "${stage}")
     set(log "${CMAKE_CURRENT_BINARY_DIR}/sandbox_${stage}.log")
     execute_process(COMMAND "${PROBE}" "${bin_native}" "${args}" "${log}" "CEE Sandbox ${stage} finished" luban "${work}"

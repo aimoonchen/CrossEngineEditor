@@ -83,6 +83,7 @@
 #include <memory>
 #include <QFile>
 #include <Window/EditorMainWindow.h>
+#include <Window/PaneLayout.h>
 #include <MaterialEditor/CeeMaterialToolbar.h>
 #include <QCloseEvent>
 #include <BackendAPI/IEngineBackend.h>
@@ -2410,6 +2411,14 @@ namespace CrossEngineEditor
                     Check(child->GetEntity()->GetName() == "CEE child" && disabled && disabled->m_value &&
                         tm(child->GetEntityId()).GetTranslation().IsClose(expected), "native name, disabled and local transform");
                 }
+                if (readBack && qEnvironmentVariableIntValue("CEE_MIXED_DPI") == 1)
+                {
+                    auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
+                    auto* primary = QGuiApplication::primaryScreen();
+                    Check(inspector && inspector->isInFloatingContainer() && inspector->window()->isVisible() &&
+                        inspector->window()->screen() == primary && window.window()->screen() == primary,
+                        "restart restores both recovered windows on primary");
+                }
                 if (!readBack && !window.IsSceneDirty())
                 {
                     window.NewLevel();
@@ -2422,6 +2431,65 @@ namespace CrossEngineEditor
                     {
                         ViewportInput(window, nodes().front()->GetEntityId());
                         Check(mirror.CaptureScene() == empty, "mouse undo restores native scene");
+                        if (qEnvironmentVariableIntValue("CEE_MIXED_DPI") == 1)
+                        {
+                            const auto screens = QGuiApplication::screens();
+                            auto* host = window.window();
+                            auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
+                            auto* manager = inspector ? inspector->dockManager() : nullptr;
+                            if (screens.size() < 2 || !manager || !inspector || screens[0]->devicePixelRatio() == screens[1]->devicePixelRatio())
+                            {
+                                Check(false, "mixed DPI requires two distinct displays");
+                                return;
+                            }
+                            auto settle = []()
+                            {
+                                QEventLoop loop;
+                                QTimer::singleShot(500, &loop, &QEventLoop::quit);
+                                loop.exec();
+                            };
+                            host->showNormal();
+                            host->setGeometry(QRect(QPoint(), QSize(1500, 850)).translated(
+                                screens[1]->availableGeometry().center() - QPoint(750, 425)));
+                            settle();
+                            QApplication::setActiveWindow(host);
+                            window.setFocus();
+                            auto* viewport = window.findChild<EngineViewport*>();
+                            auto* surface = viewport ? viewport->SurfaceWindow() : nullptr;
+                            if (!surface)
+                            {
+                                Check(false, "second screen viewport");
+                                return;
+                            }
+                            qInfo("Mixed DPI host %s actual DPR %.2f, surface %.2f",
+                                qPrintable(host->screen()->name()), host->devicePixelRatioF(), surface->devicePixelRatio());
+                            Check(host->screen() == screens[1] && surface->devicePixelRatio() == screens[1]->devicePixelRatio() &&
+                                QApplication::focusWidget() == &window, "viewport and focus track the target screen");
+                            ViewportInput(window, nodes().front()->GetEntityId());
+                            Check(mirror.CaptureScene() == empty, "second screen picks and undoes snapped mouse drags");
+                            inspector->setFloating();
+                            settle();
+                            auto* floating = inspector->window();
+                            Check(floating != host && inspector->isInFloatingContainer(), "Inspector floats on second screen");
+                            floating->setGeometry(QRect(screens[1]->availableGeometry().center() - QPoint(180, 160), QSize(360, 320)));
+                            settle();
+                            Check(floating->screen() == screens[1], "Inspector on secondary before simulated removal");
+                            PaneLayout::EnsureReachable(*manager, screens[1]);
+                            settle();
+                            for (auto* top : {host, floating})
+                            {
+                                const auto frame = top->frameGeometry();
+                                const auto visible = frame.intersected(screens[0]->availableGeometry());
+                                Check(top->screen() == screens[0] && visible.top() == frame.top() && visible.width() >= 48 &&
+                                    visible.height() >= 24, "host and floating title reachable after simulated screen loss");
+                            }
+                            QApplication::setActiveWindow(host);
+                            window.setFocus();
+                            Check(surface->devicePixelRatio() == screens[0]->devicePixelRatio() && QApplication::focusWidget() == &window,
+                                "focus and input mapping return to primary");
+                            Check(host->grab().save(QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("recovered.png")),
+                                "capture recovered host");
+                        }
                     }
                     if (nodes().empty())
                     {
