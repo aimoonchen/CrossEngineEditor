@@ -116,6 +116,7 @@
 #include <qt_windows.h>
 #include <psapi.h>
 #include <QElapsedTimer>
+#include "WindowsDrop.h"
 
 namespace CrossEngineEditor
 {
@@ -2415,7 +2416,9 @@ namespace CrossEngineEditor
                     Check(count == 1, actionId);
                 };
                 const auto serial = GetClipboardSequenceNumber();
-                if (serial != qEnvironmentVariable("CEE_CLIPBOARD_SEQUENCE").toUInt())
+                bool hasSequence = false;
+                if (serial != qEnvironmentVariable("CEE_CLIPBOARD_SEQUENCE").toUInt(&hasSequence) || !hasSequence ||
+                    GetClipboardOwner())
                 {
                     Check(false, "clipboard ownership changed before copy");
                     return;
@@ -2431,7 +2434,11 @@ namespace CrossEngineEditor
                 }
                 shortcut("cee.action.entity.paste", Qt::Key_V);
                 const auto pasted = native.CaptureScene();
-                Check(pasted != before && bridge.Key(bridge.FirstSelectedMirrorId()) != key, "clipboard paste selects new child");
+                const auto pastedKey = bridge.Key(bridge.FirstSelectedMirrorId());
+                AZ::EntityId parent;
+                AZ::TransformBus::EventResult(parent, bridge.FirstSelectedMirrorId(), &AZ::TransformBus::Events::GetParentId);
+                Check(pasted != before && pastedKey && pastedKey != key && bridge.Key(parent) == key,
+                    "clipboard paste selects new child");
                 if (failures || GetClipboardSequenceNumber() != copied || !QGuiApplication::clipboard()->ownsClipboard())
                 {
                     Check(false, "cut requires an unchanged clipboard and successful paste");
@@ -2441,7 +2448,8 @@ namespace CrossEngineEditor
                 Check(native.CaptureScene() == before && EditorMainWindow::HasNodeClipboard() &&
                     GetClipboardSequenceNumber() != copied, "cut replaces the clipboard and removes only the copy");
                 shortcut("o3de.action.edit.undo", Qt::Key_Z);
-                Check(native.CaptureScene() == pasted, "one undo for cut");
+                Check(native.CaptureScene() == pasted && bridge.Key(bridge.FirstSelectedMirrorId()) == pastedKey,
+                    "one undo for cut restores the selected copy");
                 shortcut("o3de.action.edit.undo", Qt::Key_Z);
                 Check(native.CaptureScene() == before && !window.IsSceneDirty() && !window.CanEditHistory(false),
                     "one undo for paste reaches clean document");
@@ -2761,6 +2769,30 @@ namespace CrossEngineEditor
                         Check(false, "resolve the round trip reparent endpoints");
                         return;
                     }
+                    if (desktop)
+                    {
+                        auto* dock = window.GetPaneRegistry().Dock("OutlinerDock");
+                        auto* tree = dock ? dock->findChild<QTreeView*>("m_objectTree") : nullptr;
+                        if (!tree || !tree->isVisible())
+                        {
+                            Check(false, "visible Outliner for Windows drop");
+                            return;
+                        }
+                        tree->expandAll();
+                        QApplication::processEvents();
+                        const auto row = [tree](AZ::EntityId id)
+                        {
+                            auto* model = tree->model();
+                            return model->match(model->index(0, 0), EntityOutlinerListModel::EntityIdRole,
+                                QVariant::fromValue(static_cast<AZ::u64>(id)), 1, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+                        };
+                        if (!DropOnOutliner(*tree, row(selected()), row(destination->GetEntityId())))
+                        {
+                            Check(false, "Windows OLE target accepts the Outliner model data");
+                            return;
+                        }
+                    }
+                    else
                     {
                         ScopedUndoBatch batch("Round trip reparent");
                         AZ::TransformBus::Event(selected(), &AZ::TransformBus::Events::SetParentRelative, destination->GetEntityId());
@@ -2868,6 +2900,15 @@ namespace CrossEngineEditor
                             Check(false, "F2 enters the Outliner name editor");
                             return;
                         }
+                        const auto text = line->text();
+                        const auto beforeTyping = native.CaptureScene();
+                        WindowsKey(handle, 'A', true);
+                        WindowsKey(handle, 'X');
+                        Check(line->text() == "x", "Outliner receives text with scene history available");
+                        WindowsKey(handle, 'Z', true);
+                        Check(QApplication::focusWidget() == line && line->text() == text &&
+                            native.CaptureScene() == beforeTyping && !window.IsSceneDirty(),
+                            "Ctrl+Z in the Outliner text editor does not undo a scene command");
                         WindowsKey(handle, 'A', true);
                         for (const auto letter : QByteArray("RENAMED"))
                         {

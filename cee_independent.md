@@ -31,8 +31,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，起点 034ab4c。F3 f0ea09a、F6 d0dbac5、B1 e222d65、F2 d6da74d、F4 b19c81c，F8 见本节及 6.3。待在专用 Windows 会话用 sandbox_clipboard 核对系统剪切复制粘贴及单次历史，实际键鼠逐项操作 Outliner 换父、跨屏拖靠与断屏、编辑往返。按 comparison.md 复核最大化外框、菜单字体、选择器及剩余样式，再跑 F8。 |
-| 验证证据与阻塞 | 本轮记录见 6.3 最上方与原生构建树 evidence/M1/round2/。F8 全量回归完成，A7、B4 均未通过。未打标签、未推送。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F3 的 Windows 消息和 OLE 投放端通过，剪贴板受阻。下一项 F6。 |
+| 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F3 窗口消息、Outliner OLE 接收端通过，系统剪贴板未通过**　核对 main、baseline-independent 为 b7c2447，G:/o3de 为 8b6d1afa61，Luban 本地 7a0562f，沿用先前 SDK。两套缓存指向独立树和 Qt 6.11.1。按 6.2 原生 profile 构建，CEE_REUSE_CLIPBOARD_FIXTURE=1，ctest -C profile -R "^(sandbox_windows_luban|sandbox_windows_A5|sandbox_clipboard)$" -V。round3/F3-guard-* 中前两项通过。Outliner 模型数据经 IDataObject 送到本进程 qwindows 注册的 IDropTarget，屏幕 (273,298) 的 DragEnter/DragOver/Drop 均接受，hr=0。七次逐步撤销重做比较原生字节，F2 文本框 Ctrl+Z 只改文本。保留独立 Qt 合成投放。未执行系统拖动源循环或物理操作。F3-before/reuse/station/guard 日志复现非交互站已有桌面、独立子进程和 10 次 OpenClipboard 均失败 5，未写交互剪贴板。新增访问预检、剪切选区复核和显式拒绝非空未知内容。sandbox_clipboard 跳过，另设 CEE_REQUIRE_CLIPBOARD=1 时如实失败，F3-required.log。不能据此签收正向剪切、复制、粘贴或相应历史。
 
 **F8 全量回归完成，A7、B4 均未通过**　回归代码 b19c81c，见[验收报告及后端清单](Docs/SandboxReview/M1/acceptance.md)和[成对截图](Docs/SandboxReview/M1/comparison.md)。按 6.1、6.2 执行两套配置、构建、CTest、check_no_atom.ps1、cee_smoke_portable.ps1。Null 13/13，原生 18 项通过、1 项跳过、0 项失败。依赖与只读搬迁均通过，搬迁测 Null 宿主。两树 evidence/M1/round2/F8-{config,build,ctest,last,noatom,portable}.log。原生 F8-last.log 记录独占站不可用，F8-clipboard.log 为带旧测试数据保护的额外复测，OpenClipboard 失败 5，没有写入交互剪贴板。F8-digests.txt 核对原件和恢复副本、Godot 创建和重开预览。F8-mixed 使用 1、2 倍和 Windows 消息，534、81 帧。VS 18 x64 执行 cee_smoke_luban.ps1 并传入 Godot 工程和带空格 GLB 副本，F8-engines.log 与 F8-{luban,godot,filament}.err 分别 56、87、565 帧，启动退出各一次，无会话违规。保留 F1、F5、F7 既有未受影响的结论。未打标签，未推送。
 

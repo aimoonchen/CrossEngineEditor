@@ -130,6 +130,25 @@ namespace
     // tooling must not mistake it for an entity prefab.
     const QString k_nodeClipboardMimeType = QStringLiteral("application/x-crossengineditor-nodes");
 
+    // qwindows retries OleGetClipboard/OleSetClipboard on the UI thread and
+    // setMimeData has no error return. Check access before handing off to OLE.
+    // Do not keep the clipboard open across the handoff or clear its contents.
+    bool CanAccessClipboard(QStatusBar* status)
+    {
+#ifdef Q_OS_WIN
+        if (!OpenClipboard(nullptr))
+        {
+            const auto error = GetLastError();
+            status->showMessage(QObject::tr("Cannot open the Windows clipboard (error %1). Try again.").arg(error), 5000);
+            return false;
+        }
+        CloseClipboard();
+#else
+        Q_UNUSED(status);
+#endif
+        return true;
+    }
+
     // Toast bus id for this window's notification host (editor_polish.md P2).
     constexpr AZ::u32 k_toastBusId = AZ_CRC_CE("CEE::ToastNotifications");
 
@@ -840,7 +859,16 @@ namespace CrossEngineEditor
         AzToolsFramework::EntityIdList selection;
         AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
             selection, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
-        if (selection.size() == 1 && CopySelection())
+        if (selection.size() != 1 || !CopySelection())
+        {
+            return;
+        }
+        // Clipboard notifications may run synchronously. Never delete a
+        // different selection if a listener changed it while copying.
+        AzToolsFramework::EntityIdList current;
+        AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
+            current, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
+        if (current == selection)
         {
             DeleteSelection();
         }
@@ -869,6 +897,10 @@ namespace CrossEngineEditor
             return false;
         }
 
+        if (!CanAccessClipboard(statusBar()))
+        {
+            return false;
+        }
         auto* mime = new QMimeData;
         mime->setData(
             k_nodeClipboardMimeType,
@@ -916,7 +948,7 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::PasteSelection()
     {
-        if (HasPendingCreate())
+        if (HasPendingCreate() || !HasNodeClipboard() || !CanAccessClipboard(statusBar()))
         {
             return;
         }

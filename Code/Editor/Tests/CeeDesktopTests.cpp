@@ -170,20 +170,33 @@ int wmain(int argc, wchar_t** argv)
     HDESK desktop = CreateDesktopW(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (clipboard)
     {
-        if (!desktop || !SetThreadDesktop(desktop) || !OpenClipboard(nullptr))
+        if (!desktop || !SetThreadDesktop(desktop))
         {
-            std::fprintf(stderr, "Test station clipboard open failed (%lu)\n", GetLastError());
+            std::fprintf(stderr, "Cannot enter test desktop (%lu)\n", GetLastError());
             return 77;
         }
+        DWORD error = ERROR_SUCCESS;
+        for (int attempt = 0; !OpenClipboard(nullptr); ++attempt)
+        {
+            error = GetLastError();
+            if (attempt == 9 || error != ERROR_ACCESS_DENIED)
+            {
+                std::fprintf(stderr, "Noninteractive OpenClipboard failed (%lu) after %d attempts, busy window=%d\n",
+                    error, attempt + 1, GetOpenClipboardWindow() != nullptr);
+                return 77;
+            }
+            Sleep(50);
+        }
         const bool reuse = occupied && IsPreviousFixture();
+        const bool empty = !GetClipboardOwner() && CountClipboardFormats() == 0;
         const auto sequence = GetClipboardSequenceNumber();
         CloseClipboard();
-        if (occupied && !reuse)
+        if (!empty && !reuse)
         {
             std::fprintf(stderr, "Refusing clipboard without the exact orphaned CEE fixture.\n");
             return 77;
         }
-        std::printf("Noninteractive Windows clipboard: %s\n", reuse ? "verified prior CEE fixture" : "exclusive station");
+        std::printf("Noninteractive Windows clipboard: %s\n", reuse ? "verified prior CEE fixture" : "empty");
         SetEnvironmentVariableW(L"CEE_CLIPBOARD_SEQUENCE", std::to_wstring(sequence).c_str());
     }
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
