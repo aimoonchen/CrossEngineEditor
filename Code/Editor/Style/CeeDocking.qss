@@ -21,7 +21,8 @@ ads--CDockAreaWidget[focused="true"] ads--CDockAreaTitleBar {
 }
 ads--CDockWidgetTab {
     min-height: 27px;
-    min-width: 108px;
+    padding-right: 12px;
+    padding-left: 4px;
 }
 ads--CDockWidgetTab, ads--CAutoHideTab {
     background: #333333;
@@ -40,6 +41,13 @@ ads--CDockWidgetTab QLabel#dockWidgetTabLabel, ads--CAutoHideTab {
 ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel, #autoHideTitleLabel {
     color: #ffffff;
 }
+ads--CDockWidgetTab QLabel#dockWidgetTabLabel {
+    qproperty-alignment: 'AlignLeft|AlignVCenter';
+}
+ads--CDockWidget#OutlinerDock, ads--CDockWidget#InspectorDock {
+    padding: 4px 5px 0px 5px;
+}
+ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel:disabled,
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel:disabled, ads--CAutoHideTab:disabled {
     color: #808080;
 }

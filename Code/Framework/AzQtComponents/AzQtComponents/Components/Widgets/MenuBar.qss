@@ -10,7 +10,8 @@ QMenuBar
 {
     min-height: 28px;
     height: 28px;
-    font-family: "Amazon Ember";
+    /* Qt 5 on Chinese Windows resolves a missing Ember to SimSun. */
+    font-family: "Amazon Ember", "SimSun", "Open Sans";
     font-size: 12px;
     margin: 0px;
     spacing: 0px;

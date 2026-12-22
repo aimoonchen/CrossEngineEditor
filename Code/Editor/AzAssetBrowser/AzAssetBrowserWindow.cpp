@@ -11,6 +11,7 @@
 
 #include <QApplication>
 #include <QResizeEvent>
+#include <QStyle>
 #include <algorithm>
 
 // AzToolsFramework
@@ -145,6 +146,8 @@ AzAssetBrowserWindow::AzAssetBrowserWindow(QWidget* parent)
     m_ui->m_searchWidget->UseAlternativeButtonContainer(m_ui->containerLayout);
 
     connect(m_ui->RefreshAssets, &QToolButton::clicked, this, &AzAssetBrowserWindow::RefreshAssets);
+    m_ui->RefreshAssets->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    m_ui->RefreshAssets->setAccessibleName(m_ui->RefreshAssets->text());
     m_ui->horizontalLayout->setAlignment(m_ui->RefreshAssets, Qt::AlignTop);
 
     this->setMinimumWidth(MinimumWidth);

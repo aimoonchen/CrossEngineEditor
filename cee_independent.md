@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F3 0c5d512，F6 321f6cc。F3 非交互站恢复后正向剪贴板和独立进程读回通过，继续 F2。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F3 系统剪贴板严格通过。F6 跨配置重启与 F2 三档主窗修复通过，当前只有一屏，混合屏复测、系统拖放、物理操作及选择器等差异仍待验。下一步 F4。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 三档窗口与交互面板、F6 跨配置重启**　复测官方菜单与选择器（round3/F2/{100,picker}/probe.log）。按 Qt 6.11.1 qwindowswindow.cpp 的实际接口修正标题栏边距、出厂面板尺寸、菜单回退、ADS 样式、刷新图标、搜索焦点及材质标签。两套 profile 的 A2 首次均报禁用色不符，修正后 ctest -C profile -R "^(sandbox_A2|sandbox_scale_restart)$" 各 2/2。A3、Windows A5、原生 Windows Luban/Godot 也通过。visual.ps1 三档共 15 次启动通过，首启 3840×2088 与菜单 6 项宽度已对齐。详见 [对照](Docs/SandboxReview/M1/comparison.md) 和 F2-aligned-dimensions.txt，选择器仍差 14–15 物理像素。21:54 双屏后 22:06 只见一屏，排除实际 DPR 1.50/1.50 的混合组。after.ps1 复制 round2 双屏配置，真实单屏重启从 DELL P2715Q 2.00 恢复到 S2719DGF 1.50，A2 通过（F6-after）。未观察运行中拔线。
 
 **F3 系统剪贴板补测通过**　同一非交互站在 22:02 重试时恢复可访问，未更改系统权限或其他进程，错误 5 的实际占用方未确定。仅允许复用完全一致的无主 CEE 旧载荷。CEE_REUSE_CLIPBOARD_FIXTURE=1 和 CEE_REQUIRE_CLIPBOARD=1，ctest --test-dir build/sandbox-native -C profile -R "^sandbox_clipboard$" -V 两次 1/1。round3/F3-reopened*、F3-read*、F3-station-{recheck,after}.log。系统序号 10 → 20。Ctrl+C、Ctrl+V、Ctrl+X、两次 Ctrl+Z 以 Windows 消息各触发一次，原生场景 3 → 4 → 3 → 4 → 3，检查键、父级、选区、场景快照和最终无历史、无脏。新增 CeeDesktopTests 在编辑器退出后独立 OpenClipboard 和 GetClipboardData 验证实际字节及三种格式，输出 exact CEE subtree。没有写入 WinSta0。未据此签收物理输入。
 

@@ -61,6 +61,30 @@ namespace CrossEngineEditor
 
     namespace
     {
+        // Keep snake_case for the native property key. The Inspector already
+        // displays the group name, so omit its reflected prefix on child rows.
+        AZStd::string MaterialLabel(AZStd::string name, const AZStd::string& prefix = {})
+        {
+            if (!prefix.empty() && name.size() > prefix.size() && name.starts_with(prefix))
+            {
+                name.erase(0, prefix.size());
+            }
+            bool first = true;
+            for (char& c : name)
+            {
+                if (c == '_')
+                {
+                    c = ' ';
+                }
+                if (first && c >= 'a' && c <= 'z')
+                {
+                    c = static_cast<char>(c - 'a' + 'A');
+                }
+                first = c == ' ';
+            }
+            return name;
+        }
+
         // Split "Val1:2,Val2,Val3" into display names (colon-delimited explicit values stripped).
         void SplitEnumHint(const AZStd::string& hintString, AZStd::vector<AZStd::string>& out)
         {
@@ -540,7 +564,7 @@ namespace CrossEngineEditor
                     // Create a group for the property that precedes this toggle.
                     MaterialPropertyGroupDesc group;
                     group.m_id = propName;
-                    group.m_displayName = !currentGroupDisplayName.empty() ? currentGroupDisplayName : propName;
+                    group.m_displayName = !currentGroupDisplayName.empty() ? currentGroupDisplayName : MaterialLabel(propName);
                     currentGroup = &*schema.m_groups.emplace(schema.m_groups.end(), AZStd::move(group));
                 }
                 currentGroup->m_toggleProperty = propName;
@@ -557,14 +581,15 @@ namespace CrossEngineEditor
             {
                 MaterialPropertyGroupDesc group;
                 group.m_id = currentGroupPrefix.empty() ? propName : currentGroupPrefix;
-                group.m_displayName = !currentGroupDisplayName.empty() ? currentGroupDisplayName : group.m_id;
+                group.m_displayName = !currentGroupDisplayName.empty() ? currentGroupDisplayName : MaterialLabel(propName);
                 currentGroup = &*schema.m_groups.emplace(schema.m_groups.end(), AZStd::move(group));
             }
 
             // Build the property descriptor.
             MaterialPropertyDesc prop;
             prop.m_id = propName;
-            prop.m_displayName = propName;
+            prop.m_displayName = MaterialLabel(propName, currentGroupPrefix);
+            prop.m_description = propName;
             prop.m_readOnly = (usage & kUsageReadOnly) != 0;
 
             switch (type)

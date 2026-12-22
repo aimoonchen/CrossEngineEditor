@@ -423,7 +423,7 @@ namespace CrossEngineEditor
                     QPointer<QDoubleSpinBox> field;
                     for (auto* row : materialDock->findChildren<AzToolsFramework::PropertyRowWidget*>())
                     {
-                        if (row->label() == "metallic" && row->isVisible())
+                        if (row->label() == "Metallic" && row->isVisible())
                         {
                             field = row->findChild<QDoubleSpinBox*>();
                             if (field)
@@ -509,6 +509,8 @@ namespace CrossEngineEditor
                 auto* inspector = window.GetPaneRegistry().Dock("MaterialInspectorDock");
                 CEE_CHECK(inspector && inspector->isVisible() && inspector->width() >= 256);
                 CEE_CHECK(previewPanel->isVisible() && previewPanel->width() >= 180);
+                auto* previewDock = window.GetPaneRegistry().Dock("MaterialPreviewDock");
+                CEE_CHECK(previewDock && previewDock->windowTitle() == QFileInfo(file).fileName());
                 auto* combo = inspector->findChild<QComboBox*>("MaterialDocuments");
                 CEE_CHECK(combo && combo->currentText() == "standard.tres" && combo->isVisible());
                 for (auto name : { "MaterialNew", "MaterialSave", "MaterialClose", "MaterialUndo", "MaterialRedo" })
@@ -780,6 +782,10 @@ namespace CrossEngineEditor
                 auto* host = window.window();
                 const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
                 Check(host->isMaximized(), "first start maximizes the editor");
+                qInfo("Initial host %dx%d, work area %dx%d, Outliner %d Inspector %d assets %d", host->width(), host->height(),
+                    host->screen()->availableGeometry().width(), host->screen()->availableGeometry().height(),
+                    window.GetPaneRegistry().Dock("OutlinerDock")->width(), window.GetPaneRegistry().Dock("InspectorDock")->width(),
+                    window.GetPaneRegistry().Dock("AssetBrowserDock")->dockAreaWidget()->height());
                 Check(host->grab().save(out.filePath("initial.png")), "initial screen");
                 QEventLoop loop;
                 host->showNormal();
@@ -806,6 +812,11 @@ namespace CrossEngineEditor
                     qPrintable(window.locale().name()));
                 qInfo("Menu font %s (%s), menu %d, status %d", qPrintable(window.menuBar()->font().toString()),
                     qPrintable(window.menuBar()->fontInfo().family()), window.menuBar()->height(), window.statusBar()->height());
+                for (auto* item : window.menuBar()->actions())
+                {
+                    const auto geometry = window.menuBar()->actionGeometry(item);
+                    qInfo("Menu %s x=%d width=%d", qPrintable(item->text()), geometry.x(), geometry.width());
+                }
                 for (auto name : { "MainToolBar", "ToolsToolBar", "PlayControlsToolBar", "ViewportHeaderBar" })
                 {
                     auto* bar = window.findChild<QToolBar*>(name);
@@ -1046,6 +1057,12 @@ namespace CrossEngineEditor
                         if (accept && refresh)
                         {
                             const auto image = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("picker.png");
+                            auto* dialog = pickerTree.window()->findChild<AssetPickerDialog*>();
+                            if (dialog)
+                            {
+                                qInfo("Picker client %dx%d, minimum %dx%d, hint %dx%d", dialog->width(), dialog->height(),
+                                    dialog->minimumWidth(), dialog->minimumHeight(), dialog->sizeHint().width(), dialog->sizeHint().height());
+                            }
                             Check(pickerTree.window()->grab().save(image), "picker screenshot");
                             QFile added(QFileInfo(path).dir().filePath("new.txt"));
                             Check(added.open(QFile::WriteOnly), "new file during picker");

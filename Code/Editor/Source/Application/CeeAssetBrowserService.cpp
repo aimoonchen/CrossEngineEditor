@@ -22,6 +22,7 @@
 #include <AzToolsFramework/AssetBrowser/Entries/SourceAssetBrowserEntry.h>
 #include <AzToolsFramework/AssetBrowser/Favorites/AssetBrowserFavoritesManager.h>
 #include <QTimer>
+#include <QLineEdit>
 
 namespace CrossEngineEditor
 {
@@ -291,6 +292,12 @@ namespace CrossEngineEditor
         ++m_pickerDepth;
         {
             AzToolsFramework::AssetBrowser::AssetPickerDialog picker(selection, parent);
+            // Preserve the selection model's preselection while making the
+            // first keystroke filter the picker, as in the Sandbox dialog.
+            if (auto* search = picker.findChild<QLineEdit*>("textSearch"))
+            {
+                search->setFocus(Qt::OtherFocusReason);
+            }
             if (picker.exec() != QDialog::Accepted)
             {
                 selection.GetResults().clear();

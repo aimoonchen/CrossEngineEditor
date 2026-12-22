@@ -1583,6 +1583,11 @@ namespace CrossEngineEditor
                 return;
             }
         }
+        if (auto* preview = m_paneRegistry.Dock(k_dockMaterialPreview))
+        {
+            preview->setWindowTitle(tr("Material Preview"));
+            preview->setTabToolTip({});
+        }
         // Return only the shared tabs that are still showing the material.
         // A detached tool or a user-selected tab keeps its current position.
         const auto restoreSceneTab = [this](const char* toolName, const char* sceneName)
@@ -1647,6 +1652,19 @@ namespace CrossEngineEditor
         AtomToolsFramework::AtomToolsDocumentRequestBus::EventResult(
             isModified, documentId, &AtomToolsFramework::AtomToolsDocumentRequests::IsModified);
         m_materialToolbar->SetDocumentModified(documentId, isModified);
+        if (documentId == m_activeDocumentId)
+        {
+            auto* preview = m_paneRegistry.Dock(k_dockMaterialPreview);
+            AZStd::string path;
+            AtomToolsFramework::AtomToolsDocumentRequestBus::EventResult(
+                path, documentId, &AtomToolsFramework::AtomToolsDocumentRequests::GetAbsolutePath);
+            if (preview && !path.empty())
+            {
+                const QFileInfo file(QString::fromUtf8(path.c_str()));
+                preview->setWindowTitle((isModified ? QStringLiteral("* ") : QString{}) + file.fileName());
+                preview->setTabToolTip(file.absoluteFilePath());
+            }
+        }
     }
 
     void EditorMainWindow::RefreshMaterialToolbar()
