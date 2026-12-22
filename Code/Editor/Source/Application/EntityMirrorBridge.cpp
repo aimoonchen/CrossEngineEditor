@@ -299,6 +299,47 @@ namespace CrossEngineEditor
         return true;
     }
 
+    bool EntityMirrorBridge::PasteNodes(AZ::EntityId parent, AZStd::vector<AZ::u8>& bytes, const char* label)
+    {
+        if (!GetBackend() || m_syncing || m_pending || bytes.empty() || (parent.IsValid() && !Key(parent)))
+        {
+            return false;
+        }
+        BeforeEdit(label);
+        const bool pasted = GetBackend()->InvokeCustom("PasteNodes",
+            AZStd::vector<AZStd::string>{ parent.IsValid() ? parent.ToString() : AZStd::string() }, bytes);
+        if (pasted)
+        {
+            const auto previous = m_entities;
+            if (m_refresh)
+            {
+                m_refresh();
+            }
+            else
+            {
+                RefreshFromEngine();
+            }
+            AzToolsFramework::EntityIdList roots;
+            for (const auto& [key, id] : m_entities)
+            {
+                if (!previous.contains(key))
+                {
+                    AZ::EntityId owner;
+                    AZ::TransformBus::EventResult(owner, id, &AZ::TransformBus::Events::GetParentId);
+                    const auto ownerKey = Key(owner);
+                    if (!ownerKey || previous.contains(*ownerKey))
+                    {
+                        roots.push_back(id);
+                    }
+                }
+            }
+            AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
+                &AzToolsFramework::ToolsApplicationRequests::SetSelectedEntities, roots);
+        }
+        CommitEdit(pasted);
+        return pasted;
+    }
+
     void EntityMirrorBridge::SpawnAssetAtOrigin(const AZStd::string& assetPath)
     {
         ObjectSpec spec;

@@ -17,6 +17,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLibrary>
 #include <QRandomGenerator>
 #include <QSaveFile>
@@ -314,6 +317,118 @@ namespace CrossEngineEditor
             return EditResult::Rejected;
         }
         return EditResult::Rejected;
+    }
+
+    bool LubanBackend::InvokeCustom(const AZStd::string& command, const AZStd::vector<AZStd::string>& args,
+        AZStd::vector<AZ::u8>& payload)
+    {
+        if (args.size() != 1 || (command != "SerializeNodes" && command != "PasteNodes"))
+        {
+            return false;
+        }
+        uint64_t target = 0;
+        if (!args.front().empty())
+        {
+            for (const auto& [id, key] : m_state->m_handles)
+            {
+                if (id.ToString() == args.front())
+                {
+                    target = key;
+                    break;
+                }
+            }
+            if (!target)
+            {
+                return false;
+            }
+        }
+
+        // This runtime accepts transform-only products. Do not copy the source
+        // EditorNodeIds. Local parent indices keep identical siblings distinct.
+        auto& runtime = *m_state->m_runtime;
+        if (command == "SerializeNodes")
+        {
+            QJsonArray rows;
+            AZStd::unordered_map<uint64_t, int> indices;
+            for (const auto& node : runtime.Nodes())
+            {
+                const auto parent = indices.find(node.m_parent);
+                if (node.m_id != target && parent == indices.end())
+                {
+                    continue;
+                }
+                int index = node.m_id == target ? -1 : parent->second;
+                indices.emplace(node.m_id, static_cast<int>(rows.size()));
+                const auto& p = node.m_local.m_position;
+                const auto& r = node.m_local.m_rotation;
+                rows.append(QJsonArray{ index, QString::fromUtf8(node.m_name), node.m_disabled,
+                    p[0], p[1], p[2], r[0], r[1], r[2], r[3], node.m_local.m_scale });
+            }
+            if (rows.isEmpty())
+            {
+                return false;
+            }
+            const auto bytes = QJsonDocument(QJsonObject{ { "LubanSubtreeV1", rows } }).toJson(QJsonDocument::Compact);
+            payload.assign(bytes.cbegin(), bytes.cend());
+            return true;
+        }
+
+        const auto bytes = QByteArray::fromRawData(reinterpret_cast<const char*>(payload.data()), payload.size());
+        const auto rows = QJsonDocument::fromJson(bytes).object().value("LubanSubtreeV1").toArray();
+        if (rows.isEmpty())
+        {
+            return false;
+        }
+        struct Entry
+        {
+            int m_parent;
+            QByteArray m_name;
+            bool m_disabled;
+            LubanPose m_pose;
+            uint64_t m_key{};
+        };
+        AZStd::vector<Entry> entries;
+        for (auto value : rows)
+        {
+            const auto row = value.toArray();
+            const int parent = row.at(0).toInt(-2);
+            if (row.size() != 11 || !row.at(1).isString() || !row.at(2).isBool() ||
+                (entries.empty() ? parent != -1 : parent < 0 || parent >= static_cast<int>(entries.size())))
+            {
+                return false;
+            }
+            Entry entry{ parent, row.at(1).toString().toUtf8(), row.at(2).toBool(), {} };
+            if (entry.m_name.contains('\0'))
+            {
+                return false;
+            }
+            auto read = [&](int i) { return static_cast<float>(row.at(i).toDouble(qQNaN())); };
+            entry.m_pose = { { read(3), read(4), read(5) }, { read(6), read(7), read(8), read(9) }, read(10) };
+            const AZ::Quaternion rotation(read(6), read(7), read(8), read(9));
+            if (!AZ::Vector3(read(3), read(4), read(5)).IsFinite() ||
+                !AZ::IsClose(rotation.GetLengthSq(), 1.0f, 0.0001f) || !qIsFinite(read(10)) || read(10) <= 0)
+            {
+                return false;
+            }
+            entries.push_back(AZStd::move(entry));
+        }
+
+        // Validate the whole clipboard first. The previously serialized source is
+        // independent of any objects allocated in this scene.
+        for (auto& entry : entries)
+        {
+            entry.m_key = runtime.Create(entry.m_parent < 0 ? target : entries[entry.m_parent].m_key, entry.m_pose);
+            if (!entry.m_key)
+            {
+                if (entries.front().m_key)
+                {
+                    runtime.Destroy(entries.front().m_key);
+                }
+                return false;
+            }
+            runtime.SetProperties(entry.m_key, entry.m_name.constData(), entry.m_disabled);
+        }
+        return true;
     }
 
     void LubanBackend::EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out)

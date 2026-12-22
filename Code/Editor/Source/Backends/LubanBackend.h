@@ -28,6 +28,8 @@ namespace CrossEngineEditor
         std::expected<void, BackendError> Initialize(const BackendInitParams& params) override;
         void Shutdown() override;
         void Tick(float deltaSeconds) override;
+        bool InvokeCustom(const AZStd::string& command, const AZStd::vector<AZStd::string>& args,
+            AZStd::vector<AZ::u8>& payload) override;
         ISceneRenderer& GetSceneRenderer() override;
         IEntityMirror& GetEntityMirror() override { return *this; }
         IAssetSource& GetAssetSource() override { return *this; }

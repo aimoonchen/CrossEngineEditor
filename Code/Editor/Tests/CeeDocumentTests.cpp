@@ -1637,6 +1637,75 @@ namespace CrossEngineEditor
                     replay(redo);
                     Check(!find(key) && nodes().size() == 3, "repeat native subtree delete");
                     replay(undo);
+                    const auto ownerKey = data.value("parent").toULongLong();
+                    auto choose = [&](AZ::u64 id)
+                    {
+                        auto* target = find(id);
+                        if (!target)
+                        {
+                            Check(false, "resolve native selection after replay");
+                            return false;
+                        }
+                        ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities,
+                            EntityIdList{ target->GetEntityId() });
+                        return true;
+                    };
+                    if (!choose(key) || !find(sourceKey))
+                    {
+                        return;
+                    }
+                    {
+                        ScopedUndoBatch batch("Reparent");
+                        AZ::TransformBus::Event(selected(), &AZ::TransformBus::Events::SetParentRelative, find(sourceKey)->GetEntityId());
+                    }
+                    Check(window.IsSceneDirty() && parent(selected()) == find(sourceKey)->GetEntityId() &&
+                        tm(selected()).GetTranslation().IsClose(expected), "reparent keeps local transform");
+                    replay(undo);
+                    Check(!window.IsSceneDirty() && find(ownerKey) && parent(selected()) == find(ownerKey)->GetEntityId(),
+                        "undo reparent restores the original parent and selection");
+                    replay(redo);
+                    Check(find(sourceKey) && parent(selected()) == find(sourceKey)->GetEntityId(), "redo reparent");
+                    replay(undo);
+                    if (!choose(ownerKey))
+                    {
+                        return;
+                    }
+                    // Duplicate traverses the same serializer and paste path without
+                    // overwriting the Windows user's system clipboard.
+                    window.DuplicateSelection();
+                    AZ::u64 copyKey = 0;
+                    for (auto* entry : nodes())
+                    {
+                        if (entry->GetEntityId() == selected())
+                        {
+                            copyKey = entry->GetNodeHandle();
+                        }
+                    }
+                    Check(copyKey && copyKey != ownerKey && nodes().size() == 7 && find(sourceKey) &&
+                        parent(selected()) == find(sourceKey)->GetEntityId(), "new sibling subtree with distinct identities");
+                    int children = 0;
+                    for (auto* entry : nodes())
+                    {
+                        if (parent(entry->GetEntityId()) == selected())
+                        {
+                            ++children;
+                            auto* flag = azrtti_cast<EnginePropertyBool*>(entry->FindProperty("Disabled"));
+                            Check(entry->GetNodeHandle() != key && entry->GetEntity()->GetName() == "CEE child" && flag &&
+                                flag->m_value && tm(entry->GetEntityId()).GetTranslation().IsClose(expected), "copied native values");
+                        }
+                    }
+                    Check(children == 1, "exactly one child in copied subtree");
+                    replay(undo);
+                    Check(!window.IsSceneDirty() && nodes().size() == 5 && find(ownerKey) &&
+                        selected() == find(ownerKey)->GetEntityId(), "undo copy restores original selection");
+                    replay(redo);
+                    Check(find(copyKey) && selected() == find(copyKey)->GetEntityId(), "redo copy preserves generated keys");
+                    replay(undo);
+                    auto* backend = AZ::Interface<IEngineBackend>::Get();
+                    const auto before = backend->GetEntityMirror().CaptureScene();
+                    AZStd::vector<AZ::u8> malformed{ '{', '}' };
+                    Check(!backend->InvokeCustom("PasteNodes", { selected().ToString() }, malformed) &&
+                        backend->GetEntityMirror().CaptureScene() == before, "invalid paste leaves native scene intact");
                     Check(window.SaveLevel(), "save restored subtree for a second process");
                 }
                 auto* child = find(data.value("child").toULongLong());

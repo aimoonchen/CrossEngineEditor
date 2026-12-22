@@ -820,16 +820,10 @@ namespace CrossEngineEditor
         // v1: paste under the first selected mirror entity, else the scene root (PasteNodes
         // treats an empty parent-id string as the root and bypasses ResolveNode warnings).
         const AZ::EntityId parent = m_mirrorBridge ? m_mirrorBridge->FirstSelectedMirrorId() : AZ::EntityId();
-        if (!backend->InvokeCustom("PasteNodes",
-                AZStd::vector<AZStd::string>{ parent.IsValid() ? parent.ToString() : AZStd::string() }, bytes))
+        if (!m_mirrorBridge || !m_mirrorBridge->PasteNodes(parent, bytes, "Paste nodes"))
         {
-            return;
+            statusBar()->showMessage(tr("This scene cannot accept the copied nodes."), 5000);
         }
-        if (m_mirrorBridge)
-        {
-            RefreshFromEngineKeepingState();
-        }
-        MarkSceneDirty();
     }
 
     void EditorMainWindow::DuplicateSelection()
@@ -838,9 +832,7 @@ namespace CrossEngineEditor
         {
             return;
         }
-        // Blender-style duplicate: serialize + paste without touching the clipboard. v1 keeps
-        // the same "under the first selected mirror" placement as paste (a duplicate of a node
-        // pasted under itself lands as its child - documented v1 simplification).
+        // Duplicate under the original parent without changing the clipboard.
         IEngineBackend* backend = AZ::Interface<IEngineBackend>::Get();
         if (!backend)
         {
@@ -862,17 +854,20 @@ namespace CrossEngineEditor
             return;
         }
 
-        const AZ::EntityId parent = m_mirrorBridge ? m_mirrorBridge->FirstSelectedMirrorId() : AZ::EntityId();
-        if (!backend->InvokeCustom("PasteNodes",
-                AZStd::vector<AZStd::string>{ parent.IsValid() ? parent.ToString() : AZStd::string() }, bytes))
+        if (!m_mirrorBridge || selection.size() != 1)
         {
             return;
         }
-        if (m_mirrorBridge)
+        AZ::EntityId parent;
+        AZ::TransformBus::EventResult(parent, selection.front(), &AZ::TransformBus::Events::GetParentId);
+        if (!m_mirrorBridge->Key(parent))
         {
-            RefreshFromEngineKeepingState();
+            parent = AZ::EntityId{};
         }
-        MarkSceneDirty();
+        if (!m_mirrorBridge->PasteNodes(parent, bytes, "Duplicate node"))
+        {
+            statusBar()->showMessage(tr("Could not duplicate the selected node."), 5000);
+        }
     }
 
     void EditorMainWindow::FocusSelection()

@@ -72,6 +72,7 @@ namespace CrossEngineEditor
         bool Replay(bool redo);
         void BeforeEdit(const char* label);
         void CommitEdit(bool changed);
+        bool PasteNodes(AZ::EntityId parent, AZStd::vector<AZ::u8>& bytes, const char* label);
         void SetHistoryCallback(AZStd::function<void(bool)> callback) { m_historyCallback = AZStd::move(callback); }
         void SetRefreshCallback(AZStd::function<void()> callback) { m_refresh = AZStd::move(callback); }
         void SpawnAssetAtOrigin(const AZStd::string& assetPath);
