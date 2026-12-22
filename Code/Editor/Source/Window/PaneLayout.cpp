@@ -462,10 +462,21 @@ namespace CrossEngineEditor
 
     void PaneLayout::SizeDefaultDocks()
     {
-        // Sandbox uses 15% for Outliner, 20% for Inspector and 25% for
-        // the bottom tab group. Scale to the actual available editor area.
+        // QtViewPaneManager starts from screen proportions. Bound the requests
+        // by available space so small windows keep a useful central viewport.
+        const auto screen = m_manager.screen()->geometry().size();
         const int width = m_manager.width();
         const int height = m_manager.height();
+        const int left = qMin(width / 4, qMax(323, width * 15 / 100));
+        const int right = qMin(width * 3 / 10, qMax(width / 5, qBound(320, screen.width() / 5, 421)));
+        const int bottom = qMin(height * 55 / 100, qMax(height / 4, qMin(screen.height() / 4, 441)));
+        for (auto* splitter : m_manager.findChildren<ads::CDockSplitter*>())
+        {
+            if (splitter->handleWidth() != 3)
+            {
+                splitter->setHandleWidth(3);
+            }
+        }
         // ADS rejects size lists that omit the closed tools sharing this splitter.
         auto* inspector = m_registry.Dock("InspectorDock")->dockAreaWidget();
         auto* split = inspector->parentSplitter();
@@ -475,11 +486,11 @@ namespace CrossEngineEditor
             auto* child = split->widget(index);
             if (!child->isHidden())
             {
-                sizes[index] = child == inspector ? width / 5 : width * 4 / 5;
+                sizes[index] = child == inspector ? right : width - right - split->handleWidth();
             }
         }
         m_manager.setSplitterSizes(inspector, sizes);
-        m_manager.setSplitterSizes(m_manager.centralWidget()->dockAreaWidget(), {width * 15 / 100, width * 65 / 100});
-        m_manager.setSplitterSizes(m_registry.Dock("AssetBrowserDock")->dockAreaWidget(), {height * 3 / 4, height / 4});
+        m_manager.setSplitterSizes(m_manager.centralWidget()->dockAreaWidget(), {left, width - right - left - 2 * split->handleWidth()});
+        m_manager.setSplitterSizes(m_registry.Dock("AssetBrowserDock")->dockAreaWidget(), {height - bottom - split->handleWidth(), bottom});
     }
 }

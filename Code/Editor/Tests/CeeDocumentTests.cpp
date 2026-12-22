@@ -30,6 +30,8 @@
 #include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorMenuIdentifiers.h>
 #include <QMenu>
 #include <QToolBar>
+#include <QComboBox>
+#include <QMenuBar>
 #include <QDoubleSpinBox>
 #include <Viewport/EditorViewportWidget.h>
 #include <QTableWidget>
@@ -401,6 +403,14 @@ namespace CrossEngineEditor
                 auto* inspector = window.GetPaneRegistry().Dock("MaterialInspectorDock");
                 CEE_CHECK(inspector && inspector->isVisible() && inspector->width() >= 256);
                 CEE_CHECK(previewPanel->isVisible() && previewPanel->width() >= 180);
+                auto* combo = inspector->findChild<QComboBox*>("MaterialDocuments");
+                CEE_CHECK(combo && combo->currentText() == "standard.tres" && combo->isVisible());
+                for (auto name : { "MaterialNew", "MaterialSave", "MaterialClose", "MaterialUndo", "MaterialRedo" })
+                {
+                    auto* button = inspector->findChild<QToolButton*>(name);
+                    CEE_CHECK(button && button->isVisible() && !button->icon().isNull());
+                    CEE_CHECK(inspector->rect().contains(QRect(button->mapTo(inspector, QPoint()), button->size())));
+                }
                 qInfo("Material inspector %d, preview %d", inspector->width(), previewPanel->width());
                 CEE_CHECK(window.window()->grab().save(project.filePath(readBack ? "material-reopen.png" : "material.png")));
             }
@@ -659,6 +669,22 @@ namespace CrossEngineEditor
                 }
             }
 
+            void NormalizeWindow(EditorMainWindow& window)
+            {
+                auto* host = window.window();
+                const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                Check(host->isMaximized(), "first start maximizes the editor");
+                Check(host->grab().save(out.filePath("initial.png")), "initial screen");
+                QEventLoop loop;
+                host->showNormal();
+                QTimer::singleShot(150, &loop, &QEventLoop::quit);
+                loop.exec();
+                host->setGeometry(24, 24, 1602, 933);
+                QTimer::singleShot(350, &loop, &QEventLoop::quit);
+                loop.exec();
+                Check(window.size() == QSize(1600, 900), "normalize the comparison window");
+            }
+
             void CaptureLayout(EditorMainWindow& window)
             {
                 const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
@@ -672,6 +698,24 @@ namespace CrossEngineEditor
                 qInfo("Host %dx%d, content %dx%d, font %s, locale %s", window.window()->width(),
                     window.window()->height(), window.width(), window.height(), qPrintable(window.font().toString()),
                     qPrintable(window.locale().name()));
+                qInfo("Menu font %s (%s), menu %d, status %d", qPrintable(window.menuBar()->font().toString()),
+                    qPrintable(window.menuBar()->fontInfo().family()), window.menuBar()->height(), window.statusBar()->height());
+                for (auto name : { "MainToolBar", "ToolsToolBar", "PlayControlsToolBar", "ViewportHeaderBar" })
+                {
+                    auto* bar = window.findChild<QToolBar*>(name);
+                    Check(bar && bar->isVisible() && bar->iconSize() == QSize(16, 16), name);
+                    if (bar)
+                    {
+                        qInfo("%s (%d,%d) %dx%d", name, bar->x(), bar->y(), bar->width(), bar->height());
+                        const bool viewport = bar->objectName() == "ViewportHeaderBar";
+                        Check(bar->height() == (viewport ? 39 : 29), "compact toolbar height");
+                        Check(!viewport || bar->width() >= window.width() / 2, "usable viewport after leaving maximized mode");
+                    }
+                }
+                auto* styles = window.findChild<QWidget*>("GizmoStyleSwitch");
+                Check(styles && styles->isVisible() && styles->height() >= 24, "visible gizmo style buttons");
+                qInfo("Outliner %d Inspector %d assets %d", window.GetPaneRegistry().Dock("OutlinerDock")->width(),
+                    inspector->width(), window.GetPaneRegistry().Dock("AssetBrowserDock")->dockAreaWidget()->height());
                 Check(inspector->isInFloatingContainer() == restart, "Inspector floating state persists across restart");
                 Check(window.size() == QSize(1600, 900), "preserve the 1600 x 900 comparison area after startup");
                 if (!restart)
@@ -2985,6 +3029,10 @@ namespace CrossEngineEditor
             if (window)
             {
                 qInfo("Qt %s, DPR %.2f, settings %s", qVersion(), window->devicePixelRatioF(), qPrintable(QSettings().fileName()));
+                if (qgetenv("CEE_VISUAL_CASE") == "first" && (stage == "A2" || stage == "Godot" || stage == "GodotRead"))
+                {
+                    checks.NormalizeWindow(*window);
+                }
                 if (stage == "A1")
                 {
                     checks.Check(TestPaths(*window), "A1 user, project and recovery paths");

@@ -17,7 +17,7 @@
 #include <QWidget>
 
 class QComboBox;
-class QPushButton;
+class QToolButton;
 
 namespace CrossEngineEditor
 {
@@ -65,11 +65,8 @@ namespace CrossEngineEditor
 
     private:
         QComboBox* m_combo = nullptr;
-        QPushButton* m_newButton = nullptr;
-        QPushButton* m_saveButton = nullptr;
-        QPushButton* m_closeButton = nullptr;
-        QPushButton* m_undoButton = nullptr;
-        QPushButton* m_redoButton = nullptr;
+        QToolButton* m_undoButton = nullptr;
+        QToolButton* m_redoButton = nullptr;
 
         struct DocumentEntry
         {

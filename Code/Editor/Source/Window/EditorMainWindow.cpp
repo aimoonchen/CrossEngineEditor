@@ -70,12 +70,12 @@
 
 #include <AzQtComponents/Components/ToastNotificationConfiguration.h>
 #include <AzQtComponents/Components/Widgets/FileDialog.h>
-#include <AzQtComponents/Components/Widgets/SegmentControl.h>
-#include <AzQtComponents/Components/Widgets/ToolBar.h>
+#include <AzQtComponents/Components/Widgets/SegmentBar.h>
 
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <DockManager.h>
 #include <DockWidget.h>
+#include <QSplitter>
 #include <DockAreaWidget.h>
 #include <FloatingDockContainer.h>
 AZ_POP_DISABLE_WARNING
@@ -113,7 +113,6 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QTextEdit>
-#include <QMenuBar>
 #include <QTextDocument>
 #include <QShowEvent>
 #include <QStatusBar>
@@ -163,6 +162,9 @@ namespace CrossEngineEditor
     {
         setWindowTitle(QStringLiteral("Cross-Engine Editor"));
         setObjectName(QStringLiteral("MainWindow"));
+        auto editorFont = font();
+        editorFont.setStyleStrategy(QFont::NoSubpixelAntialias);
+        setFont(editorFont);
         resize(1600, 900);
 
         // Qt-Advanced-Docking-System. The manager registers itself as the central widget of
@@ -171,6 +173,7 @@ namespace CrossEngineEditor
         ads::CDockManager::setConfigFlag(ads::CDockManager::OpaqueSplitterResize, true);
         ads::CDockManager::setConfigFlag(ads::CDockManager::XmlCompressionEnabled, false);
         ads::CDockManager::setConfigFlag(ads::CDockManager::FocusHighlighting, true);
+        ads::CDockManager::setConfigFlag(ads::CDockManager::ActiveTabHasCloseButton, false);
         ads::CDockManager::setAutoHideConfigFlags(ads::CDockManager::DefaultAutoHideConfig);
         m_dockManager = new ads::CDockManager(this);
         m_dockManager->setColorSchemeMode(ads::CDockManager::ColorSchemeMode::Dark);
@@ -481,7 +484,7 @@ namespace CrossEngineEditor
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockMaterialPreview),
                                       QStringLiteral("Material Preview"),
                                       QStringLiteral("Material"), Qt::LeftDockWidgetArea, 610,
-                                      materialPreviewFactory, false, QString::fromLatin1(k_dockOutliner) });
+                                      materialPreviewFactory, false, QStringLiteral("ViewportDock") });
     }
 
     void EditorMainWindow::InitializeViewport(CeeAssetBrowserService& assets)
@@ -555,6 +558,7 @@ namespace CrossEngineEditor
         bar->setObjectName(QStringLiteral("ViewportHeaderBar"));
         bar->setMovable(false);
         bar->setFloatable(false);
+        bar->setFixedHeight(39);
         bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
         auto* camera = new QToolButton(bar);
         camera->setText(tr("Perspective"));
@@ -612,18 +616,15 @@ namespace CrossEngineEditor
 
         bar->addSeparator();
 
-        // Gizmo style switcher (Plan §B7; P2 A10 control upgrade): a SegmentControl is exactly
-        // the idiom for a two-way exclusive choice. The stacked pages are unused placeholders -
-        // the control is the segmented bar itself; currentChanged drives GizmoControlRequestBus.
-        auto* styleSwitch = new AzQtComponents::SegmentControl(AzQtComponents::SegmentControl::TabPosition::North, bar);
+        // No stacked pages here. The two buttons select the active gizmo style.
+        auto* styleSwitch = new AzQtComponents::SegmentBar(Qt::Horizontal, bar);
         styleSwitch->setObjectName(QStringLiteral("GizmoStyleSwitch"));
-        QWidget* blenderPage = new QWidget(styleSwitch);
-        QWidget* unrealPage = new QWidget(styleSwitch);
-        styleSwitch->addTab(blenderPage, QStringLiteral("Blender"));
-        styleSwitch->addTab(unrealPage, QStringLiteral("Unreal"));
+        styleSwitch->setFixedWidth(166);
+        styleSwitch->addTab(QStringLiteral("Blender"));
+        styleSwitch->addTab(QStringLiteral("Unreal"));
         styleSwitch->setCurrentIndex(
             m_preferences ? static_cast<int>(m_preferences->m_defaultGizmoStyle) : 0);
-        connect(styleSwitch, &AzQtComponents::SegmentControl::currentChanged, this, [](int index)
+        connect(styleSwitch, &AzQtComponents::SegmentBar::currentChanged, this, [](int index)
         {
             GizmoControlRequestBus::Broadcast(
                 &GizmoControlRequests::SetGizmoStyle, index == 1 ? GizmoStyle::Unreal : GizmoStyle::Blender);
@@ -656,6 +657,7 @@ namespace CrossEngineEditor
 
         auto* speed = new QDoubleSpinBox(bar);
         speed->setObjectName("ViewportSpeed");
+        speed->setFixedWidth(112);
         speed->setToolTip(tr("Camera movement speed in units per second"));
         speed->setPrefix(tr("Speed "));
         speed->setRange(0.01, 10000);
@@ -679,8 +681,10 @@ namespace CrossEngineEditor
         // Show only information available from the host and the active backend.
         QStatusBar* status = statusBar();
         status->setObjectName(QStringLiteral("CeeStatusBar"));
-        m_statusProject = new QLabel(QStringLiteral("-"), status);
-        m_statusProject->setMinimumWidth(200);
+        status->setFixedHeight(29);
+        m_statusProject = new QLabel(status);
+        m_statusProject->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        m_statusProject->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_statusBackend = new QLabel(QStringLiteral("-"), status);
         m_statusSelection = new QLabel(status);
         m_statusSelection->setObjectName("SceneSelectionCount");
@@ -1381,7 +1385,7 @@ namespace CrossEngineEditor
         m_backendName = backendName;
         if (m_statusProject)
         {
-            m_statusProject->setText(projectPath.isEmpty() ? QStringLiteral("-") : projectPath);
+            m_statusProject->setText(projectPath);
             m_statusProject->setToolTip(projectPath);
         }
         if (m_statusBackend)
@@ -1552,7 +1556,7 @@ namespace CrossEngineEditor
         const auto restoreSceneTab = [this](const char* toolName, const char* sceneName)
         {
             auto* tool = m_paneRegistry.Dock(toolName);
-            auto* scene = m_paneRegistry.Dock(sceneName);
+            auto* scene = m_dockManager->findDockWidget(sceneName);
             auto* area = tool ? tool->dockAreaWidget() : nullptr;
             if (area && scene && !scene->isClosed() && scene->dockAreaWidget() == area && area->currentDockWidget() == tool)
             {
@@ -1560,7 +1564,8 @@ namespace CrossEngineEditor
             }
         };
         restoreSceneTab(k_dockMaterialInspector, k_dockInspector);
-        restoreSceneTab(k_dockMaterialPreview, k_dockOutliner);
+        restoreSceneTab(k_dockMaterialPreview, "ViewportDock");
+        restoreSceneTab(k_dockMaterialPreview, k_dockOutliner); // Sessions saved with the earlier layout.
     }
 
     void EditorMainWindow::OnDocumentModified(const AZ::Uuid& documentId)
@@ -1657,6 +1662,10 @@ namespace CrossEngineEditor
     void EditorMainWindow::resizeEvent(QResizeEvent* event)
     {
         AzQtComponents::DockMainWindow::resizeEvent(event);
+        if (m_fitDefaultDocks)
+        {
+            m_layout->SizeDefaultDocks();
+        }
         if (m_toastView)
         {
             m_toastView->UpdateToastPosition();
@@ -1678,15 +1687,15 @@ namespace CrossEngineEditor
             return;
         }
 
-        // --- Main toolbar (P1-16): level workflow + undo/redo, AzQtComponents main-toolbar
-        // style. Icons are the stock UI20 SVG set from AzQtComponents' resources.qrc (already
+        // Level workflow and undo/redo use the compact Sandbox toolbar.
+        // Icons are the stock UI20 SVG set from AzQtComponents' resources.qrc (already
         // linked) - the same icon family the native editor's own toolbar actions use
         // (EditorTransformComponentSelection.cpp). A null iconPath leaves the action text-only,
         // which is what the native File/Edit actions are.
         m_mainToolBar = addToolBar(QStringLiteral("Main"));
         m_mainToolBar->setObjectName(QStringLiteral("MainToolBar"));
         m_mainToolBar->setMovable(false);
-        AzQtComponents::ToolBar::addMainToolBarStyle(m_mainToolBar);
+        m_mainToolBar->setFixedHeight(29);
 
         auto addToolAction = [this, actionManagerInternal](AZStd::string_view actionId, const char* iconPath)
         {
@@ -2309,8 +2318,24 @@ namespace CrossEngineEditor
                 auto* host = window();
                 if (host->windowState() == Qt::WindowNoState && host->screen())
                 {
-                    host->move(host->screen()->availableGeometry().center() - host->rect().center());
+                    host->showMaximized();
                 }
+                // ADS gives all resize delta to its central widget. Fit the
+                // untouched factory layout when unmaximizing on a large screen.
+                // Any user change or workspace restore takes precedence.
+                const auto customized = [this] { m_fitDefaultDocks = false; };
+                connect(m_dockManager, &ads::CDockManager::restoringState, this, customized);
+                connect(m_dockManager, &ads::CDockManager::floatingWidgetCreated, this, customized);
+                connect(m_dockManager, &ads::CDockManager::dockAreaCreated, this, customized);
+                for (auto* dock : m_dockManager->dockWidgetsMap())
+                {
+                    connect(dock, &ads::CDockWidget::viewToggled, this, customized);
+                }
+                for (auto* splitter : m_dockManager->findChildren<QSplitter*>())
+                {
+                    connect(splitter, &QSplitter::splitterMoved, this, customized);
+                }
+                m_fitDefaultDocks = true;
                 m_layout->SizeDefaultDocks();
             });
         }

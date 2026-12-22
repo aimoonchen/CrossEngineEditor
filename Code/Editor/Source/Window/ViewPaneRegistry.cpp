@@ -143,7 +143,7 @@ namespace CrossEngineEditor
         {
             m_manager->addDockWidget(ads::RightDockWidgetArea, dock, primary->dockAreaWidget());
         }
-        else if (auto* sibling = Dock(entry.m_tabWith); sibling && sibling->dockAreaWidget())
+        else if (auto* sibling = m_manager->findDockWidget(entry.m_tabWith); sibling && sibling->dockAreaWidget())
         {
             // A hidden tool may be grouped with an inactive sibling (for
             // example Console). Keep the current tab of the whole group.

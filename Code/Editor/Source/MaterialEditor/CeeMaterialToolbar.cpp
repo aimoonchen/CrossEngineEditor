@@ -12,7 +12,8 @@
 #include <QComboBox>
 #include <QSignalBlocker>
 #include <QHBoxLayout>
-#include <QPushButton>
+#include <QToolButton>
+#include <QFileInfo>
 
 namespace CrossEngineEditor
 {
@@ -24,34 +25,36 @@ namespace CrossEngineEditor
         layout->setSpacing(4);
 
         m_combo = new QComboBox(this);
-        m_combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        m_combo->setObjectName("MaterialDocuments");
+        m_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        m_combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         connect(m_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &CeeMaterialToolbar::OnComboChanged);
-        layout->addWidget(m_combo);
+        layout->addWidget(m_combo, 1);
 
-        m_newButton = new QPushButton(QStringLiteral("New"), this);
-        connect(m_newButton, &QPushButton::clicked, this, &CeeMaterialToolbar::OnNewClicked);
-        layout->addWidget(m_newButton);
-
-        m_saveButton = new QPushButton(QStringLiteral("Save"), this);
-        connect(m_saveButton, &QPushButton::clicked, this, &CeeMaterialToolbar::OnSaveClicked);
-        layout->addWidget(m_saveButton);
-
-        m_closeButton = new QPushButton(QStringLiteral("Close"), this);
-        connect(m_closeButton, &QPushButton::clicked, this, &CeeMaterialToolbar::OnCloseClicked);
-        layout->addWidget(m_closeButton);
-
-        // Undo / Redo buttons
-        layout->addSpacing(8);
-
-        m_undoButton = new QPushButton(QStringLiteral("Undo"), this);
-        m_undoButton->setEnabled(false);
-        connect(m_undoButton, &QPushButton::clicked, this, &CeeMaterialToolbar::OnUndoClicked);
-        layout->addWidget(m_undoButton);
-
-        m_redoButton = new QPushButton(QStringLiteral("Redo"), this);
-        m_redoButton->setEnabled(false);
-        connect(m_redoButton, &QPushButton::clicked, this, &CeeMaterialToolbar::OnRedoClicked);
-        layout->addWidget(m_redoButton);
+        auto addButton = [this, layout](const QString& name, const QString& text, const QIcon& icon, auto slot)
+        {
+            auto* button = new QToolButton(this);
+            button->setObjectName(name);
+            button->setToolTip(text);
+            button->setAccessibleName(text);
+            button->setIcon(icon);
+            button->setAutoRaise(true);
+            button->setFixedSize(24, 24);
+            connect(button, &QToolButton::clicked, this, slot);
+            layout->addWidget(button);
+            return button;
+        };
+        addButton("MaterialNew", tr("New"), QIcon(":/stylesheet/img/UI20/add-16.svg"),
+            &CeeMaterialToolbar::OnNewClicked);
+        addButton("MaterialSave", tr("Save"), QIcon(":/stylesheet/img/UI20/toolbar/Save.svg"),
+            &CeeMaterialToolbar::OnSaveClicked);
+        addButton("MaterialClose", tr("Close"), QIcon(":/stylesheet/img/close.svg"),
+            &CeeMaterialToolbar::OnCloseClicked);
+        m_undoButton = addButton("MaterialUndo", tr("Undo"), QIcon(":/stylesheet/img/UI20/toolbar/undo.svg"),
+            &CeeMaterialToolbar::OnUndoClicked);
+        m_redoButton = addButton("MaterialRedo", tr("Redo"), QIcon(":/stylesheet/img/UI20/toolbar/Redo.svg"),
+            &CeeMaterialToolbar::OnRedoClicked);
+        UpdateUndoRedoState(false, false);
     }
 
     void CeeMaterialToolbar::RefreshDocumentList()
@@ -64,6 +67,7 @@ namespace CrossEngineEditor
         for (const auto& entry : m_documents)
         {
             m_combo->addItem(QString::fromUtf8(entry.m_displayName.c_str()));
+            m_combo->setItemData(m_combo->count() - 1, QString::fromUtf8(entry.m_path.c_str()), Qt::ToolTipRole);
         }
 
         if (m_combo->count() == 0)
@@ -84,6 +88,7 @@ namespace CrossEngineEditor
             if (m_documents[i].m_documentId == documentId)
             {
                 m_combo->setCurrentIndex(i);
+                m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
                 return;
             }
         }
@@ -91,7 +96,7 @@ namespace CrossEngineEditor
         DocumentEntry entry;
         entry.m_documentId = documentId;
         entry.m_path = path;
-        entry.m_displayName = QString::fromUtf8(path.c_str()).section(QLatin1Char('/'), -1).toUtf8().constData();
+        entry.m_displayName = QFileInfo(QString::fromUtf8(path.c_str())).fileName().toUtf8().constData();
         m_documents.push_back(AZStd::move(entry));
         m_combo->addItem(QString::fromUtf8(m_documents.back().m_displayName.c_str()));
 
@@ -100,7 +105,9 @@ namespace CrossEngineEditor
         {
             m_combo->removeItem(0);
         }
+        m_combo->setItemData(m_combo->count() - 1, QString::fromUtf8(path.c_str()), Qt::ToolTipRole);
         m_combo->setCurrentIndex(m_combo->count() - 1);
+        m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
     }
 
     void CeeMaterialToolbar::RemoveDocument(const AZ::Uuid& documentId)
@@ -112,6 +119,7 @@ namespace CrossEngineEditor
             {
                 m_documents.erase(m_documents.begin() + i);
                 m_combo->removeItem(i);
+                m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
                 break;
             }
         }
@@ -134,6 +142,7 @@ namespace CrossEngineEditor
 
     void CeeMaterialToolbar::OnComboChanged([[maybe_unused]] int index)
     {
+        m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
         const AZ::Uuid docId = CurrentDocumentId();
         if (docId.IsNull())
         {

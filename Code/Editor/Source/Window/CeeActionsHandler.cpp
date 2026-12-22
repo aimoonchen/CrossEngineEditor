@@ -14,7 +14,6 @@
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInterface.h>
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInternalInterface.h>
 #include <AzToolsFramework/ActionManager/Menu/MenuManagerInternalInterface.h>
-#include <AzQtComponents/Components/Widgets/ToolBar.h>
 #include <AzToolsFramework/ActionManager/HotKey/HotKeyManagerInterface.h>
 #include <AzToolsFramework/ActionManager/Menu/MenuManagerInterface.h>
 #include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorContextIdentifiers.h>
@@ -203,7 +202,8 @@ namespace CrossEngineEditor
             {
                 m_toolsToolbar = m_mainWindow->addToolBar(QStringLiteral("Tools"));
                 m_toolsToolbar->setObjectName("ToolsToolBar");
-                AzQtComponents::ToolBar::addMainToolBarStyle(m_toolsToolbar);
+                m_toolsToolbar->setMovable(false);
+                m_toolsToolbar->setFixedHeight(29);
             }
             m_toolsToolbar->addAction(AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get()->GetAction(openId));
             m_toolsToolbar->show();
@@ -844,9 +844,12 @@ namespace CrossEngineEditor
         {
             auto* actions = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get();
             auto* menus = AZ::Interface<AzToolsFramework::MenuManagerInternalInterface>::Get();
+            m_mainWindow->OnActionManagerReady();
             auto* bar = m_mainWindow->addToolBar("Play Controls");
             bar->setObjectName("PlayControlsToolBar");
-            AzQtComponents::ToolBar::addMainToolBarStyle(bar);
+            bar->setMovable(false);
+            bar->setFixedHeight(29);
+            bar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             auto* spacer = new QWidget(bar);
             spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             bar->addWidget(spacer);
@@ -861,7 +864,6 @@ namespace CrossEngineEditor
             }
             bar->addSeparator();
             bar->addAction(actions->GetAction("o3de.action.game.simulate"));
-            m_mainWindow->OnActionManagerReady();
             m_mainWindow->GetPaneRegistry().SetRegistrationCallback(
                 [this](const QString& name) { RefreshPaneActions(name); });
         }

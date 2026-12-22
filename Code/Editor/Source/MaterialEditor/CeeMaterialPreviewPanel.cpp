@@ -39,7 +39,8 @@ namespace CrossEngineEditor
     void CeeMaterialPreviewPanel::paintEvent([[maybe_unused]] QPaintEvent* event)
     {
         QPainter painter(this);
-        painter.fillRect(rect(), Qt::black);
+        painter.fillRect(rect(), palette().window());
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
         if (!m_image.isNull() && m_width > 0 && m_height > 0)
         {

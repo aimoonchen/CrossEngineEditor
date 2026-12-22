@@ -39,7 +39,6 @@ namespace AzToolsFramework
 
 namespace AzQtComponents
 {
-    class SegmentControl;
     enum class ToastType : int;
 }
 
@@ -292,6 +291,7 @@ namespace CrossEngineEditor
         //! Built-ins and extensions share one registry and one ADS manager.
         ViewPaneRegistry m_paneRegistry;
         AZStd::unique_ptr<PaneLayout> m_layout;
+        bool m_fitDefaultDocks = false;
 
         //! Editor preferences (P2): reflected, SettingsRegistry-backed, shared with the dialog.
         AZStd::unique_ptr<CeePreferences> m_preferences;

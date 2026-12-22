@@ -31,8 +31,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 里程碑一收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，起点 034ab4c。F3 f0ea09a，F6 d0dbac5，B1 三档通过。F7 清单与 F1 既有官方基准未变，进入 F2。 |
-| 验证证据与阻塞 | 本轮记录见 6.3 最上方与原生构建树 evidence/M1/round2/。B1 三档性能与原生回放通过。A7、B4 未签收，未打标签、未推送。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，起点 034ab4c。F3 f0ea09a，F6 d0dbac5，B1 e222d65，F2 归一化布局、重启与材质复测完成。继续 F4 编辑往返和 F8 全量验证。 |
+| 验证证据与阻塞 | 本轮记录见 6.3 最上方与原生构建树 evidence/M1/round2/。F2 四档归一化布局、材质与浮窗恢复通过，视觉仍有差异。A7、B4 未签收，未打标签、未推送。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 四档归一化布局、材质与浮窗恢复通过，视觉仍有差异**　原生构建树 evidence/M1/round2/F2 使用既有官方 SDK，按 [F2 对照](Docs/SandboxReview/M1/comparison.md) 采集四组官方首启与重启，八次正常退出。项目脚本之后首启布局设置为空，官方仅 200% 重启保留浮窗。CEE 调整最大化、面板比例、字体和工具栏，修复 4K 下退出最大化后视口缩到 252、材质路径与按钮被截断等问题。profile 原生构建后 CTest A2、A5、sandbox_scale_restart 3/3，先前 F2-fit 含 sandbox_layout 与混合屏 Luban 5/5。visual.ps1 在四档分别执行 A2 首启和重启、A3、Godot 创建与新进程重开，F2-final-* 全部通过。1600 × 900 内容区四档左、右、底和视口尺寸逐项相符，主窗、浮窗、材质图物理大小逐组相同，F2-digests.txt 四组原生预览一致。首启外框、菜单字形、工具和选择器等差异见图，未签收全视觉一致。
 
 **B1 三档性能与原生回放通过**　原生镜像直接加入根实例，经 HandleEntitiesAdded 初始化。Luban 构造期设置父级，镜像排序组件仅断开只处理旧流载入的全局通知，保留逐实体排序与 Prefab 传播接口。RestoreScene 完整读验后按稳定键、遍历顺序、父级、名称及禁用值决定能否仅刷新局部变换，结构与属性变化仍重建。B1-overlay 首次十万节点能进入宿主但撤销超时，B1-sample1.log、B1-delete.log 为本次进程取样。按 6.2 构建后 Scripts/cee_benchmark_luban.ps1 -Nodes N，三档均退出 0，未调高时限。见 round2/B1-batch-{1000,10000,100000}.log 首行对应 host.log 与 native.log。B1-cases-* 原生 ctest -R '^(sandbox_luban|luban_formats|sandbox_godot)$' 3/3，Null B1-tests.log 的 documents、sandbox_A6 为 2/2。
 

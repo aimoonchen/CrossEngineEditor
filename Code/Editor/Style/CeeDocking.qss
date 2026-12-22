@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 OR MIT */
 /* ADS owns its stylesheet. Keep its icon and layout rules, then apply
    the colors used by the AzQtComponents dark editor controls. */
-ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
+ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockWidget,
 ads--CAutoHideSideBar, ads--CFloatingDockContainer {
-    background-color: #222222;
+    background-color: #444444;
 }
 ads--CDockSplitter::handle {
     background-color: #141414;
@@ -12,13 +12,19 @@ ads--CDockSplitter::handle:hover {
     background-color: #4285b8;
 }
 ads--CDockAreaTitleBar {
-    border-bottom: 2px solid #141414;
+    background: #111111;
+    min-height: 29px;
+    border-bottom: 1px solid #141414;
 }
 ads--CDockAreaWidget[focused="true"] ads--CDockAreaTitleBar {
-    border-bottom: 2px solid #4285b8;
+    border-bottom: 1px solid #4285b8;
+}
+ads--CDockWidgetTab {
+    min-height: 27px;
+    min-width: 108px;
 }
 ads--CDockWidgetTab, ads--CAutoHideTab {
-    background: #292929;
+    background: #333333;
     border-color: #141414;
 }
 ads--CDockWidgetTab:hover, ads--CAutoHideTab:hover,
@@ -26,7 +32,7 @@ ads--CTitleBarButton:hover, #tabCloseButton:hover {
     background: #484848;
 }
 ads--CDockWidgetTab[activeTab="true"], ads--CAutoHideTab[activeTab="true"] {
-    background: #383a3b;
+    background: #444444;
 }
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel, ads--CAutoHideTab {
     color: #c8c8c8;
@@ -36,4 +42,13 @@ ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel, #autoHideTitleL
 }
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel:disabled, ads--CAutoHideTab:disabled {
     color: #808080;
+}
+/* The standalone viewport switch has no content page below it. */
+AzQtComponents--SegmentBar#GizmoStyleSwitch {
+    margin-bottom: 0;
+}
+AzQtComponents--SegmentBar#GizmoStyleSwitch QAbstractButton {
+    min-width: 56px;
+    padding-left: 8px;
+    padding-right: 8px;
 }
