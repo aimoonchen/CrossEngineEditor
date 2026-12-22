@@ -15,6 +15,9 @@ set(FILES
     Source/Application/EditorPaths.cpp
     Source/Application/CeeAssetBrowserService.h
     Source/Window/EditorConsole.h
+    Source/AssetEditor/AssetEditorWindow.h
+    Source/AssetEditor/AssetEditorWindow.ui
+    Source/AssetEditor/AssetEditorWindow.cpp
     Source/Window/EditorConsole.cpp
     Source/Application/SceneHistory.cpp
     Source/Application/CeeAssetBrowserService.cpp

@@ -162,6 +162,7 @@ endif()
 
 set_source_files_properties(
     Source/Application/CrossEngineEditorApplication.cpp
+    Source/AssetEditor/AssetEditorWindow.cpp
     Source/Window/EditorConsole.cpp
     Source/Application/SceneHistory.cpp
     Source/Application/CeeAssetBrowserService.cpp

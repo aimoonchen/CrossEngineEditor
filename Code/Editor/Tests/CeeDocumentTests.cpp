@@ -22,6 +22,10 @@
 #include <QTableWidget>
 #include <QTableView>
 #include <AzCore/Console/IConsole.h>
+#include <AzFramework/Asset/Benchmark/BenchmarkSettingsAsset.h>
+#include <AzToolsFramework/AssetEditor/AssetEditorWidget.h>
+#include <AzToolsFramework/AssetEditor/AssetEditorTab.h>
+#include <AzCore/Serialization/Utils.h>
 #include <AzToolsFramework/API/EditorPythonRunnerRequestsBus.h>
 #include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsRequestBus.h>
 #include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsNotificationBus.h>
@@ -1398,6 +1402,32 @@ namespace CrossEngineEditor
                 Check(count == 44, "frozen menu inventory");
                 Check(found == 43 && !manager->IsActionRegistered("o3de.action.help.documentation.gamelift"),
                     "all actions except the upstream unregistered GameLift link");
+                {
+                    using Asset = AzFramework::BenchmarkSettingsAsset;
+                    window.OpenViewPane("Asset Editor");
+                    auto* panel = window.DockContent("Asset Editor");
+                    auto* editor = panel ? panel->findChild<AssetEditor::AssetEditorWidget*>() : nullptr;
+                    Check(editor && editor->IsValidAssetType(azrtti_typeid<Asset>()), "generic reflected asset handler");
+                    if (editor && editor->IsValidAssetType(azrtti_typeid<Asset>()))
+                    {
+                        editor->CreateAsset(azrtti_typeid<Asset>(), AZ::Uuid::CreateNull());
+                        auto* tab = editor->findChild<AssetEditor::AssetEditorTab*>();
+                        Check(tab && tab->IsDirty(), "new reflected asset starts unsaved");
+                        const auto file = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("性能.benchmarksettings");
+                        const auto path = file.toUtf8();
+                        const bool saved = editor->SaveAssetToPath(path.constData());
+                        Check(saved && tab && !tab->IsDirty(), "generic asset committed");
+                        if (saved)
+                        {
+                            AZStd::unique_ptr<Asset> loaded(AZ::Utils::LoadObjectFromFile<Asset>(path.constData()));
+                            Check(loaded && loaded->m_primaryAssetByteSize == 1024, "generic asset independently deserialized");
+                        }
+                    }
+                    window.GetPaneRegistry().Close("Asset Editor");
+                    window.OpenViewPane("Asset Editor");
+                    Check(window.DockContent("Asset Editor"), "reopen asset editor");
+                    window.GetPaneRegistry().Close("Asset Editor");
+                }
                 window.OpenViewPane("Python Console");
                 auto* python = window.DockContent("Python Console");
                 auto* pythonInput = python ? python->findChild<QLineEdit*>("SCRIPT_INPUT") : nullptr;

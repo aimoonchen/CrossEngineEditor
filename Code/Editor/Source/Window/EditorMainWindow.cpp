@@ -57,6 +57,7 @@
 #include <AzToolsFramework/Entity/PrefabEditorEntityOwnershipInterface.h>
 #include <AzToolsFramework/UI/UICore/QTreeViewStateSaver.hxx>
 #include <Window/EditorConsole.h>
+#include <AssetEditor/AssetEditorWindow.h>
 #include <AzToolsFramework/API/EditorPythonRunnerRequestsBus.h>
 #include <AzToolsFramework/PythonTerminal/ScriptTermDialog.h>
 #include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsRequestBus.h>
@@ -480,6 +481,7 @@ namespace CrossEngineEditor
     void EditorMainWindow::InitializeViewport(CeeAssetBrowserService& assets)
     {
         RegisterBuiltInPanes(assets);
+        RegisterAssetEditor(m_paneRegistry);
         // The stock window dereferences the settings on construction. Check the
         // provider before publishing its factory. Its original showInMenu is false.
         AzToolsFramework::GlobalPaintBrushSettings* brush = nullptr;

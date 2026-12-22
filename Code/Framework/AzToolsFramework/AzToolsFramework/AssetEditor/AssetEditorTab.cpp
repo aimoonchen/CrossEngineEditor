@@ -57,6 +57,7 @@
 AZ_PUSH_DISABLE_WARNING(4251, "-Wunknown-warning-option") // 'QFileInfo::d_ptr': class 'QSharedDataPointer<QFileInfoPrivate>' needs to have
                                                           // dll-interface to be used by clients of class 'QFileInfo'
 #include <QFileDialog>
+#include <QSaveFile>
 AZ_POP_DISABLE_WARNING
 
 namespace AzToolsFramework
@@ -423,10 +424,10 @@ namespace AzToolsFramework
                 AZ::IO::ByteContainerStream<decltype(byteBuffer)> byteStream(&byteBuffer);
 
                 auto assetHandler = const_cast<AZ::Data::AssetHandler*>(AZ::Data::AssetManager::Instance().GetHandler(asset.GetType()));
-                if (assetHandler->SaveAssetData(asset, &byteStream))
+                if (assetHandler && assetHandler->SaveAssetData(asset, &byteStream))
                 {
-                    AZ::IO::FileIOStream fileStream(targetFilePath.c_str(), AZ::IO::OpenMode::ModeWrite);
-                    if (!fileStream.IsOpen())
+                    QSaveFile fileStream(saveAsPath);
+                    if (!fileStream.open(QIODevice::WriteOnly))
                     {
                         AZ_Warning(
                             "Asset Editor Widget", false, "Could not open file for writing - invalid path (%s).", targetFilePath.c_str());
@@ -445,7 +446,12 @@ namespace AzToolsFramework
                         {
                         });
 
-                    fileStream.Write(byteBuffer.size(), byteBuffer.data());
+                    const auto size = static_cast<qint64>(byteBuffer.size());
+                    if (size <= 0 || fileStream.write(byteBuffer.data(), size) != size || !fileStream.commit())
+                    {
+                        SetStatusText(Status::unableToSave);
+                        return false;
+                    }
 
                     AZStd::string watchFolder;
                     AZ::Data::AssetInfo assetInfo;
@@ -667,7 +673,7 @@ namespace AzToolsFramework
 
         bool AssetEditorTab::SaveAssetToPath(AZStd::string_view assetPath)
         {
-            return SaveImpl(m_inMemoryAsset, assetPath.data());
+            return SaveImpl(m_inMemoryAsset, QString::fromUtf8(assetPath.data(), assetPath.size()));
         }
 
         void AssetEditorTab::LoadAsset(AZ::Data::AssetId assetId, AZ::Data::AssetType assetType, const QString& assetName)

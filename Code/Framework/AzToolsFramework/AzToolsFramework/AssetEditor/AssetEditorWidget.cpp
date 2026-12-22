@@ -219,15 +219,23 @@ namespace AzToolsFramework
             connect(openAssetAction, &QAction::triggered, this, &AssetEditorWidget::OpenAssetWithDialog);
 
             m_recentFileMenu = fileMenu->addMenu("Open Recent");
+            if (!AzToolsFramework::AssetSystemRequestBus::HasHandlers())
+            {
+                openAssetAction->setEnabled(false);
+                openAssetAction->setToolTip(tr("Opening products requires an asset system provider."));
+                m_recentFileMenu->setEnabled(false);
+            }
 
             fileMenu->addSeparator();
 
             m_saveAssetAction = fileMenu->addAction("&Save");
             m_saveAssetAction->setShortcut(QKeySequence::Save);
+            m_saveAssetAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
             connect(m_saveAssetAction, &QAction::triggered, this, &AssetEditorWidget::SaveAsset);
 
             m_saveAsAssetAction = fileMenu->addAction("&Save As");
             m_saveAsAssetAction->setShortcut(QKeySequence::SaveAs);
+            m_saveAsAssetAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
             connect(m_saveAsAssetAction, &QAction::triggered, this, &AssetEditorWidget::SaveAssetAs);
 
             m_saveAllAssetsAction = fileMenu->addAction("Save All");
@@ -468,9 +476,7 @@ namespace AzToolsFramework
         bool AssetEditorWidget::SaveAssetToPath(AZStd::string_view assetPath)
         {
             AssetEditorTab* tab = qobject_cast<AssetEditorTab*>(m_tabs->currentWidget());
-            tab->SaveAsset();
-
-            return tab->SaveAssetToPath(assetPath.data());
+            return tab && !assetPath.empty() && tab->SaveAssetToPath(assetPath);
         }
 
         void AssetEditorWidget::SaveAsset()
@@ -621,13 +627,10 @@ namespace AzToolsFramework
 
                 // narrow down all reflected AssetTypeInfos to those that have a GenericAssetHandler
                 AZ::Data::AssetManager& manager = AZ::Data::AssetManager::Instance();
-                if (const AZ::Data::AssetHandler* assetHandler = manager.GetHandler(classData->m_typeId))
+                const auto* handler = manager.GetHandler(classData->m_typeId);
+                if (!handler || !azrtti_istypeof<AzFramework::GenericAssetHandlerBase>(handler))
                 {
-                    if (!azrtti_istypeof<AzFramework::GenericAssetHandlerBase>(assetHandler))
-                    {
-                        // its not the generic asset handler.
-                        return true;
-                    }
+                    return true;
                 }
 
                 m_genericAssetTypes.push_back(assetType);
