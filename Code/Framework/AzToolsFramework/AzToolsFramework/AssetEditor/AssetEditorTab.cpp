@@ -238,7 +238,7 @@ namespace AzToolsFramework
 
             m_parentEditorWidget = qobject_cast<AssetEditorWidget*>(parent->parentWidget());
 
-            m_warningIcon = QIcon(":/Cards/img/UI20/Cards/warning.svg");
+            m_warningIcon = QIcon(":/Cards/img/UI20/Cards/warning.png");
         }
 
         AssetEditorTab::~AssetEditorTab()
