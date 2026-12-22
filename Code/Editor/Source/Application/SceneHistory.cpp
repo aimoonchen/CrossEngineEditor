@@ -107,7 +107,13 @@ namespace CrossEngineEditor
         {
             return false;
         }
-        RefreshFromEngine();
+        m_syncing = true;
+        const bool refreshed = mirror.TryRefreshTransforms();
+        m_syncing = false;
+        if (!refreshed)
+        {
+            RefreshFromEngine();
+        }
         AzToolsFramework::EntityIdList selection;
         for (auto key : target.m_selection)
         {

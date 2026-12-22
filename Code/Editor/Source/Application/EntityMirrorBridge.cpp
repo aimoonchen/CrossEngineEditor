@@ -17,9 +17,11 @@
 #include <AzCore/Math/Transform.h>
 
 #include <AzToolsFramework/Entity/EditorEntityContextBus.h>
+#include <AzToolsFramework/Entity/EditorEntitySortComponent.h>
 #include <AzToolsFramework/Entity/PrefabEditorEntityOwnershipInterface.h>
 #include <AzToolsFramework/Prefab/Instance/InstanceUpdateExecutorInterface.h>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
+#include <QElapsedTimer>
 
 namespace CrossEngineEditor
 {
@@ -71,6 +73,8 @@ namespace CrossEngineEditor
         // Guard the whole sync: intake + FinishSync fire the property bus per entity, and
         // echoing those writes back to the engine is pure feedback (plus SetDirty pollution).
         m_syncing = true;
+        QElapsedTimer intake;
+        intake.start();
         ReleaseMirrorIds(m_entities);
         m_entities.clear();
         AZStd::vector<AZ::Entity*> mirrored;
@@ -78,6 +82,11 @@ namespace CrossEngineEditor
 
         using AzToolsFramework::EditorEntityContextRequestBus;
         AzToolsFramework::EntityList entities;
+        entities.reserve(mirrored.size());
+        m_entities.reserve(mirrored.size());
+        auto* ownership = AZ::Interface<AzToolsFramework::PrefabEditorEntityOwnershipInterface>::Get();
+        auto root = ownership ? ownership->GetRootPrefabInstance() : AzToolsFramework::Prefab::InstanceOptionalReference{};
+        const bool overlay = root && !backend->GetEntityMirror().UsesEditorPrefab();
         for (AZ::Entity* entity : mirrored)
         {
             if (!entity)
@@ -90,12 +99,52 @@ namespace CrossEngineEditor
             // EditorEntityModel can recognize this as an editor entity.
             EditorEntityContextRequestBus::Broadcast(
                 &EditorEntityContextRequestBus::Events::AddRequiredComponents, *entity);
+            if (overlay)
+            {
+                // Native mirrors belong to the editor context, but are not a
+                // modification to the prefab template. Set the final parent
+                // before activation instead of creating one enormous sibling
+                // group and subsequently sorting it on every reparent.
+                auto* transform = entity->FindComponent<AzToolsFramework::Components::TransformComponent>();
+                if (transform && !transform->GetParentId().IsValid())
+                {
+                    transform->SetParentRelative(root->get().GetContainerEntityId());
+                }
+                if (!root->get().AddEntity(*entity))
+                {
+                    AZ_Error("CrossEngineEditor", false, "Could not register native mirror entity");
+                    delete entity;
+                    continue;
+                }
+            }
             entities.push_back(entity);
         }
+        const auto prepare = intake.elapsed();
         if (!entities.empty())
         {
+            // Use the same initialization/activation callback as
+            // PrefabEditorEntityOwnershipService::AddEntities. Only real
+            // prefab edits need its before/after DOM and undo batch.
             EditorEntityContextRequestBus::Broadcast(
-                &EditorEntityContextRequestBus::Events::AddEditorEntities, entities);
+                overlay ? &EditorEntityContextRequestBus::Events::HandleEntitiesAdded :
+                    &EditorEntityContextRequestBus::Events::AddEditorEntities, entities);
+        }
+        const auto activate = intake.elapsed();
+        if (overlay)
+        {
+            // EditorEntitySortComponent only listens to this global bus for
+            // OnEntityStreamLoadSuccess (legacy editor stream deserialization).
+            // A native overlay never loads an editor stream. Leave its per-ID
+            // sort requests and prefab propagation handlers connected. Without
+            // this step each created/deleted event walks every other mirror.
+            using ContextHandler = AzToolsFramework::EditorEntityContextNotificationBus::Handler;
+            for (auto* entity : entities)
+            {
+                if (auto* sort = entity->FindComponent<AzToolsFramework::Components::EditorEntitySortComponent>())
+                {
+                    static_cast<ContextHandler&>(*sort).BusDisconnect();
+                }
+            }
         }
         for (auto* entity : entities)
         {
@@ -119,34 +168,25 @@ namespace CrossEngineEditor
         // parent-child links (TransformBus::SetParent) so the Outliner tree forms.
         backend->GetEntityMirror().FinishSync();
 
-        // AddEditorEntities queues prefab propagation with a snapshot taken *before*
-        // FinishSync. Reapplying that snapshot to the native overlay on the next
-        // tick would replace IDs and discard its hierarchy. Leave other instances
-        // and genuine prefab documents in the propagation queue.
-        if (!backend->GetEntityMirror().UsesEditorPrefab() && !entities.empty())
+        // A queued root propagation from level creation would replace the overlay.
+        if (overlay && !entities.empty())
         {
-            auto* ownership = AZ::Interface<AzToolsFramework::PrefabEditorEntityOwnershipInterface>::Get();
-            auto* updates = AZ::Interface<AzToolsFramework::Prefab::InstanceUpdateExecutorInterface>::Get();
-            if (ownership && updates)
+            if (auto* updates = AZ::Interface<AzToolsFramework::Prefab::InstanceUpdateExecutorInterface>::Get())
             {
-                if (auto root = ownership->GetRootPrefabInstance())
-                {
-                    updates->RemoveTemplateInstanceFromQueue(&root->get());
-                }
+                updates->RemoveTemplateInstanceFromQueue(&root->get());
             }
+        }
+        if (entities.size() >= 1000)
+        {
+            qInfo("Mirror intake %zu nodes: prepare %lld ms, activate %lld ms, finish %lld ms",
+                entities.size(), prepare, activate - prepare, intake.elapsed() - activate);
         }
         m_syncing = false;
     }
 
     void EntityMirrorBridge::RefreshFromEngine()
     {
-        // Drop every mirror entity currently in the editor context. Mirror entities are
-        // root-instance overlay entities (AddEditorEntity in SyncFromEngine routes them into
-        // the focused root prefab instance; GetLooseEditorEntities now means "direct
-        // children of the root instance"), each carrying an EngineNodeComponent;
-        // DestroyEditorEntity is the
-        // exact inverse of that intake. Then re-pull the whole engine scene, because
-        // SyncToEditor always builds fresh entities instead of reusing the existing ones.
+        // Remove only the root-instance overlay, preserving other editor entities.
         m_syncing = true;
         using AzToolsFramework::EditorEntityContextRequestBus;
         AzToolsFramework::EntityList loose;

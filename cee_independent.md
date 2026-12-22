@@ -31,8 +31,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 里程碑一收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，起点 034ab4c。F3 f0ea09a，F6 已修复异倍率重启。按顺序继续 B1，独占剪贴板与物理输入仍待验。 |
-| 验证证据与阻塞 | 本轮记录见 6.3 最上方与原生构建树 evidence/M1/round2/。F6 异倍率重启及双屏 Windows 消息通过。A7、B4 未签收，未打标签、未推送。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，起点 034ab4c。F3 f0ea09a，F6 d0dbac5，B1 三档通过。F7 清单与 F1 既有官方基准未变，进入 F2。 |
+| 验证证据与阻塞 | 本轮记录见 6.3 最上方与原生构建树 evidence/M1/round2/。B1 三档性能与原生回放通过。A7、B4 未签收，未打标签、未推送。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -372,6 +372,16 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**B1 三档性能与原生回放通过**　原生镜像直接加入根实例，经 HandleEntitiesAdded 初始化。Luban 构造期设置父级，镜像排序组件仅断开只处理旧流载入的全局通知，保留逐实体排序与 Prefab 传播接口。RestoreScene 完整读验后按稳定键、遍历顺序、父级、名称及禁用值决定能否仅刷新局部变换，结构与属性变化仍重建。B1-overlay 首次十万节点能进入宿主但撤销超时，B1-sample1.log、B1-delete.log 为本次进程取样。按 6.2 构建后 Scripts/cee_benchmark_luban.ps1 -Nodes N，三档均退出 0，未调高时限。见 round2/B1-batch-{1000,10000,100000}.log 首行对应 host.log 与 native.log。B1-cases-* 原生 ctest -R '^(sandbox_luban|luban_formats|sandbox_godot)$' 3/3，Null B1-tests.log 的 documents、sandbox_A6 为 2/2。
+
+|节点数|宿主 100 次编辑私有内存增长 / 用时|十次 TransformBus 拖动更新|撤销 / 重做|完整重建|
+|---|---:|---:|---:|---:|
+|1,000|15,945,728 B / 60.290 ms|1.110 ms|1.154 / 1.067 ms|84.396 ms|
+|10,000|100,741,120 B / 684.746 ms|12.156 ms|12.647 / 13.082 ms|1,255.601 ms|
+|100,000|881,872,896 B / 8,422.593 ms|139.966 ms|166.590 / 165.729 ms|36,995.026 ms|
+
+十万节点首次镜像 7.808 s，完整重建计入销毁，不含后续 Outliner 异步刷新。该次还对刷新采样，B1-remove.log。均为单次值，十万节点历史占用及结构重建仍高，未截断可撤销历史，也不据此认定实时交互流畅。
 
 **F6 异倍率重启及双屏 Windows 消息通过**　原生构建 evidence/M1/round2/F6-before 中将 QT_SCREEN_SCALE_FACTORS 从 1;2 换到 2;1 再启动，原先 Session 被拒，浮窗消失。对照 F2-qwidget.cpp 与 ADS DockContainerWidget.cpp，仅在 Qt 拒绝且完整 v3 记录的宽度比例超界时，按当前工作区重新居中、再次交由 Qt 验证，保留损坏会话保护。F6-fixed 首测发现重复几何值，改为逐个处理后，按 6.2 profile 重建。CEE_MIXED_DPI=1、CEE_WINDOWS_INPUT=1、QT_SCREEN_SCALE_FACTORS=1;2 后 ctest -R '^(sandbox_scale_restart|sandbox_luban)$' -V 2/2，见 F6-restored-*。主窗内容 1600 × 900，Inspector 在 DELL P2715Q 从 2 到 1。两屏拾取、吸附、Esc、相机和撤销、模拟移除与重开通过。F6-scale-* 另测损坏布局、越界回收及保留原件。未物理断开显示器，未用硬件拖靠。
 

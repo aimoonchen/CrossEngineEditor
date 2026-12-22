@@ -13,6 +13,7 @@
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Component/TransformBus.h>
 #include <AzCore/std/containers/unordered_map.h>
+#include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -77,6 +78,7 @@ namespace CrossEngineEditor
         QString m_scene;
         AZStd::unordered_map<AZ::EntityId, uint64_t> m_handles;
         AZStd::unordered_map<uint64_t, AZ::EntityId> m_entities;
+        AZStd::vector<uint64_t> m_order;
 
         uint64_t Handle(AZ::EntityId id) const
         {
@@ -226,9 +228,21 @@ namespace CrossEngineEditor
         auto& state = *m_state;
         state.m_handles.clear();
         state.m_entities.clear();
-        for (const auto& node : state.m_runtime->Nodes())
+        state.m_order.clear();
+        const auto nodes = state.m_runtime->Nodes();
+        state.m_order.reserve(nodes.size());
+        state.m_handles.reserve(nodes.size());
+        state.m_entities.reserve(nodes.size());
+        out.reserve(nodes.size());
+        for (const auto& node : nodes)
         {
             auto* entity = aznew AZ::Entity(*node.m_name ? node.m_name : "Node");
+            // LubanRuntime::Nodes enumerates parents before their children.
+            if (node.m_parent)
+            {
+                entity->CreateComponent<AzToolsFramework::Components::TransformComponent>()->SetParentRelative(
+                    state.m_entities.at(node.m_parent));
+            }
             auto* component = entity->CreateComponent<EngineNodeComponent>();
             PropertyBag bag;
             auto* name = aznew EnginePropertyString;
@@ -243,6 +257,7 @@ namespace CrossEngineEditor
             component->SetNodeHandle(node.m_id);
             state.m_handles.emplace(entity->GetId(), node.m_id);
             state.m_entities.emplace(node.m_id, entity->GetId());
+            state.m_order.push_back(node.m_id);
             out.push_back(entity);
         }
     }
@@ -252,13 +267,66 @@ namespace CrossEngineEditor
         for (const auto& node : m_state->m_runtime->Nodes())
         {
             const auto id = m_state->m_entities.at(node.m_id);
-            if (node.m_parent)
-            {
-                AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetParent, m_state->m_entities.at(node.m_parent));
-            }
             AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetLocalTM, FromPose(node.m_local));
         }
         qInfo("Luban mirrored %zu nodes.", m_state->m_handles.size());
+    }
+
+    bool LubanBackend::TryRefreshTransforms()
+    {
+        const auto nodes = m_state->m_runtime->Nodes();
+        if (nodes.size() != m_state->m_order.size())
+        {
+            return false;
+        }
+        auto* application = AZ::Interface<AZ::ComponentApplicationRequests>::Get();
+        if (!application)
+        {
+            return false;
+        }
+        // Validate the entire overlay before writing to it. A reparent,
+        // reordered sibling, rename, or edited property needs a full refresh.
+        AZStd::vector<AZStd::pair<AZ::EntityId, AZ::Transform>> changes;
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto& node = nodes[i];
+            if (m_state->m_order[i] != node.m_id)
+            {
+                return false;
+            }
+            const auto id = m_state->m_entities.at(node.m_id);
+            auto* entity = application->FindEntity(id);
+            auto* transform = entity ? entity->GetTransform() : nullptr;
+            auto* component = entity ? entity->FindComponent<EngineNodeComponent>() : nullptr;
+            if (!transform || !component || component->GetNodeHandle() != node.m_id ||
+                m_state->Handle(transform->GetParentId()) != node.m_parent ||
+                entity->GetName() != (*node.m_name ? node.m_name : "Node"))
+            {
+                return false;
+            }
+            auto* name = azrtti_cast<EnginePropertyString*>(component->FindProperty("Name"));
+            auto* disabled = azrtti_cast<EnginePropertyBool*>(component->FindProperty("Disabled"));
+            if (!name || name->m_value != node.m_name || !disabled || disabled->m_value != node.m_disabled)
+            {
+                return false;
+            }
+            const auto local = FromPose(node.m_local);
+            if (transform->GetLocalTM() != local)
+            {
+                changes.emplace_back(id, local);
+            }
+        }
+        for (const auto& [id, local] : changes)
+        {
+            AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetLocalTM, local);
+            AZ::Transform observed = AZ::Transform::CreateIdentity();
+            AZ::TransformBus::EventResult(observed, id, &AZ::TransformBus::Events::GetLocalTM);
+            if (!observed.IsClose(local))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     EditResult LubanBackend::OnEditorTransformChanged(AZ::EntityId id, const AZ::Transform& world)

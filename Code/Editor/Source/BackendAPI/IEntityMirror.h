@@ -112,6 +112,10 @@ namespace CrossEngineEditor
         using Snapshot = AZStd::vector<char>;
         virtual Snapshot CaptureScene() { return {}; }
         virtual bool RestoreScene(const Snapshot&) { return false; }
+        //! After a verified restore, update existing mirrors only if all keys,
+        //! hierarchy, order and non-transform data still agree. Otherwise the
+        //! caller recreates them from the restored scene.
+        virtual bool TryRefreshTransforms() { return false; }
         virtual bool CanRenameObject() const { return false; }
 
         virtual bool UsesEditorPrefab() const { return false; }

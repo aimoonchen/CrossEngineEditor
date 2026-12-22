@@ -2209,14 +2209,17 @@ namespace CrossEngineEditor
                 const bool undone = bridge.Replay(false);
                 qInfo("Benchmark undo_ms=%.3f", timer.nsecsElapsed() / 1.e6);
                 Check(undone && verify(100.f), "one undo for ten samples");
+                Check(bridge.Resolve(*key) == target, "transform undo keeps live mirrors");
                 timer.start();
                 const bool redone = bridge.Replay(true);
                 qInfo("Benchmark redo_ms=%.3f", timer.nsecsElapsed() / 1.e6);
                 Check(redone && verify(110.f) && native.CaptureScene() == dragged, "benchmark redo bytes and key");
+                Check(bridge.Resolve(*key) == target, "transform redo keeps live mirrors");
                 timer.start();
                 bridge.RefreshFromEngine();
                 qInfo("Benchmark rebuild_ms=%.3f private=%lld", timer.nsecsElapsed() / 1.e6, memory());
                 Check(verify(110.f) && native.CaptureScene() == dragged, "benchmark rebind after rebuild");
+                Check(bridge.Resolve(*key) != target, "explicit rebuild replaces mirror entities");
             }
 
             void Clipboard(EditorMainWindow& window)

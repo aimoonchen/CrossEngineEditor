@@ -49,6 +49,7 @@ namespace CrossEngineEditor
         bool SaveScene(const AZStd::string& path) override;
         Snapshot CaptureScene() override;
         bool RestoreScene(const Snapshot& snapshot) override;
+        bool TryRefreshTransforms() override;
         bool CanRenameObject() const override { return true; }
         const char* GetRecoveryExtension() const override { return "lbp"; }
         bool RaycastScene(const AZ::Vector3&, const AZ::Vector3&, AZ::Vector3&, AZ::Vector3&) const override { return false; }
