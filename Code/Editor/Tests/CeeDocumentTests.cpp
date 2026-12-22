@@ -120,6 +120,7 @@
 #include <psapi.h>
 #include <QElapsedTimer>
 #include "WindowsDrop.h"
+#include "SystemInput.h"
 
 namespace CrossEngineEditor
 {
@@ -146,10 +147,15 @@ namespace CrossEngineEditor
     {
         using namespace AtomToolsFramework;
 
-        // Exercise qwindows on the isolated test desktop. No SendInput,
-        // cursor movement or changes to another thread's keyboard state.
+        // CTest exercises qwindows on a hidden desktop. Only the explicit
+        // interactive runner requests input from another process.
         void WindowsKey(HWND handle, UINT key, bool control = false, wchar_t character = 0)
         {
+            if (SystemInput::Enabled())
+            {
+                SystemInput::Request(handle, "key", key, control, character);
+                return;
+            }
             BYTE original[256]{};
             GetKeyboardState(original);
             BYTE state[256]{};
@@ -182,6 +188,14 @@ namespace CrossEngineEditor
         {
             const auto pixel = (point * window->devicePixelRatio()).toPoint();
             const bool middle = button == Qt::MiddleButton;
+            if (SystemInput::Enabled())
+            {
+                const auto hwnd = reinterpret_cast<HWND>(window->winId());
+                const auto pos = SystemInput::ScreenPoint(hwnd, pixel);
+                SystemInput::Request(hwnd, type == QEvent::MouseMove ? "move" :
+                    type == QEvent::MouseButtonPress ? "down" : "up", pos.x, pos.y, middle);
+                return;
+            }
             const auto event = type == QEvent::MouseMove ? WM_MOUSEMOVE : type == QEvent::MouseButtonPress ?
                 (middle ? WM_MBUTTONDOWN : WM_LBUTTONDOWN) : (middle ? WM_MBUTTONUP : WM_LBUTTONUP);
             const WPARAM buttons = type == QEvent::MouseButtonRelease || button == Qt::NoButton ?
@@ -207,6 +221,13 @@ namespace CrossEngineEditor
                 return false;
             }
             const QPoint point = widget->mapTo(host, position);
+            if (SystemInput::Enabled())
+            {
+                const auto hwnd = reinterpret_cast<HWND>(surface->winId());
+                const auto pos = SystemInput::ScreenPoint(hwnd, point * surface->devicePixelRatio());
+                SystemInput::Request(hwnd, "click", pos.x, pos.y);
+                return true;
+            }
             // Dispatch a complete stationary click before pumping the hidden desktop.
             // Its system cursor stays elsewhere and would post an unrelated leave
             // between the press and release, cancelling an Outliner selection.
@@ -3188,7 +3209,9 @@ namespace CrossEngineEditor
                             return model->match(model->index(0, 0), EntityOutlinerListModel::EntityIdRole,
                                 QVariant::fromValue(static_cast<AZ::u64>(id)), 1, Qt::MatchExactly | Qt::MatchRecursive).value(0);
                         };
-                        if (!DropOnOutliner(*tree, row(selected()), row(destination->GetEntityId())))
+                        const auto from = row(selected());
+                        const auto to = row(destination->GetEntityId());
+                        if (!(SystemInput::Enabled() ? SystemInput::Drag(*tree, from, to) : DropOnOutliner(*tree, from, to)))
                         {
                             Check(false, "Windows OLE target accepts the Outliner model data");
                             return;
