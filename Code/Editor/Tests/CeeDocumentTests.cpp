@@ -2306,7 +2306,10 @@ namespace CrossEngineEditor
                     {
                         return;
                     }
+                    auto& native = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                    const auto initialScene = native.CaptureScene();
                     create->trigger();
+                    const auto firstScene = native.CaptureScene();
                     auto* current = find(sourceKey);
                     const auto first = selected();
                     qInfo("Luban create: nodes=%zu, pending=%d, dirty=%d, parent key=%llu, status=%s",
@@ -2325,6 +2328,7 @@ namespace CrossEngineEditor
                     {
                         return;
                     }
+                    const auto secondScene = native.CaptureScene();
                     auto* node = static_cast<EngineNodeComponent*>(nullptr);
                     for (auto* entry : nodes())
                     {
@@ -2354,6 +2358,7 @@ namespace CrossEngineEditor
                     disabled->m_value = true;
                     PropertyEditorEntityChangeNotificationBus::Event(second,
                         &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
+                    const auto propertyScene = native.CaptureScene();
                     AZ::TransformBus::Event(second, &AZ::TransformBus::Events::SetLocalTM, AZ::Transform::CreateTranslation(expected));
                     const auto target = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("scene.lbp");
                     const auto contents = [](const QString& path)
@@ -2372,8 +2377,22 @@ namespace CrossEngineEditor
                     Check(!originalBytes.isEmpty() && !recovered.isEmpty() && recovered != originalBytes && !copies.hasNext() &&
                         window.IsSceneDirty() && window.windowTitle() == title && contents(target) == originalBytes,
                         "recovery writes a separate product and preserves the manual save point");
-                    auto& native = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
                     const auto unsaved = native.CaptureScene();
+                    const auto cancelClose = [&]
+                    {
+                        QList<QMessageBox::StandardButton> answers{ QMessageBox::Cancel };
+                        QTimer responder;
+                        AnswerDocumentDialogs(responder, answers);
+                        QCloseEvent close;
+                        QApplication::sendEvent(&window, &close);
+                        window.setFocus();
+                        Check(!close.isAccepted() && answers.isEmpty() && window.isVisible() && window.IsSceneDirty(),
+                            "cancel closing an edited Luban scene");
+                    };
+                    cancelClose();
+                    Check(selected() == second && native.CaptureScene() == unsaved && contents(target) == originalBytes &&
+                        contents(recoveryPath) == recovered && window.CanEditHistory(false) && !window.CanEditHistory(true),
+                        "close cancellation keeps scene, selection, history and both files");
                     window.setFocus();
                     for (auto fault : { LubanFaults::Save::ShortWrite, LubanFaults::Save::InterruptCommit })
                     {
@@ -2426,22 +2445,72 @@ namespace CrossEngineEditor
                         Check(action->isEnabled(), "expected a native undo or redo entry");
                         action->trigger();
                     };
+                    // Continue the same history across a manual save. Every replay can
+                    // rebuild the mirror, so use stable keys and resolve fresh entity IDs.
+                    auto& historyBridge = MirrorRefreshProbe::Bridge(window);
+                    auto* destination = find(sourceKey);
+                    if (!destination || historyBridge.Key(selected()) != key)
+                    {
+                        Check(false, "resolve the round trip reparent endpoints");
+                        return;
+                    }
+                    {
+                        ScopedUndoBatch batch("Round trip reparent");
+                        AZ::TransformBus::Event(selected(), &AZ::TransformBus::Events::SetParentRelative, destination->GetEntityId());
+                    }
+                    const auto reparented = native.CaptureScene();
+                    Check(reparented != unsaved && historyBridge.Key(parent(selected())) == sourceKey,
+                        "reparent changed the native parent");
+                    window.DuplicateSelection();
+                    const auto duplicate = historyBridge.Key(selected());
+                    const auto duplicated = native.CaptureScene();
+                    if (!duplicate || duplicate == key || nodes().size() != 6 || duplicated == reparented)
+                    {
+                        Check(false, "duplicate the moved child before replay");
+                        return;
+                    }
+                    window.DeleteSelection();
+                    const auto deleted = native.CaptureScene();
+                    Check(!find(*duplicate) && nodes().size() == 5 && deleted != duplicated, "delete only the duplicate");
+                    replay(undo);
+                    Check(native.CaptureScene() == duplicated && historyBridge.Key(selected()) == duplicate,
+                        "undo delete restores the selected duplicate");
+                    replay(undo);
+                    Check(native.CaptureScene() == reparented && historyBridge.Key(selected()) == key,
+                        "undo duplicate restores the reparented child");
+                    replay(undo);
+                    Check(native.CaptureScene() == unsaved && !window.IsSceneDirty(), "undo reparent reaches the manual save");
                     replay(undo);
                     auto* previous = find(key);
-                    Check(window.IsSceneDirty() && previous && tm(previous->GetEntityId()).GetTranslation().IsZero() &&
+                    Check(native.CaptureScene() == propertyScene && window.IsSceneDirty() && previous &&
+                        tm(previous->GetEntityId()).GetTranslation().IsZero() &&
                         previous->GetEntity()->GetName() == "CEE child", "undo local transform only");
                     replay(undo);
                     previous = find(key);
-                    Check(previous && previous->GetEntity()->GetName() == "Node", "undo reflected fields");
+                    Check(native.CaptureScene() == secondScene && previous && previous->GetEntity()->GetName() == "Node",
+                        "undo reflected fields");
                     replay(undo);
-                    Check(!find(key) && nodes().size() == 4, "undo second child creation");
+                    Check(native.CaptureScene() == firstScene && !find(key) && nodes().size() == 4, "undo second child creation");
                     replay(undo);
-                    Check(!undo->isEnabled() && nodes().size() == 3, "one command per create and edit");
-                    for (int i = 0; i < 4; ++i)
+                    Check(native.CaptureScene() == initialScene && !undo->isEnabled() && nodes().size() == 3,
+                        "one command per create and edit");
+                    int step = 0;
+                    for (const auto* state : { &firstScene, &secondScene, &propertyScene, &unsaved, &reparented, &duplicated, &deleted })
                     {
                         replay(redo);
+                        ++step;
+                        qInfo("Luban round trip redo %d, dirty=%d", step, window.IsSceneDirty());
+                        Check(native.CaptureScene() == *state && window.IsSceneDirty() == (step != 4),
+                            "redo restores exact native bytes and crosses the save point only once");
                     }
-                    Check(!window.IsSceneDirty() && !redo->isEnabled() && find(key), "redo through saved point");
+                    Check(!redo->isEnabled() && !find(*duplicate), "seven commands consume exactly seven redo entries");
+                    cancelClose();
+                    Check(native.CaptureScene() == deleted && contents(target) == recovered && undo->isEnabled(),
+                        "cancel after replay preserves current edits and the saved scene");
+                    replay(undo);
+                    replay(undo);
+                    replay(undo);
+                    Check(!window.IsSceneDirty() && native.CaptureScene() == unsaved && find(key), "return to the saved point");
                     if (!find(key))
                     {
                         return;
