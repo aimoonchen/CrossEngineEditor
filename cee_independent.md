@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F3 视口工具按钮、F4 Luban 窗口消息往返通过。双屏已恢复，正在重采混合组和重跑跨屏压力场景，随后 F8。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F4 Luban 十步窗口消息编辑、Godot 界面往返均通过。双屏已恢复，F2 混合屏和 F6 压力复验成功，待归档和 F8。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F4 Luban 原生属性编辑与十步历史**　按 LegacyReflectionBridge::BeginNode 的实际遍历补齐 PropertyBag 容器反射，只显示值行，跳过无关元数据查询时不销毁同级编辑数据。初次实操截图只有 Class，补行后仍发现 Disabled 仅改镜像，F4-scene 原件独立读回为 false。按 EntityPropertyEditor::AfterPropertyModified 补 DPE 完成通知，等候 Outliner 提交、勾选和关闭对话框实际完成。ctest -C profile -R ^sandbox_windows_luban$ 1/1，见 F4-toggle-test.log。通过菜单鼠标/键盘各建一级、F2 混合大小写输入、Disabled、X/Y/Z、OLE 目标换父、复制与删除共十步，逐步撤销重做比对原生字节，重做第七步回到保存点。两次取消关闭，Ctrl+S 分别触发短写、提交中断、锁定和解锁重试。原件与唯一恢复副本 SHA256 均为 c9267b31bb06…，两个文件各由独立 LubanRuntimeTests --verify 核对五节点。保留普通接口七步用例。重建 AzToolsFramework 报 sqlite3.pdb 缺失 LNK4099，链接和运行成功。
 
 **F3 视口工具栏**　Windows 用例将选择、移动、旋转、缩放及三种吸附的切换从直接调用改为向可见工具按钮的宿主派发鼠标窗口消息，每次检查一次 QAction::triggered。F4-toggle-test.log 的 sandbox_windows_luban 1/1，F4-toggle-sandbox_windows_luban-sandbox_Luban.log 记录网格 1.2、缩放 2.2 和角度 30、Esc 取消、逐手势一次撤销且无额外 AZ 手势命令。相机、世界空间、手柄风格和初始选择仍由夹具布置。未验证物理按键和鼠标。
 

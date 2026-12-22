@@ -12,6 +12,7 @@
 #include <AzCore/Interface/Interface.h>
 #include <AzCore/Serialization/EditContextConstants.inl>
 #include <AzCore/Serialization/SerializeContext.h>
+#include <AzCore/std/algorithm.h>
 #include <AzToolsFramework/ViewportSelection/EditorSelectionUtil.h>
 
 #include <Profiling/CrossEngineProfiler.h>
@@ -174,12 +175,15 @@ namespace CrossEngineEditor
         auto it = self->m_editDataByElement.find(elementPtr);
         if (it == self->m_editDataByElement.end())
         {
-            // A cache miss means the property objects were replaced out from under us - the only
-            // path that does this is an Undo/Redo, which restores m_properties by deleting the old
-            // EngineProperty objects and cloning new ones at fresh addresses (so both the cache
-            // keys and the m_name label pointers are stale). Rebuild once from the live property
-            // set and retry; without this the value row would vanish from the Inspector after the
-            // first Ctrl+Z, and the stale c_str() labels would be a use-after-free read.
+            // DPE asks about base classes and hidden serialized metadata as
+            // well. Rebuilding for those would invalidate edit data already
+            // returned for sibling rows. Only a missing live value indicates
+            // the property objects were replaced, e.g. by undo or redo.
+            if (AZStd::none_of(self->m_properties.m_items.begin(), self->m_properties.m_items.end(),
+                [elementPtr](const EngineProperty* property) { return property && property->GetValueAddress() == elementPtr; }))
+            {
+                return nullptr;
+            }
             self->RebuildEditData();
             it = self->m_editDataByElement.find(elementPtr);
         }

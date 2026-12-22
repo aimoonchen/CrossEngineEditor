@@ -6,6 +6,7 @@
 
 #include <Framework/EngineProperty.h>
 
+#include <AzCore/Serialization/EditContext.h>
 #include <AzCore/Serialization/SerializeContext.h>
 
 namespace CrossEngineEditor
@@ -138,6 +139,17 @@ namespace CrossEngineEditor
         if (auto* serialize = azrtti_cast<AZ::SerializeContext*>(context))
         {
             serialize->Class<PropertyBag>()->Version(1)->Field("items", &PropertyBag::m_items);
+            if (auto* edit = serialize->GetEditContext())
+            {
+                // The reflection bridge skips an unexposed vector before
+                // EngineNodeComponent can supply the individual value rows.
+                // The backend owns membership and each row's edit metadata.
+                edit->Class<PropertyBag>("Properties", "Native object properties")
+                    ->DataElement(nullptr, &PropertyBag::m_items, "Items", "Mirrored properties")
+                    ->Attribute(AZ::Edit::Attributes::ContainerCanBeModified, false)
+                    ->Attribute(AZ::Edit::Attributes::Visibility, AZ::Edit::PropertyVisibility::ShowChildrenOnly)
+                    ->ElementAttribute(AZ::Edit::Attributes::Visibility, AZ::Edit::PropertyVisibility::ShowChildrenOnly);
+            }
         }
     }
 } // namespace CrossEngineEditor

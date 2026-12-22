@@ -121,6 +121,7 @@ namespace AZ::DocumentPropertyEditor
 
     Dom::Value ComponentAdapter::HandleMessage(const AdapterMessage& message)
     {
+        bool finishedEdit = false;
         auto handlePropertyEditorChanged = [&]([[maybe_unused]] const Dom::Value& valueFromEditor, Nodes::ValueChangeType changeType)
         {
             switch (changeType)
@@ -147,6 +148,7 @@ namespace AZ::DocumentPropertyEditor
                 }
                 break;
             case Nodes::ValueChangeType::FinishedEdit:
+                finishedEdit = true;
                 if (m_currentUndoBatch)
                 {
                     AzToolsFramework::ToolsApplicationRequests::Bus::Broadcast(&AzToolsFramework::ToolsApplicationRequests::EndUndoBatch);
@@ -159,6 +161,16 @@ namespace AZ::DocumentPropertyEditor
         Dom::Value returnValue = message.Match(Nodes::PropertyEditor::OnChanged, handlePropertyEditorChanged);
 
         ReflectionAdapter::HandleMessage(message);
+
+        // Match EntityPropertyEditor::AfterPropertyModified. At this point
+        // reflection has written the final value, including edits that do
+        // not use ChangeNotify. Intermediate keystrokes are not commits.
+        if (finishedEdit && IsComponentValid())
+        {
+            AzToolsFramework::PropertyEditorEntityChangeNotificationBus::Event(
+                m_entityId, &AzToolsFramework::PropertyEditorEntityChangeNotifications::OnEntityComponentPropertyChanged,
+                m_componentId);
+        }
 
         return returnValue;
     }

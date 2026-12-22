@@ -148,7 +148,7 @@ namespace CrossEngineEditor
 
         // Exercise qwindows on the isolated test desktop. No SendInput,
         // cursor movement or changes to another thread's keyboard state.
-        void WindowsKey(HWND handle, UINT key, bool control = false)
+        void WindowsKey(HWND handle, UINT key, bool control = false, wchar_t character = 0)
         {
             BYTE original[256]{};
             GetKeyboardState(original);
@@ -160,7 +160,16 @@ namespace CrossEngineEditor
             // qwindows consumes the WM_CHAR queued by TranslateMessage
             // while dispatching the key-down, including the text of edits.
             MSG down{ handle, WM_KEYDOWN, key, scan };
-            TranslateMessage(&down);
+            if (character)
+            {
+                // qwindows pairs a queued WM_CHAR with the key-down. Supply
+                // the translated character explicitly for mixed-case names.
+                PostMessageW(handle, WM_CHAR, character, scan);
+            }
+            else
+            {
+                TranslateMessage(&down);
+            }
             DispatchMessageW(&down);
             state[key] = 0;
             SetKeyboardState(state);
@@ -2721,18 +2730,33 @@ namespace CrossEngineEditor
                         window.setFocus();
                         QApplication::processEvents();
                         auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
-                        if (key)
-                        {
-                            WindowsKey(reinterpret_cast<HWND>(window.window()->winId()), key, key != VK_DELETE);
-                        }
-                        else if (menu)
+                        if (menu)
                         {
                             menu->popup(window.mapToGlobal(QPoint(50, 50)));
                             QApplication::processEvents();
                             const auto item = menu->actionGeometry(action);
-                            Check(!item.isEmpty() && ClickOnDesktop(menu, item.center()), "click visible menu item");
+                            if (key == VK_RETURN)
+                            {
+                                const auto handle = reinterpret_cast<HWND>(menu->winId());
+                                for (int i = 0; i < menu->actions().size() && menu->activeAction() != action; ++i)
+                                {
+                                    WindowsKey(handle, VK_DOWN);
+                                }
+                                if (menu->activeAction() == action)
+                                {
+                                    WindowsKey(handle, key);
+                                }
+                            }
+                            else
+                            {
+                                Check(!item.isEmpty() && ClickOnDesktop(menu, item.center()), "click visible menu item");
+                            }
                             menu->hide();
                             QApplication::setActiveWindow(window.window());
+                        }
+                        else if (key)
+                        {
+                            WindowsKey(reinterpret_cast<HWND>(window.window()->winId()), key, key != VK_DELETE);
                         }
                         else
                         {
@@ -2817,7 +2841,18 @@ namespace CrossEngineEditor
                         return;
                     }
                     AZ::EntityId second;
-                    EditorRequests::Bus::BroadcastResult(second, &EditorRequests::CreateNewEntityAsChild, first);
+                    if (desktop)
+                    {
+                        if (!command(create, VK_RETURN, createMenu))
+                        {
+                            return;
+                        }
+                        second = selected();
+                    }
+                    else
+                    {
+                        EditorRequests::Bus::BroadcastResult(second, &EditorRequests::CreateNewEntityAsChild, first);
+                    }
                     Check(second.IsValid() && selected() == second && nodes().size() == 5, "explicit child returns current mirror id");
                     if (!second.IsValid())
                     {
@@ -2849,12 +2884,162 @@ namespace CrossEngineEditor
                     {
                         return;
                     }
-                    name->m_value = "CEE child";
-                    disabled->m_value = true;
-                    PropertyEditorEntityChangeNotificationBus::Event(second,
-                        &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
-                    const auto propertyScene = native.CaptureScene();
-                    AZ::TransformBus::Event(second, &AZ::TransformBus::Events::SetLocalTM, AZ::Transform::CreateTranslation(expected));
+                    auto named = secondScene;
+                    auto propertyScene = secondScene;
+                    IEntityMirror::Snapshot afterX;
+                    IEntityMirror::Snapshot afterY;
+                    if (desktop)
+                    {
+                        const auto handle = reinterpret_cast<HWND>(window.window()->winId());
+                        if (!clickNode(parent(second)) || !clickNode(second))
+                        {
+                            Check(false, "select the new child in the Outliner");
+                            return;
+                        }
+                        WindowsKey(handle, VK_F2);
+                        auto* input = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+                        if (!input || !window.GetPaneRegistry().Dock("OutlinerDock")->isAncestorOf(input))
+                        {
+                            Check(false, "rename the new child in the Outliner");
+                            return;
+                        }
+                        WindowsKey(handle, 'A', true);
+                        for (char letter : QByteArray("CEE child"))
+                        {
+                            WindowsKey(handle, letter >= 'a' && letter <= 'z' ? letter - 'a' + 'A' : letter, false, letter);
+                        }
+                        Check(input->text() == "CEE child", "type mixed-case text into the Outliner");
+                        WindowsKey(handle, VK_RETURN);
+                        // QAbstractItemDelegate queues commitData for Enter.
+                        // Snapshot the committed model, not the in-place editor.
+                        QElapsedTimer rename;
+                        rename.start();
+                        while (name->m_value != "CEE child" && rename.elapsed() < 1500)
+                        {
+                            QEventLoop loop;
+                            QTimer::singleShot(10, &loop, &QEventLoop::quit);
+                            loop.exec();
+                        }
+                        qInfo("Windows native name '%s'", name->m_value.c_str());
+                        named = native.CaptureScene();
+                        Check(name->m_value == "CEE child" && named != secondScene, "Outliner rename changes the native scene");
+
+                        auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
+                        auto propertyFields = [inspector]<typename T>(const QString& text)
+                        {
+                            QEventLoop settle;
+                            QTimer::singleShot(100, &settle, &QEventLoop::quit);
+                            settle.exec();
+                            QList<T*> fields;
+                            for (auto* label : inspector->findChildren<QLabel*>())
+                            {
+                                if (label->isVisible() && label->text() == text)
+                                {
+                                    // DPE reparents columns to a shared scroll surface.
+                                    const QRect row(label->mapTo(inspector, QPoint()), label->size());
+                                    for (auto* field : inspector->findChildren<T*>())
+                                    {
+                                        const auto y = field->mapTo(inspector, field->rect().center()).y();
+                                        if (field->isVisible() && row.top() <= y && y <= row.bottom())
+                                        {
+                                            fields.push_back(field);
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            return fields;
+                        };
+                        auto expose = [](QWidget* widget)
+                        {
+                            for (auto* p = widget->parentWidget(); p; p = p->parentWidget())
+                            {
+                                if (auto* scroll = qobject_cast<QScrollArea*>(p))
+                                {
+                                    scroll->ensureWidgetVisible(widget);
+                                }
+                            }
+                            QApplication::processEvents();
+                        };
+                        QPointer<QCheckBox> box = propertyFields.operator()<QCheckBox>("Disabled").value(0);
+                        if (box)
+                        {
+                            expose(box);
+                        }
+                        const auto inspectorImage = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("scene-inspector.png");
+                        qInfo("Disabled control: found=%d enabled=%d checked=%d mirrored=%d", bool(box), box && box->isEnabled(),
+                            box && box->isChecked(), disabled->m_value);
+                        int toggles = 0;
+                        QMetaObject::Connection listener;
+                        if (box)
+                        {
+                            listener = QObject::connect(box, &QCheckBox::toggled, [&toggles](bool checked)
+                            {
+                                ++toggles;
+                                qInfo("Disabled toggled %d", checked);
+                            });
+                        }
+                        const bool clicked = box && !box->isChecked() && ClickOnDesktop(box, { 8, box->rect().center().y() });
+                        QEventLoop update;
+                        QTimer::singleShot(150, &update, &QEventLoop::quit);
+                        update.exec();
+                        QObject::disconnect(listener);
+                        qInfo("Windows Disabled click=%d changes=%d checked=%d mirrored=%d name='%s'", clicked, toggles,
+                            box && box->isChecked(), disabled->m_value, name->m_value.c_str());
+                        Check(inspector->grab().save(inspectorImage), "record the reflected native fields");
+                        if (!clicked || toggles != 1 || !disabled->m_value)
+                        {
+                            Check(false, "toggle Disabled in the native scene Inspector");
+                            return;
+                        }
+                        propertyScene = native.CaptureScene();
+                        Check(propertyScene != named, "Inspector toggle changes the native scene");
+                        for (int axis = 0; axis < 3; ++axis)
+                        {
+                            const auto fields = propertyFields.operator()<QDoubleSpinBox>("Translate");
+                            if (fields.size() != 3)
+                            {
+                                Check(false, "Inspector exposes three translation coordinates");
+                                return;
+                            }
+                            QPointer<QDoubleSpinBox> spin = fields[axis];
+                            expose(spin);
+                            if (!spin || !ClickOnDesktop(spin, spin->rect().center()))
+                            {
+                                Check(false, "focus a visible translation field");
+                                return;
+                            }
+                            WindowsKey(handle, 'A', true);
+                            if (axis == 1)
+                            {
+                                WindowsKey(handle, VK_OEM_MINUS);
+                            }
+                            WindowsKey(handle, '3' + axis);
+                            WindowsKey(handle, VK_RETURN);
+                            const auto position = tm(second).GetTranslation();
+                            qInfo("Windows Translate %d -> (%f,%f,%f)", axis,
+                                position.GetX(), position.GetY(), position.GetZ());
+                            Check(position.GetElement(axis) == expected.GetElement(axis), "commit one coordinate in the Inspector");
+                            if (axis == 0)
+                            {
+                                afterX = native.CaptureScene();
+                            }
+                            else if (axis == 1)
+                            {
+                                afterY = native.CaptureScene();
+                            }
+                        }
+                        Check(tm(second).GetTranslation().IsClose(expected), "three typed translation coordinates");
+                    }
+                    else
+                    {
+                        name->m_value = "CEE child";
+                        disabled->m_value = true;
+                        PropertyEditorEntityChangeNotificationBus::Event(second,
+                            &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
+                        propertyScene = native.CaptureScene();
+                        AZ::TransformBus::Event(second, &AZ::TransformBus::Events::SetLocalTM, AZ::Transform::CreateTranslation(expected));
+                    }
                     const auto target = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("scene.lbp");
                     const auto contents = [](const QString& path)
                     {
@@ -2878,10 +3063,30 @@ namespace CrossEngineEditor
                         QList<QMessageBox::StandardButton> answers{ QMessageBox::Cancel };
                         QTimer responder;
                         AnswerDocumentDialogs(responder, answers);
-                        QCloseEvent close;
-                        QApplication::sendEvent(&window, &close);
+                        if (desktop)
+                        {
+                            // The platform queues the close event. Keep the
+                            // responder alive until the modal dialog returns.
+                            QEventLoop loop;
+                            QObject::connect(&responder, &QTimer::timeout, &loop, [&]
+                            {
+                                if (answers.isEmpty())
+                                {
+                                    loop.quit();
+                                }
+                            });
+                            QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+                            PostMessageW(reinterpret_cast<HWND>(window.window()->winId()), WM_CLOSE, 0, 0);
+                            loop.exec();
+                        }
+                        else
+                        {
+                            QCloseEvent close;
+                            QApplication::sendEvent(&window, &close);
+                            Check(!close.isAccepted(), "closing a dirty scene was rejected");
+                        }
                         window.setFocus();
-                        Check(!close.isAccepted() && answers.isEmpty() && window.isVisible() && window.IsSceneDirty(),
+                        Check(answers.isEmpty() && window.isVisible() && window.IsSceneDirty(),
                             "cancel closing an edited Luban scene");
                     };
                     cancelClose();
@@ -2889,13 +3094,18 @@ namespace CrossEngineEditor
                         contents(recoveryPath) == recovered && window.CanEditHistory(false) && !window.CanEditHistory(true),
                         "close cancellation keeps scene, selection, history and both files");
                     window.setFocus();
-                    for (auto fault : { LubanFaults::Save::ShortWrite, LubanFaults::Save::InterruptCommit })
+                    const auto failedSave = [&]
                     {
-                        QList<QMessageBox::StandardButton> answers;
+                        QList<QMessageBox::StandardButton> answers{ QMessageBox::Ok };
                         QTimer responder;
                         AnswerDocumentDialogs(responder, answers);
+                        const bool result = desktop ? command(actions->GetAction("o3de.action.file.save"), 'S') : !window.SaveLevel();
+                        return result && answers.isEmpty() && window.IsSceneDirty();
+                    };
+                    for (auto fault : { LubanFaults::Save::ShortWrite, LubanFaults::Save::InterruptCommit })
+                    {
                         LubanFaults::nextSave = fault;
-                        const bool failed = !window.SaveLevel();
+                        const bool failed = failedSave();
                         window.setFocus();
                         Check(failed && LubanFaults::nextSave == LubanFaults::Save::Normal &&
                             contents(target) == originalBytes && contents(recoveryPath) == recovered &&
@@ -2909,10 +3119,7 @@ namespace CrossEngineEditor
                     FILE* locked = nullptr;
                     if (_wfopen_s(&locked, target.toStdWString().c_str(), L"rb") == 0)
                     {
-                        QList<QMessageBox::StandardButton> answers;
-                        QTimer responder;
-                        AnswerDocumentDialogs(responder, answers);
-                        const bool failed = !window.SaveLevel();
+                        const bool failed = failedSave();
                         std::fclose(locked);
                         Check(failed && contents(target) == originalBytes && window.IsSceneDirty() && window.windowTitle() == title,
                             "blocked native commit preserves the original bytes and dirty state");
@@ -2924,9 +3131,11 @@ namespace CrossEngineEditor
                     const bool saved = desktop ? command(actions->GetAction("o3de.action.file.save"), 'S') : window.SaveLevel();
                     Check(saved && !window.IsSceneDirty() && contents(target) == recovered,
                         "manual save after unlocking writes the recovery values to the original path");
+                    qInfo("Luban after save name='%s' disabled=%d scene matches=%d", name->m_value.c_str(),
+                        disabled->m_value, native.CaptureScene() == unsaved);
                     PropertyEditorEntityChangeNotificationBus::Event(second,
                         &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
-                    Check(!window.IsSceneDirty(), "same values preserve save point");
+                    Check(!window.IsSceneDirty() && native.CaptureScene() == unsaved, "same values preserve save point");
 
                     QApplication::setActiveWindow(window.window());
                     window.setFocus();
@@ -3005,11 +3214,23 @@ namespace CrossEngineEditor
                         "undo duplicate restores the reparented child");
                     replay(undo);
                     Check(native.CaptureScene() == unsaved && !window.IsSceneDirty(), "undo reparent reaches the manual save");
+                    if (desktop)
+                    {
+                        replay(undo);
+                        Check(native.CaptureScene() == afterY, "undo only Z");
+                        replay(undo);
+                        Check(native.CaptureScene() == afterX, "undo only Y");
+                    }
                     replay(undo);
                     auto* previous = find(key);
                     Check(native.CaptureScene() == propertyScene && window.IsSceneDirty() && previous &&
                         tm(previous->GetEntityId()).GetTranslation().IsZero() &&
                         previous->GetEntity()->GetName() == "CEE child", "undo local transform only");
+                    if (desktop)
+                    {
+                        replay(undo);
+                        Check(native.CaptureScene() == named, "undo only the Inspector toggle");
+                    }
                     replay(undo);
                     previous = find(key);
                     Check(native.CaptureScene() == secondScene && previous && previous->GetEntity()->GetName() == "Node",
@@ -3020,15 +3241,25 @@ namespace CrossEngineEditor
                     Check(native.CaptureScene() == initialScene && !undo->isEnabled() && nodes().size() == 3,
                         "one command per create and edit");
                     int step = 0;
-                    for (const auto* state : { &firstScene, &secondScene, &propertyScene, &unsaved, &reparented, &duplicated, &deleted })
+                    // The UI commits the name, checkbox and each axis separately.
+                    // The API fixture commits two grouped edits instead.
+                    const AZStd::vector<const IEntityMirror::Snapshot*> steps = {
+                        &firstScene, &secondScene, desktop ? &named : nullptr, &propertyScene,
+                        desktop ? &afterX : nullptr, desktop ? &afterY : nullptr, &unsaved, &reparented, &duplicated, &deleted };
+                    for (const auto* state : steps)
                     {
+                        if (!state)
+                        {
+                            continue;
+                        }
                         replay(redo);
                         ++step;
                         qInfo("Luban round trip redo %d, dirty=%d", step, window.IsSceneDirty());
-                        Check(native.CaptureScene() == *state && window.IsSceneDirty() == (step != 4),
+                        Check(native.CaptureScene() == *state && window.IsSceneDirty() == (state != &unsaved),
                             "redo restores exact native bytes and crosses the save point only once");
                     }
-                    Check(!redo->isEnabled() && !find(*duplicate), "seven commands consume exactly seven redo entries");
+                    Check(step == (desktop ? 10 : 7) && !redo->isEnabled() && !find(*duplicate),
+                        "each committed edit consumes exactly one redo entry");
                     cancelClose();
                     Check(native.CaptureScene() == deleted && contents(target) == recovered && undo->isEnabled(),
                         "cancel after replay preserves current edits and the saved scene");
