@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F2 选择器与首启外框四档已对齐，继续核对 ADS 标签与 F8。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F2 默认面板标题裁切已修复，四档重采及 60 轮混合屏复测通过。开始最终 F8，实机和剩余差异待验。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 标签裁切**　100% 图中 Entity Outliner 与 Asset Browser 被截断。去除样式内缩后 Asset Browser 仍异常省略。对照 ADS ElidingLabel.cpp 与 Qt 6.11.1 qfontmetrics.cpp，QFontMetrics::horizontalAdvance 会四舍五入。已在项目内随附的 ADS 以 QFontMetricsF 向上取整，并将留白放在外层。原生 A2、visual-all.ps1 F2-tabs-final 四档均通过，F2-tabs-final-dimensions.txt 及预览哈希与 F2-margins 一致。对照主窗和材质图标题完整。并行双屏 F8-mixed-recheck 的 60 次循环无失败，1906、85 帧，独立读回通过。
 
 **F2 选择器原生边距**　官方 26.05 独立桌面运行收集 round3/F2/life/probe.log，100% 档包装窗口显示后从 652 × 433 增至 652 × 447。对照只读上游 359c297830 和 Qt 6.11.1 qwindowswindow.cpp，创建前按 USER_DEFAULT_SCREEN_DPI 估算，在 Show 以 GetDpiForWindow 校正并保持 Windows 外框。不修改 .ui，也不加固定高度。两套 F2-frame-dpi-*-test.log 的 sandbox_A2、sandbox_A3、sandbox_layout、sandbox_scale_restart 各 4/4。原生 visual-all.ps1 F2-margins 四档成功，见 F2-margins-dimensions.txt 和 [成对截图](Docs/SandboxReview/M1/comparison.md)。初始、普通、浮窗、选择器和材质外框均与官方对应图相同，重启状态另计。
 

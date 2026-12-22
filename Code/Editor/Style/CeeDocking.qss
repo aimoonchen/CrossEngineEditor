@@ -21,8 +21,8 @@ ads--CDockAreaWidget[focused="true"] ads--CDockAreaTitleBar {
 }
 ads--CDockWidgetTab {
     min-height: 27px;
-    padding-right: 12px;
-    padding-left: 4px;
+    padding-right: 16px;
+    padding-left: 0;
 }
 ads--CDockWidgetTab, ads--CAutoHideTab {
     background: #333333;
@@ -42,6 +42,13 @@ ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel, #autoHideTitleL
     color: #ffffff;
 }
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel {
+    /* ADS measures the text advance. Keep spacing on the tab itself, so
+       the label can use its full width for glyphs and its own elision. */
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    qproperty-indent: 0;
     qproperty-alignment: 'AlignLeft|AlignVCenter';
 }
 ads--CDockWidget#OutlinerDock, ads--CDockWidget#InspectorDock {

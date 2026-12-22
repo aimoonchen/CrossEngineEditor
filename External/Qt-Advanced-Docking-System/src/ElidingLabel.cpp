@@ -29,6 +29,7 @@
 //============================================================================
 #include "ElidingLabel.h"
 #include <QMouseEvent>
+#include <QtMath>
 
 
 namespace ads
@@ -174,7 +175,7 @@ QSize CElidingLabel::minimumSizeHint() const
     }
     const QFontMetrics  &fm = fontMetrics();
     #if (QT_VERSION >= QT_VERSION_CHECK(5, 11, 0))
-        QSize size(fm.horizontalAdvance(d->Text.left(2) + "…"), fm.height());
+        QSize size(qCeil(QFontMetricsF(fm).horizontalAdvance(d->Text.left(2) + "…")), fm.height());
     #else
         QSize size(fm.width(d->Text.left(2) + "…"), fm.height());
     #endif
@@ -196,7 +197,9 @@ QSize CElidingLabel::sizeHint() const
     }
     const QFontMetrics& fm = fontMetrics();
     #if (QT_VERSION >= QT_VERSION_CHECK(5, 11, 0))
-        QSize size(fm.horizontalAdvance(d->Text), QLabel::sizeHint().height());
+        // CEE (2026-12-22): elidedText compares fractional advances. Rounding
+        // down here elides complete titles even in an unconstrained tab bar.
+        QSize size(qCeil(QFontMetricsF(fm).horizontalAdvance(d->Text)), QLabel::sizeHint().height());
     #else
         QSize size(fm.width(d->Text), QLabel::sizeHint().height());
     #endif
