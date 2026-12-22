@@ -31,7 +31,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。单屏 100% 至 200% 的缩放恢复已通过，进行 F8。待办为下次会话实测双屏拖靠、混合 DPI 输入与断屏恢复。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F8 最终单屏回归 Null 13/13、原生 19/19，无失败或跳过。系统剪贴板、系统键鼠拖放、两种原生样本往返及同屏拖靠已验证。A7、B4 均未通过。下次按 0.4 复核尚缺的人工输入、双屏和剩余界面差异。 |
+| 双屏待办（用户指定下次会话） | F6 在两台实屏间拖出、拖回停靠并验证混合 DPI 下输入与焦点，运行中实际断开副屏，复测恢复、重新停靠和重启。入口、命令和判定标准见 6.3 顶部与[验收报告](Docs/SandboxReview/M1/acceptance.md)。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +373,10 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F8 最终回归与本轮判定**　2026-12-22，产品与测试截至 cf7b88c。按 6.1 和 6.2 使用 windows、windows-native，构建 profile 并执行 CTest、check_no_atom.ps1、cee_smoke_portable.ps1。单屏 Null 13/13、原生 19/19，均 0 失败、0 跳过，依赖与只读搬迁通过，搬迁只测两套部署中的 Null 宿主。CEE_REQUIRE_CLIPBOARD=1 与 CEE_REUSE_CLIPBOARD_FIXTURE=1，F8-last.log 确认编辑器退出后独立读到相同的 CEE 子树。F8-digests.txt 核对场景和恢复副本 9171c90e427f…，材质 541eda50eeba…，两张预览 138497e75408…。VS 18 x64 扩展冒烟 Luban、Godot、Filament 分别 28、86、556 帧，启动退出各一次，无违规。系统输入单独记录在本节和[验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)，[四档对照](Docs/SandboxReview/M1/comparison.md)仍有宽屏侧栏、工具组织、样式和重启差异。A7、B4 均未通过，未建里程碑标签，未推送。历史中相同项以此处为准。
+
+**下次会话待办 · F6 双屏**　2026-12-22 用户明确将双屏测试留到下次。不要再把单屏或程序移动计入双屏签收。在已解锁、两台实际显示器均稳定在线的扩展桌面先记录设备、系统缩放、DPR 和工作区。按[验收报告的系统输入复现与实机步骤](Docs/SandboxReview/M1/acceptance.md)操作。首测 Inspector 从主屏拖出到副屏并反向拖回 Outliner，检查实际归组。其次跨屏移动主窗和浮窗，逐屏复测拾取、平移、变换、吸附、Esc、焦点与命令次数，核对物理客户区和视口像素。最后在运行中实际断开副屏，保留 screenRemoved、恢复前后几何与截图，再做单屏重启和反向复测。已有 --stage Dock --mixed 和 --stage Luban --mixed 入口，本轮未运行这两个系统输入分支。另有 CEE_OBSERVE_REMOVAL=1 的 A2 独立观察入口，未实测硬件断开。不得把程序设置几何、列表模拟或者切换远程会话记录成物理操作。
 
 **F6 单屏缩放重启**　F6-input-*-test.log 的 sandbox_scale_restart 在 200% 单屏失败，首启与重启均实测 2.00。Qt 6.11.1 qhighdpiscaling.cpp 的 setScreenFactor 只在枚举到非 1 倍率时启用屏幕覆盖。RunScaleChange.cmake 使用全局 0.5 乘以每屏 2、4 以及 4、2，保留原恢复检查并验证实际 1.00 → 2.00。两套 F6-single-*-test.log 各 1/1，逻辑宽 3840 → 1920，浮窗完整可见。
 
