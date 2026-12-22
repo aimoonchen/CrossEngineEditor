@@ -16,6 +16,7 @@
 #include <QMenu>
 #include <QToolBar>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
+#include <AzToolsFramework/UI/PropertyEditor/EntityPropertyEditor.hxx>
 #include <AzToolsFramework/ToolsComponents/EditorOnlyEntityComponent.h>
 #include <AzCore/Serialization/EditContext.h>
 #include <QDirIterator>
@@ -916,6 +917,30 @@ namespace CrossEngineEditor
                             second->window()->setGeometry(-6000, -6000, 360, 280);
                         }
                     }
+                    auto* owner = AZ::Interface<PrefabLevelIO::Ownership>::Get();
+                    const auto rootEntity = owner->GetRootPrefabInstance()->get().GetContainerEntityId();
+                    const auto count = manager->dockWidgetsMap().size();
+                    window.OpenPinnedInspector({});
+                    window.OpenPinnedInspector({ AZ::EntityId{} });
+                    Check(manager->dockWidgetsMap().size() == count, "reject unresolved pin");
+                    EditorRequests::Bus::Broadcast(&EditorRequests::OpenPinnedInspector, EntityIdSet{ rootEntity });
+                    QPointer<EntityPropertyEditor> pinned;
+                    for (auto* candidate : manager->dockWidgetsMap())
+                    {
+                        if (candidate->property("ceePane").toString() == "InspectorDock" && candidate != inspector)
+                        {
+                            pinned = qobject_cast<EntityPropertyEditor*>(candidate->widget());
+                        }
+                    }
+                    Check(pinned && pinned->IsLockedToSpecificEntities(), "pinned inspector is a separate locked ADS instance");
+                    if (pinned)
+                    {
+                        EditorRequests::Bus::Broadcast(&EditorRequests::ClosePinnedInspector, pinned.data());
+                    }
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                    Check(!pinned && manager->dockWidgetsMap().size() == count, "closing a pin releases its instance");
+                    window.OpenPinnedInspector({ rootEntity });
+                    Check(manager->dockWidgetsMap().size() == count + 1, "pin remains open at session save");
                     console->setAsCurrentTab();
                     Check(events.factories == 2 && window.FindMaterialPreviewPanel(), "two instances and preview before save");
                     for (const char* fixture : { "damaged", "version", "missing", "geometry" })
@@ -935,6 +960,11 @@ namespace CrossEngineEditor
                 }
                 else if (scenario == "restart")
                 {
+                    for (auto* candidate : manager->dockWidgetsMap())
+                    {
+                        Check(candidate == inspector || candidate->property("ceePane").toString() != "InspectorDock",
+                            "no stale pin or empty pinned shell after restart");
+                    }
                     auto* extra = panes.Dock(ProbePane, "second");
                     Check(events.factories == 2 && panes.Dock(ProbePane)->widget() && extra && extra->widget() &&
                         extra->widget() != panes.Dock(ProbePane)->widget(), "recreate both instance contents on restart");

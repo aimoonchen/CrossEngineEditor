@@ -35,6 +35,8 @@ namespace CrossEngineEditor
         QString m_tabWith;
         bool m_extension = false;
         AzToolsFramework::ViewPaneOptions m_options;
+        //! Additional instances require a live object binding supplied by the caller.
+        bool m_requiresBinding = false;
 
         QString DockName(const QString& instance = {}) const;
     };

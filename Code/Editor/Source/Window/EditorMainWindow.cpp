@@ -253,12 +253,14 @@ namespace CrossEngineEditor
                                       {
                                           return new AzToolsFramework::EntityOutlinerWidget(this);
                                       } });
+        AzToolsFramework::ViewPaneOptions inspectorOptions;
+        inspectorOptions.canHaveMultipleInstances = true;
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockInspector), QStringLiteral("Inspector"),
                                       QStringLiteral("Core"), Qt::RightDockWidgetArea, 200,
                                       [this]
                                       {
                                           return new AzToolsFramework::EntityPropertyEditor(this);
-                                      } });
+                                      }, true, {}, false, inspectorOptions, true });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockAssetBrowser), QStringLiteral("Asset Browser"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 400,
                                       [this, &assets]
@@ -809,47 +811,71 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OpenPinnedInspector(const AzToolsFramework::EntityIdSet& entities)
     {
-        // editor_polish.md P0-3 / A3: the Inspector's pin button asks the host app to open a
-        // second, locked copy of the grid. 100% reuse: another EntityPropertyEditor pinned to
-        // explicit ids (SetOverrideEntityIds - the official locked-selection mechanism).
-        // Hosted in a small tool window parented to this main window.
-        if (entities.empty() || m_pinnedInspectorWindows.size() >= 4)
+        if (entities.empty())
         {
-            return; // nothing to pin, or politely cap runaway pinning at four windows.
+            return;
         }
-
-        auto* editor = new AzToolsFramework::EntityPropertyEditor();
-        editor->SetOverrideEntityIds(entities);
-
-        auto* window = new QWidget(this, Qt::Tool);
-        window->setAttribute(Qt::WA_DeleteOnClose);
-        window->setWindowTitle(QStringLiteral("Pinned Inspector"));
-        auto* layout = new QVBoxLayout(window);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(editor);
-        window->resize(360, 480);
-
-        // Remember the window so ClosePinnedInspector can find (and close) the host of a given
-        // editor instance, and forget it again when the user closes the window directly.
-        m_pinnedInspectorWindows.push_back(window);
-        connect(window, &QObject::destroyed, this, [this, window]
+        int pinnedCount = 0;
+        for (auto* existing : m_dockManager->dockWidgetsMap())
         {
-            AZStd::erase(m_pinnedInspectorWindows, window);
-        });
-
-        window->show();
-        window->raise();
+            if (existing->property("ceePane").toString() == k_dockInspector && existing->widget() &&
+                !existing->property("ceeInstance").toString().isEmpty())
+            {
+                ++pinnedCount;
+            }
+        }
+        if (pinnedCount >= 4)
+        {
+            return;
+        }
+        AZ::Entity* entity = nullptr;
+        for (const auto& id : entities)
+        {
+            if (!id.IsValid())
+            {
+                return;
+            }
+            AZ::ComponentApplicationBus::BroadcastResult(entity, &AZ::ComponentApplicationBus::Events::FindEntity, id);
+            if (!entity)
+            {
+                qWarning("Cannot pin an unavailable entity.");
+                return;
+            }
+        }
+        const QString instance = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        auto* dock = m_paneRegistry.EnsureDock(k_dockInspector, instance);
+        if (!dock)
+        {
+            return;
+        }
+        auto* editor = new AzToolsFramework::EntityPropertyEditor;
+        dock->setWidget(editor);
+        dock->setFeature(ads::CDockWidget::DockWidgetDeleteOnClose, true);
+        editor->SetOverrideEntityIds(entities);
+        if (entities.size() == 1)
+        {
+            dock->setWindowTitle(tr("%1 Inspector").arg(QString::fromUtf8(entity->GetName().c_str())));
+            connect(editor, &AzToolsFramework::EntityPropertyEditor::SelectedEntityNameChanged, dock,
+                [dock](const AZ::EntityId&, const AZStd::string& name)
+                {
+                    dock->setWindowTitle(tr("%1 Inspector").arg(QString::fromUtf8(name.c_str())));
+                });
+        }
+        else
+        {
+            dock->setWindowTitle(tr("%1 Entities - Inspector").arg(entities.size()));
+        }
+        m_paneRegistry.Open(k_dockInspector, instance);
     }
 
     void EditorMainWindow::ClosePinnedInspector(AzToolsFramework::EntityPropertyEditor* editor)
     {
-        // The pinned editor asks the host to close its window (EntityPropertyEditor::
-        // CloseInspectorWindow, e.g. when its entities are about to be context-reset).
-        for (QWidget* window : m_pinnedInspectorWindows)
+        for (auto* dock : m_dockManager->dockWidgetsMap())
         {
-            if (window->findChild<AzToolsFramework::EntityPropertyEditor*>() == editor)
+            if (editor && dock->widget() == editor && dock->property("ceePane").toString() == k_dockInspector &&
+                !dock->property("ceeInstance").toString().isEmpty())
             {
-                window->close(); // WA_DeleteOnClose disposes of the editor too.
+                dock->closeDockWidget();
                 return;
             }
         }

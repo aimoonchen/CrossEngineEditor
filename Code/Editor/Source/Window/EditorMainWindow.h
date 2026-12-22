@@ -282,9 +282,6 @@ namespace CrossEngineEditor
         //! Editor preferences (P2): reflected, SettingsRegistry-backed, shared with the dialog.
         AZStd::unique_ptr<CeePreferences> m_preferences;
 
-        //! Open pinned-inspector windows (children of this window; Qt deletes them with it).
-        AZStd::vector<QWidget*> m_pinnedInspectorWindows;
-
         //! Status bar cells (P1-17): project path / backend name.
         QLabel* m_statusProject = nullptr;
         QLabel* m_statusBackend = nullptr;

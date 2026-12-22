@@ -192,6 +192,10 @@ namespace CrossEngineEditor
         }
         if (!dock->widget() && !dock->property("ceeCreating").toBool())
         {
+            if (!instance.isEmpty() && Find(name)->m_requiresBinding)
+            {
+                return nullptr;
+            }
             // A plugin can register another pane while constructing its widget.
             const auto factory = Find(name)->m_factory;
             dock->setProperty("ceeCreating", true);
@@ -257,7 +261,13 @@ namespace CrossEngineEditor
         for (auto* dock : m_manager->dockWidgetsMap())
         {
             const auto* entry = Find(dock->property("ceePane").toString());
-            if (entry && entry->m_extension && entry->m_options.isDeletable && dock->isClosed() && dock->widget())
+            // Context reset closes pinned editors via EditorRequests. After a
+            // restart no live binding exists, so discard only the empty shell.
+            if (entry && entry->m_requiresBinding && !dock->property("ceeInstance").toString().isEmpty() && !dock->widget())
+            {
+                dock->deleteDockWidget();
+            }
+            else if (entry && entry->m_extension && entry->m_options.isDeletable && dock->isClosed() && dock->widget())
             {
                 dock->takeWidget()->deleteLater();
             }
