@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F2 混合图已重采，F6 三组各 20 轮重建通过，继续 F8 双配置回归。实际源端拖放、物理跨屏和断屏、F2 剩余视觉差异待验。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F2 出厂布局复测通过，四档对照图已替换。F4 等待属性行和 F8 全量回归进行中，实机与视觉差异仍待验。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 出厂比例与四档复测**　全量回归发现两套 sandbox_layout 失败，2560 逻辑宽时右栏固定 421，低于可用宽度的 1/6。调整 PaneLayout::SizeDefaultDocks，左右栏取紧凑尺寸并保留比例下限。两套 profile 重建，`ctest -C profile -R "^(sandbox_A2|sandbox_layout|sandbox_scale_restart)$"` 各 3/3，见 F2-width-*-test.log。原生 round3/visual-all.ps1 与 collect.ps1 再取 F2-width-final 四档，全部首启外框及普通窗口面板尺寸对齐，宽屏最大化侧栏与官方仍有差异，见 [对照表](Docs/SandboxReview/M1/comparison.md)。未降低既有断言。
 
 **F2、F6 恢复双屏后复验**　使用 visual.ps1 F2-dual-mixed 和 QT_SCREEN_SCALE_FACTORS=1;2，主副屏实测 LG HDR 4K 1.00、DELL P2715Q 2.00。五次运行通过，首启 2538×1370、浮窗 800×1000 与官方一致，重启保留可见浮窗。见 F2-dual-dimensions.txt 及[对照](Docs/SandboxReview/M1/comparison.md)。另在 F4-live-mixed 以 CEE_MIXED_DPI、CEE_WINDOWS_INPUT、CEE_LUBAN_STRESS 均为 1 运行 RunLuban.cmake。主屏、副屏、恢复主屏各 20 轮，60/60 无失败，宿主和表面倍率一致，各位置重新拾取、移动、缩放、旋转、取消和撤销，两个进程 1905、97 帧，无会话违规。跨屏移动由 Qt 设置几何，进程内断屏用移除列表，未代签物理动作。
 

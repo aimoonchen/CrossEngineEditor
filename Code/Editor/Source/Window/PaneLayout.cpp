@@ -495,10 +495,11 @@ namespace CrossEngineEditor
         const auto screen = m_manager.screen()->geometry().size();
         const int width = m_manager.width();
         const int height = m_manager.height();
-        // Sandbox sizes the side tools once before maximization. Keep their
-        // compact widths on wide displays; give surplus space to the scene.
-        const int left = qMin(width / 4, 323);
-        const int right = qMin(width * 3 / 10, qBound(320, screen.width() / 5, 421));
+        // Prefer compact Sandbox widths while keeping the factory tools
+        // usable on wide displays. Bound both sides by the live dock area,
+        // so restoring a maximized window leaves room for the viewport.
+        const int left = qBound(width / 8, 323, width / 4);
+        const int right = qBound(width / 6, qBound(320, screen.width() / 5, 421), width * 3 / 10);
         const int bottom = qMin(height * 55 / 100, qMin(screen.height() / 4, 441));
         for (auto* splitter : m_manager.findChildren<ads::CDockSplitter*>())
         {
