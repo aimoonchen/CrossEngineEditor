@@ -20,6 +20,9 @@
 #include <QDoubleSpinBox>
 #include <Viewport/EditorViewportWidget.h>
 #include <QTableWidget>
+#include <QTableView>
+#include <AzCore/Console/IConsole.h>
+#include <AzToolsFramework/UI/Logging/TracePrintFLogPanel.h>
 #include <QListWidget>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 #include <AzToolsFramework/UI/PropertyEditor/EntityPropertyEditor.hxx>
@@ -1382,6 +1385,52 @@ namespace CrossEngineEditor
                 Check(count == 44, "frozen menu inventory");
                 Check(found == 43 && !manager->IsActionRegistered("o3de.action.help.documentation.gamelift"),
                     "all actions except the upstream unregistered GameLift link");
+                auto* console = window.DockContent("ConsoleDock");
+                auto* command = console ? console->findChild<QLineEdit*>("ConsoleInput") : nullptr;
+                auto* service = AZ::Interface<AZ::IConsole>::Get();
+                Check(command && command->isEnabled() && service, "AZ console command service");
+                if (command && service)
+                {
+                    static int executed = 0;
+                    executed = 0;
+                    AZ::ConsoleFunctor<void, false> functor(*service, "cee_probe_command", "test command",
+                        AZ::ConsoleFunctorFlags::Null, AZ::TypeId::CreateNull(), [](const AZ::ConsoleCommandContainer&) { ++executed; });
+                    auto key = [command](int code)
+                    {
+                        QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
+                        QApplication::sendEvent(command, &event);
+                    };
+                    command->setText("cee_probe_comm");
+                    key(Qt::Key_Tab);
+                    Check(command->text().trimmed() == "cee_probe_command", "command completion");
+                    key(Qt::Key_Return);
+                    key(Qt::Key_Up);
+                    Check(executed == 1 && command->text() == "cee_probe_command", "execute once and read history");
+                    key(Qt::Key_Down);
+                    Check(command->text().isEmpty(), "history returns to draft");
+                }
+                auto* reportAction = internal->GetAction("o3de.action.game.debugging.errorDialog");
+                reportAction->trigger();
+                auto* report = window.DockContent("ErrorReportDock");
+                using namespace AzToolsFramework::LogPanel;
+                auto* tab = report ? report->findChild<AZTracePrintFLogTab*>() : nullptr;
+                auto* filter = report ? report->findChild<QLineEdit*>("LogFilter") : nullptr;
+                Check(tab && filter, "report pane with live filter");
+                if (tab && filter)
+                {
+                    tab->OnWarning("Test", "CEE warning one");
+                    tab->OnWarning("Test", "CEE warning two");
+                    QMetaObject::invokeMethod(tab, "DrainMessages", Qt::DirectConnection);
+                    auto* view = tab->GetLogView();
+                    int size = view->model()->rowCount();
+                    filter->setText("warning TWO");
+                    Check(size >= 2 && view->isRowHidden(size - 2) && !view->isRowHidden(size - 1), "report search");
+                    filter->clear();
+                    Check(size >= 2 && !view->isRowHidden(size - 2), "report search reset");
+                    window.GetPaneRegistry().Dock("ErrorReportDock")->toggleView(false);
+                    reportAction->trigger();
+                    Check(window.DockContent("ErrorReportDock") == report, "report reopens");
+                }
                 auto* play = internal->GetAction("o3de.action.game.play");
                 auto* playBar = window.findChild<QToolBar*>("PlayControlsToolBar");
                 Check(play && !play->isEnabled() && !play->toolTip().isEmpty() && playBar && playBar->actions().count(play) == 1,

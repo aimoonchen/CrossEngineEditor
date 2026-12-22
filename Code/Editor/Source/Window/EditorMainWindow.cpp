@@ -56,7 +56,7 @@
 #include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorMenuIdentifiers.h>
 #include <AzToolsFramework/Entity/PrefabEditorEntityOwnershipInterface.h>
 #include <AzToolsFramework/UI/UICore/QTreeViewStateSaver.hxx>
-#include <AzToolsFramework/UI/Logging/TracePrintFLogPanel.h>
+#include <Window/EditorConsole.h>
 #include <AzToolsFramework/UI/Notifications/ToastBus.h>
 #include <AzToolsFramework/UI/Notifications/ToastNotificationsView.h>
 #include <AzToolsFramework/UI/Outliner/EntityOutlinerWidget.hxx>
@@ -247,29 +247,6 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::RegisterBuiltInPanes(CeeAssetBrowserService& assets)
     {
-        // Console (rbfx_migration.md §3.4): the official trace log panel. A fresh panel has no
-        // tabs (editor_polish.md F1) - seed it like the official host does (AssetProcessor
-        // MainWindow.cpp:518,1851): stable settings id, load the persisted layout, else two
-        // default tabs. BaseLogPanel's ctor requires a parent WITH a layout
-        // (pParent->layout(), LogPanel_Panel.cpp:105) - a parentless construction crashes, so
-        // the panel sits in a margin-less host widget the dock takes.
-        auto consoleFactory = [] -> QWidget*
-        {
-            auto* host = new QWidget();
-            auto* layout = new QVBoxLayout(host);
-            layout->setContentsMargins(0, 0, 0, 0);
-            layout->setSpacing(0);
-            auto* console = new AzToolsFramework::LogPanel::TracePrintFLogPanel(host);
-            console->SetStorageID(AZ_CRC_CE("CEE::Console"));
-            if (!console->LoadState())
-            {
-                using AzToolsFramework::LogPanel::TabSettings;
-                console->AddLogTab(TabSettings("All output", "", "", true, true, true, false));
-                console->AddLogTab(TabSettings("Warnings+Errors", "", "", false, true, true, false));
-            }
-            return host;
-        };
-
         // ViewPane registry (editor_polish.md P1-14 / D6): every tool panel registers name (the
         // ADS restore key), category and factory here; Tools-menu actions and View toggles
         // enumerate from it. The viewport stays the central dock, so it is not a pane.
@@ -337,7 +314,9 @@ namespace CrossEngineEditor
             }, true, {}, false, browserOptions });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockConsole), QStringLiteral("Console"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 500,
-                                      consoleFactory, true, QString::fromLatin1(k_dockAssetBrowser) });
+                                      CreateEditorConsole, true, QString::fromLatin1(k_dockAssetBrowser) });
+        m_paneRegistry.RegisterPane({ "ErrorReportDock", tr("Error Report"), "Core", Qt::BottomDockWidgetArea, 510,
+            [this] { return CreateErrorReport(DockContent(k_dockConsole)); }, false, QString::fromLatin1(k_dockConsole) });
 
         // Material Inspector dock (material_migration.md §6.5).
         auto materialInspectorFactory = [this] -> QWidget*

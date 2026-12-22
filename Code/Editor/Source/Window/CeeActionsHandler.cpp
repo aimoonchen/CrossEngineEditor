@@ -500,6 +500,9 @@ namespace CrossEngineEditor
         });
         m_actionManagerInterface->AddActionToUpdater(AZStd::string(CeeActions::SelectionUpdater), "o3de.action.entity.rename");
 
+        RegisterMainWindowAction("o3de.action.game.debugging.errorDialog", "Error Report", "Review and copy recent warnings and errors",
+            [mainWindow] { mainWindow->OpenViewPane("ErrorReportDock"); });
+
         struct Unavailable { const char* id; const char* name; const char* reason; };
         const Unavailable unavailable[] = {
             { "o3de.action.file.newComponent", "New Component", "Requires the component creation wizard." },
@@ -515,7 +518,6 @@ namespace CrossEngineEditor
             { "o3de.action.game.movePlayerAndCameraSeparately", "Move Player and Camera Separately", "Requires an active player." },
             { "o3de.action.game.audio.stopAllSounds", "Stop All Sounds", "No audio service is connected." },
             { "o3de.action.game.audio.refresh", "Refresh", "No audio service is connected." },
-            { "o3de.action.game.debugging.errorDialog", "Error Report", "The report view is unavailable." },
             { "o3de.action.game.debugging.toolboxMacros", "Configure Toolbox Macros...", "No macro service is connected." },
             { "o3de.action.tools.luaEditor", "Lua Editor", "No Lua editor is configured." },
         };

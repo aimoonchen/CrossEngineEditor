@@ -24,7 +24,7 @@ o3de.action.game.simulate,disabled,No simulation service is connected.
 o3de.action.game.movePlayerAndCameraSeparately,disabled,Requires an active player.
 o3de.action.game.audio.stopAllSounds,disabled,No audio service is connected.
 o3de.action.game.audio.refresh,disabled,No audio service is connected.
-o3de.action.game.debugging.errorDialog,pending-disabled,The report view is unavailable.
+o3de.action.game.debugging.errorDialog,bound,Search and copy host warnings and errors.
 o3de.action.game.debugging.toolboxMacros,disabled,No macro service is connected.
 o3de.action.tools.luaEditor,disabled,No Lua editor is configured.
 o3de.action.layout.componentEntityLayout,bound,

@@ -14,6 +14,8 @@ set(FILES
     Source/Application/EditorPaths.h
     Source/Application/EditorPaths.cpp
     Source/Application/CeeAssetBrowserService.h
+    Source/Window/EditorConsole.h
+    Source/Window/EditorConsole.cpp
     Source/Application/SceneHistory.cpp
     Source/Application/CeeAssetBrowserService.cpp
     Source/BackendAPI/EngineSession.h
