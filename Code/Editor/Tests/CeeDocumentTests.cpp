@@ -3126,6 +3126,7 @@ namespace CrossEngineEditor
                             floating->setGeometry(QRect(screens[1]->availableGeometry().center() - QPoint(180, 160), QSize(360, 320)));
                             settle();
                             Check(floating->screen() == screens[1], "Inspector on secondary before simulated removal");
+                            const auto primaryWork = screens[0]->availableGeometry();
                             PaneLayout::EnsureReachable(*manager, screens[1]);
                             settle();
                             for (auto* top : {host, floating})
@@ -3135,10 +3136,30 @@ namespace CrossEngineEditor
                                 Check(top->screen() == screens[0] && visible.top() == frame.top() && visible.width() >= 48 &&
                                     visible.height() >= 24, "host and floating title reachable after simulated screen loss");
                             }
+                            // A second recovery with only the right-hand buttons visible.
+                            floating->move(primaryWork.left() + 64 - floating->frameGeometry().width(), primaryWork.center().y());
+                            settle();
+                            const auto strip = floating->frameGeometry().intersected(primaryWork);
+                            qInfo("Inspector before recovery: %d pixels of the caption visible", strip.width());
+                            Check(strip.width() >= 48 && strip.width() < 100, "reproduce clipped floating caption");
+                            PaneLayout::EnsureReachable(*manager, screens[1]);
+                            settle();
                             QApplication::setActiveWindow(host);
                             window.setFocus();
                             Check(surface->devicePixelRatio() == screens[0]->devicePixelRatio() && QApplication::focusWidget() == &window,
                                 "focus and input mapping return to primary");
+                            const auto frame = floating->frameGeometry();
+                            Check(primaryWork.contains(frame.center()), "recovered floating content on remaining screen");
+                            const auto surfaceHandle = reinterpret_cast<HWND>(surface->winId());
+                            RECT client{};
+                            const auto pixels = surface->size() * surface->devicePixelRatio();
+                            Check(GetClientRect(surfaceHandle, &client) && qAbs(client.right - pixels.width()) <= 1 &&
+                                qAbs(client.bottom - pixels.height()) <= 1, "recovered HWND matches the viewport physical extent");
+                            qInfo("Recovered %s DPR %.2f surface %ldx%ld, float %d,%d %dx%d",
+                                qPrintable(host->screen()->name()), surface->devicePixelRatio(), client.right, client.bottom,
+                                frame.x(), frame.y(), frame.width(), frame.height());
+                            ViewportInput(window, nodes().front()->GetEntityId());
+                            Check(mirror.CaptureScene() == empty, "post-recovery picking, dragging and undo on primary");
                             Check(host->grab().save(QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("recovered.png")),
                                 "capture recovered host");
                         }

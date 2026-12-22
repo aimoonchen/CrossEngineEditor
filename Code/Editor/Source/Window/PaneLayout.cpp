@@ -11,6 +11,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSettings>
+#include <QStyle>
 #include <QTimer>
 #include <QWindow>
 #include <QXmlStreamReader>
@@ -217,19 +218,32 @@ namespace CrossEngineEditor
         void MakeReachable(QWidget* window, const QList<QScreen*>& screens)
         {
             const auto frame = window->frameGeometry();
+            // A few caption buttons can intersect a work area even when the
+            // entire draggable part and most of the tool are on a lost screen.
+            QScreen* destination = screens.value(0);
+            int bestWidth = 0;
+            const int caption = window->style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, window);
+            const int grabWidth = qMin(frame.width(), 48 + 3 * caption);
             for (auto* screen : screens)
             {
                 const auto visible = screen->availableGeometry().intersected(frame);
-                if (visible.width() >= 48 && visible.top() == frame.top() && visible.height() >= 24)
+                if (visible.width() >= grabWidth && visible.top() == frame.top() &&
+                    visible.height() >= 24 && screens.contains(window->screen()))
                 {
                     return;
                 }
+                if (visible.width() > bestWidth && visible.height() > 0)
+                {
+                    destination = screen;
+                    bestWidth = visible.width();
+                }
             }
-            if (auto* screen = screens.value(0))
+            if (destination)
             {
-                const QRect bounds = screen->availableGeometry();
-                window->resize(window->size().boundedTo(bounds.size()));
-                window->move(bounds.center() - window->rect().center());
+                const QRect bounds = destination->availableGeometry();
+                const QSize decoration = frame.size() - window->size();
+                window->resize(window->size().boundedTo(bounds.size() - decoration));
+                window->move(bounds.center() - QRect(QPoint(), window->frameGeometry().size()).center());
             }
         }
 
@@ -263,6 +277,20 @@ namespace CrossEngineEditor
         {
             EnsureReachable(manager, screen);
         });
+        // The work area can also shrink in place (taskbar, scale or resolution).
+        // Wait for Qt to update the native frames before checking their positions.
+        const auto watch = [&manager](QScreen* screen)
+        {
+            QObject::connect(screen, &QScreen::availableGeometryChanged, &manager, [&manager]
+            {
+                EnsureReachable(manager);
+            }, Qt::QueuedConnection);
+        };
+        for (auto* screen : QGuiApplication::screens())
+        {
+            watch(screen);
+        }
+        QObject::connect(qGuiApp, &QGuiApplication::screenAdded, &manager, watch);
     }
 
     void PaneLayout::EnsureReachable(ads::CDockManager& manager, QScreen* removed)
