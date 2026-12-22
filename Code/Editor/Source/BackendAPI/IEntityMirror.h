@@ -108,6 +108,12 @@ namespace CrossEngineEditor
         //! or the format isn't supported). Default: unsupported (returns false).
         // Only editor-owned levels may ever serialize the prefab shell. Native
         // scenes without an open filter are selected at process startup.
+        // Optional lossless native replay. Keys and ordering must survive restore.
+        using Snapshot = AZStd::vector<char>;
+        virtual Snapshot CaptureScene() { return {}; }
+        virtual bool RestoreScene(const Snapshot&) { return false; }
+        virtual bool CanRenameObject() const { return false; }
+
         virtual bool UsesEditorPrefab() const { return false; }
         virtual const char* GetSceneFileFilter() const { return nullptr; }
         virtual bool OpenScene(const AZStd::string& /*path*/) { return false; } // empty = new

@@ -210,10 +210,16 @@ namespace CrossEngineEditor
         // mark the scene dirty here (P2 dirty tracking).
         if (m_mirrorBridge)
         {
+            m_mirrorBridge->SetHistoryCallback([this](bool changed)
+            {
+                changed ? MarkSceneDirty() : ClearSceneDirty();
+                RefreshHistoryActions();
+            });
             m_mirrorBridge->SetRefreshCallback([this] { RefreshFromEngineKeepingState(); });
             m_mirrorBridge->SetDirtyCallback([this]
             {
                 MarkSceneDirty();
+                RefreshHistoryActions();
             });
         }
     }
@@ -230,6 +236,7 @@ namespace CrossEngineEditor
         // would otherwise call a dead window - review round 1, R3).
         if (m_mirrorBridge)
         {
+            m_mirrorBridge->SetHistoryCallback({});
             m_mirrorBridge->SetRefreshCallback({});
             m_mirrorBridge->SetDirtyCallback({});
         }
@@ -630,6 +637,13 @@ namespace CrossEngineEditor
 
     // ------------------------------------------------------- entity operations
 
+    bool EditorMainWindow::CanRenameEntity(AZ::EntityId id) const
+    {
+        auto* backend = AZ::Interface<IEngineBackend>::Get();
+        return backend && id.IsValid() && m_mirrorBridge && !HasPendingCreate() &&
+            backend->GetEntityMirror().CanRenameObject() && m_mirrorBridge->Key(id).has_value();
+    }
+
     bool EditorMainWindow::CanCreateEntity() const
     {
         auto* backend = AZ::Interface<IEngineBackend>::Get();
@@ -664,6 +678,7 @@ namespace CrossEngineEditor
         ObjectSpec spec;
         spec.m_typeId = type;
         spec.m_transform = AZ::Transform::CreateTranslation(local);
+        statusBar()->clearMessage();
         const auto result = m_mirrorBridge->Create(AZStd::move(spec), parent);
         if (result.m_status != CreateStatus::Created)
         {
@@ -703,6 +718,7 @@ namespace CrossEngineEditor
                 roots.push_back(id);
             }
         }
+        m_mirrorBridge->BeforeEdit("Delete");
         int removed = 0;
         for (auto id : roots)
         {
@@ -713,9 +729,9 @@ namespace CrossEngineEditor
         }
         if (removed)
         {
-            MarkSceneDirty();
             RefreshFromEngineKeepingState();
         }
+        m_mirrorBridge->CommitEdit(removed != 0);
         if (removed != static_cast<int>(roots.size()))
         {
             statusBar()->showMessage(tr("Deleted %1 of %2 selected subtrees.").arg(removed).arg(roots.size()), 5000);
@@ -967,7 +983,7 @@ namespace CrossEngineEditor
             }
             if (ConfirmSceneReplacement() && mirror.OpenScene({}))
             {
-                m_mirrorBridge->ResetDocument();
+                m_mirrorBridge->ResetDocument(true);
                 RefreshFromEngineKeepingState();
                 m_nativeSavePath.clear();
                 SetSceneDocument({});
@@ -1039,6 +1055,7 @@ namespace CrossEngineEditor
                 SetSceneDocument(target);
                 RecordRecentFile(target);
             }
+            m_mirrorBridge->MarkSaved();
             ClearSceneDirty();
             return true;
         }
@@ -1138,7 +1155,7 @@ namespace CrossEngineEditor
             const auto* document = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(m_activeDocumentId);
             return document && (redo ? document->CanRedo() : document->CanUndo());
         }
-        return false;
+        return m_editTarget == EditTarget::Scene && m_mirrorBridge && m_mirrorBridge->CanReplay(redo);
     }
 
     void EditorMainWindow::EditHistory(bool redo)
@@ -1155,6 +1172,10 @@ namespace CrossEngineEditor
         {
             auto* document = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(m_activeDocumentId);
             redo ? document->Redo() : document->Undo();
+        }
+        else if (!m_mirrorBridge->Replay(redo))
+        {
+            statusBar()->showMessage(tr("The native scene no longer matches its undo history. History was cleared."), 8000);
         }
         RefreshHistoryActions();
     }

@@ -25,6 +25,7 @@ namespace CrossEngineEditor
 {
     EntityMirrorBridge::EntityMirrorBridge()
     {
+        AZ::EntitySystemBus::Handler::BusConnect();
         AzToolsFramework::EditorTransformChangeNotificationBus::Handler::BusConnect();
         AzToolsFramework::ToolsApplicationNotificationBus::Handler::BusConnect();
     }
@@ -34,6 +35,7 @@ namespace CrossEngineEditor
         AzToolsFramework::PropertyEditorEntityChangeNotificationBus::MultiHandler::BusDisconnect();
         AzToolsFramework::ToolsApplicationNotificationBus::Handler::BusDisconnect();
         AzToolsFramework::EditorTransformChangeNotificationBus::Handler::BusDisconnect();
+        AZ::EntitySystemBus::Handler::BusDisconnect();
     }
 
     IEngineBackend* EntityMirrorBridge::GetBackend() const
@@ -240,24 +242,24 @@ namespace CrossEngineEditor
                 return CreateResult::Reject("The requested parent is not in the current scene.");
             }
         }
+        BeforeEdit("Create");
         auto result = GetBackend()->GetEntityMirror().CreateObject(spec);
         if (result.m_status == CreateStatus::Rejected)
         {
+            CommitEdit(false);
             return result;
         }
         m_pending = result.m_key;
         m_pendingParent = spec.m_parent;
-        if (m_dirtyCallback)
-        {
-            m_dirtyCallback();
-        }
         if (!RetryPendingCreate())
         {
+            CommitEdit(true);
             result.m_entity = AZ::EntityId{};
             result.m_status = CreateStatus::CreatedPendingMirror;
             result.m_error = "Native object created. Retry scene synchronization before editing.";
             return result;
         }
+        CommitEdit(true);
         result.m_entity = Resolve(result.m_key);
         result.m_status = CreateStatus::Created;
         return result;
@@ -318,6 +320,7 @@ namespace CrossEngineEditor
             return;
         }
         IEntityMirror& mirror = backend->GetEntityMirror();
+        BeforeEdit("Transform");
         bool editedMirror = false;
         for (const AZ::EntityId entityId : entityIds)
         {
@@ -336,10 +339,7 @@ namespace CrossEngineEditor
             editedMirror |= result == EditResult::Changed;
         }
 
-        if (editedMirror && m_dirtyCallback)
-        {
-            m_dirtyCallback();
-        }
+        CommitEdit(editedMirror);
     }
 
     void EntityMirrorBridge::OnEntityComponentPropertyChanged(AZ::ComponentId componentId)
@@ -374,14 +374,12 @@ namespace CrossEngineEditor
         {
             return;
         }
+        BeforeEdit("Property");
         m_syncing = true;
         const auto result = backend->GetEntityMirror().OnEditorPropertyChanged(entityId);
         m_syncing = false;
         AZ_Warning("CrossEngineEditor", result != EditResult::Rejected, "Native property edit rejected.");
-        if (result == EditResult::Changed && m_dirtyCallback)
-        {
-            m_dirtyCallback();
-        }
+        CommitEdit(result == EditResult::Changed);
     }
 
     void EntityMirrorBridge::AfterEntitySelectionChanged(

@@ -19,6 +19,8 @@
 #include <Framework/EngineProperty.h>
 
 #include <BackendAPI/IEntityMirror.h>
+#include <AzCore/Component/EntityBus.h>
+#include <AzToolsFramework/Undo/UndoSystem.h>
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzToolsFramework/API/ToolsApplicationAPI.h>
 #include <AzToolsFramework/Entity/EditorEntityTransformBus.h>
@@ -29,7 +31,8 @@ namespace CrossEngineEditor
     class IEngineBackend;
 
     class EntityMirrorBridge final
-        : private AzToolsFramework::EditorTransformChangeNotificationBus::Handler
+        : private AZ::EntitySystemBus::Handler
+        , private AzToolsFramework::EditorTransformChangeNotificationBus::Handler
         , private AzToolsFramework::PropertyEditorEntityChangeNotificationBus::MultiHandler
         , private AzToolsFramework::ToolsApplicationNotificationBus::Handler
     {
@@ -63,7 +66,13 @@ namespace CrossEngineEditor
         AZStd::optional<AZ::u64> Key(AZ::EntityId entity) const;
         bool HasPendingCreate() const { return m_pending.has_value(); }
         bool RetryPendingCreate();
-        void ResetDocument() { m_pending.reset(); }
+        void ResetDocument(bool unsaved = false);
+        void MarkSaved();
+        bool CanReplay(bool redo) const;
+        bool Replay(bool redo);
+        void BeforeEdit(const char* label);
+        void CommitEdit(bool changed);
+        void SetHistoryCallback(AZStd::function<void(bool)> callback) { m_historyCallback = AZStd::move(callback); }
         void SetRefreshCallback(AZStd::function<void()> callback) { m_refresh = AZStd::move(callback); }
         void SpawnAssetAtOrigin(const AZStd::string& assetPath);
 
@@ -80,6 +89,29 @@ namespace CrossEngineEditor
         }
 
     private:
+        struct State
+        {
+            IEntityMirror::Snapshot m_scene;
+            AZStd::vector<AZ::u64> m_selection;
+        };
+        class SceneCommand;
+        State Capture() const;
+        bool Restore(const State& target);
+        void OnBeginUndo(const char* label) override;
+        void OnEndUndo(const char*, bool) override;
+        void OnEntityNameChanged(const AZ::EntityId& id, const AZStd::string& value) override;
+        void FinishEdit();
+        AzToolsFramework::UndoSystem::UndoStack m_history{ nullptr };
+        AZStd::function<void(bool)> m_historyCallback;
+        AZStd::optional<State> m_before;
+        AZStd::string m_label;
+        bool m_batch = false;
+        bool m_changed = false;
+        bool m_unsaved = false;
+        bool m_replaying = false;
+        bool m_replayOk = false;
+        AZ::u64 m_generation = 0;
+
         // EditorTransformChangeNotificationBus::Handler...
         void OnEntityTransformChanged(const AzToolsFramework::EntityIdList& entityIds) override;
 

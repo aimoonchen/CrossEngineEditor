@@ -22,6 +22,7 @@
 
 #include <BackendAPI/IEngineBackend.h>
 #include <AzToolsFramework/Entity/EditorEntityContextBus.h>
+#include <AzToolsFramework/UI/Outliner/EntityOutlinerRequestBus.h>
 #include <AzQtComponents/Components/StyleManager.h>
 #include <Viewport/GizmoManager.h>
 #include <QApplication>
@@ -469,6 +470,27 @@ namespace CrossEngineEditor
                 });
         }
 
+        auto renameTarget = []()
+        {
+            AzToolsFramework::EntityIdList selection;
+            AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
+                selection, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
+            return selection.size() == 1 ? selection.front() : AZ::EntityId{};
+        };
+        RegisterMainWindowAction("o3de.action.entity.rename", "Rename", "Requires a single node with a writable native name.",
+            [mainWindow, renameTarget]
+            {
+                const auto id = renameTarget();
+                mainWindow->OpenViewPane("OutlinerDock");
+                AzToolsFramework::EntityOutlinerRequestBus::Broadcast(
+                    &AzToolsFramework::EntityOutlinerRequests::TriggerRenameEntityUi, id);
+            }, "F2");
+        m_actionManagerInterface->InstallEnabledStateCallback("o3de.action.entity.rename", [mainWindow, renameTarget]
+        {
+            return mainWindow->CanRenameEntity(renameTarget());
+        });
+        m_actionManagerInterface->AddActionToUpdater(AZStd::string(CeeActions::SelectionUpdater), "o3de.action.entity.rename");
+
         struct Unavailable { const char* id; const char* name; const char* reason; };
         const Unavailable unavailable[] = {
             { "o3de.action.file.newComponent", "New Component", "Requires the component creation wizard." },
@@ -487,7 +509,6 @@ namespace CrossEngineEditor
             { "o3de.action.game.debugging.errorDialog", "Error Report", "The report view is unavailable." },
             { "o3de.action.game.debugging.toolboxMacros", "Configure Toolbox Macros...", "No macro service is connected." },
             { "o3de.action.tools.luaEditor", "Lua Editor", "No Lua editor is configured." },
-            { "o3de.action.entity.rename", "Rename", "Rename requires a writable native name." }
         };
         for (const auto& item : unavailable)
         {

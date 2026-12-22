@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+#include <Application/EntityMirrorBridge.h>
+#include <BackendAPI/IEngineBackend.h>
+#include <Framework/EngineNodeComponent.h>
+#include <AzCore/Component/ComponentApplicationBus.h>
+#include <AzCore/Component/Entity.h>
+#include <AzCore/Debug/Trace.h>
+
+namespace CrossEngineEditor
+{
+    // Native products include the complete hierarchy, persistent keys, local
+    // transforms and property values. Never replay an editor entity snapshot.
+    class EntityMirrorBridge::SceneCommand final : public AzToolsFramework::UndoSystem::URSequencePoint
+    {
+    public:
+        AZ_CLASS_ALLOCATOR(SceneCommand, AZ::SystemAllocator);
+
+        SceneCommand(EntityMirrorBridge& bridge, State before, State after)
+            : URSequencePoint(bridge.m_label)
+            , m_bridge(bridge)
+            , m_generation(bridge.m_generation)
+            , m_before(AZStd::move(before))
+            , m_after(AZStd::move(after))
+        {
+        }
+
+        bool Changed() const override { return m_before.m_scene != m_after.m_scene; }
+        void Undo() override { Apply(m_after, m_before); }
+        void Redo() override { Apply(m_before, m_after); }
+
+    private:
+        void Apply(const State& expected, const State& target)
+        {
+            if (m_generation != m_bridge.m_generation || m_bridge.Capture().m_scene != expected.m_scene)
+            {
+                return;
+            }
+            m_bridge.m_replayOk = m_bridge.Restore(target);
+            if (!m_bridge.m_replayOk && !m_bridge.Restore(expected))
+            {
+                AZ_Warning("CrossEngineEditor", false, "Native undo rollback failed. Inspect the scene before saving.");
+            }
+        }
+
+        EntityMirrorBridge& m_bridge;
+        AZ::u64 m_generation;
+        State m_before;
+        State m_after;
+    };
+
+    EntityMirrorBridge::State EntityMirrorBridge::Capture() const
+    {
+        State state;
+        state.m_scene = GetBackend()->GetEntityMirror().CaptureScene();
+        if (!state.m_scene.empty())
+        {
+            AzToolsFramework::EntityIdList selection;
+            AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
+                selection, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
+            for (auto id : selection)
+            {
+                if (auto key = Key(id))
+                {
+                    state.m_selection.push_back(*key);
+                }
+            }
+        }
+        return state;
+    }
+
+    bool EntityMirrorBridge::Restore(const State& target)
+    {
+        auto& mirror = GetBackend()->GetEntityMirror();
+        if (!mirror.RestoreScene(target.m_scene) || mirror.CaptureScene() != target.m_scene)
+        {
+            return false;
+        }
+        RefreshFromEngine();
+        AzToolsFramework::EntityIdList selection;
+        for (auto key : target.m_selection)
+        {
+            auto id = Resolve(key);
+            if (!id.IsValid())
+            {
+                return false;
+            }
+            selection.push_back(id);
+        }
+        AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
+            &AzToolsFramework::ToolsApplicationRequests::SetSelectedEntities, selection);
+        return true;
+    }
+
+    void EntityMirrorBridge::ResetDocument(bool unsaved)
+    {
+        ++m_generation;
+        m_pending.reset();
+        m_history.Reset();
+        m_before.reset();
+        m_changed = false;
+        m_unsaved = unsaved;
+        if (m_historyCallback)
+        {
+            m_historyCallback(unsaved);
+        }
+    }
+
+    void EntityMirrorBridge::MarkSaved()
+    {
+        m_history.SetClean();
+        m_unsaved = false;
+    }
+
+    bool EntityMirrorBridge::CanReplay(bool redo) const
+    {
+        return !m_syncing && !m_pending && !m_batch && !m_replaying && GetBackend() &&
+            (redo ? m_history.CanRedo() : m_history.CanUndo());
+    }
+
+    bool EntityMirrorBridge::Replay(bool redo)
+    {
+        if (!CanReplay(redo))
+        {
+            return false;
+        }
+        m_replaying = true;
+        m_replayOk = false;
+        redo ? m_history.Redo() : m_history.Undo();
+        m_replaying = false;
+        // UndoStack moves its cursor even if the void callback failed. Only
+        // invalidate after returning from it, when the command is no longer live.
+        if (!m_replayOk)
+        {
+            ResetDocument(true);
+            return false;
+        }
+        if (m_historyCallback)
+        {
+            m_historyCallback(m_unsaved || !m_history.IsClean());
+        }
+        return true;
+    }
+
+    void EntityMirrorBridge::OnBeginUndo(const char* label)
+    {
+        if (!m_syncing && !m_replaying && !m_batch)
+        {
+            m_batch = true;
+            m_label = label ? label : "Edit";
+        }
+    }
+
+    void EntityMirrorBridge::OnEndUndo(const char*, bool)
+    {
+        if (!m_syncing && !m_replaying && m_batch)
+        {
+            m_batch = false;
+            FinishEdit();
+        }
+    }
+
+    void EntityMirrorBridge::BeforeEdit(const char* label)
+    {
+        if (!m_before && !m_replaying && !m_syncing)
+        {
+            if (!m_batch)
+            {
+                m_label = label;
+            }
+            m_before = Capture();
+        }
+    }
+
+    void EntityMirrorBridge::CommitEdit(bool changed)
+    {
+        m_changed |= changed;
+        if (!m_batch)
+        {
+            FinishEdit();
+        }
+    }
+
+    void EntityMirrorBridge::FinishEdit()
+    {
+        if (!m_changed)
+        {
+            m_before.reset();
+            return;
+        }
+        m_changed = false;
+        auto before = AZStd::move(m_before);
+        m_before.reset();
+        auto after = Capture();
+        if (!m_pending && before && !before->m_scene.empty() && !after.m_scene.empty())
+        {
+            if (before->m_scene == after.m_scene)
+            {
+                return;
+            }
+            m_history.Post(aznew SceneCommand(*this, AZStd::move(*before), AZStd::move(after)));
+        }
+        else
+        {
+            m_history.Reset();
+            m_unsaved = true;
+        }
+        if (m_dirtyCallback)
+        {
+            m_dirtyCallback();
+        }
+    }
+
+    void EntityMirrorBridge::OnEntityNameChanged(const AZ::EntityId& id, const AZStd::string& value)
+    {
+        if (m_syncing || m_replaying || m_pending || !GetBackend() || !GetBackend()->GetEntityMirror().CanRenameObject() || !Key(id))
+        {
+            return;
+        }
+        AZ::Entity* entity = nullptr;
+        AZ::ComponentApplicationBus::BroadcastResult(entity, &AZ::ComponentApplicationBus::Events::FindEntity, id);
+        auto* node = entity ? entity->FindComponent<EngineNodeComponent>() : nullptr;
+        auto* name = node ? azrtti_cast<EnginePropertyString*>(node->FindProperty("Name")) : nullptr;
+        if (!name || name->m_value == value)
+        {
+            return;
+        }
+        BeforeEdit("Rename");
+        m_syncing = true;
+        name->m_value = value;
+        const auto result = GetBackend()->GetEntityMirror().OnEditorPropertyChanged(id);
+        m_syncing = false;
+        CommitEdit(result == EditResult::Changed);
+    }
+}

@@ -112,6 +112,7 @@ namespace CrossEngineEditor
             const AZ::Vector3& local = AZ::Vector3::CreateZero(), const AZStd::string& type = {});
         AZ::EntityId CreateUnderSelection(const AZStd::string& type = {});
         bool CanCreateEntity() const;
+        bool CanRenameEntity(AZ::EntityId id) const;
         bool HasPendingCreate() const;
         void RetryPendingCreate();
         void DeleteSelection();

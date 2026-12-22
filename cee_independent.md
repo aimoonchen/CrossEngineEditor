@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。B2 前置实验 `3594809`。A6 依赖契约检查通过。A6 契约检查 `dbccef1`。变换和属性结果、Luban 两进程编辑与保存重读通过。A6 写回与镜像修复 `22c77a8`。A7 自动回归 Null 11/11、原生 12/12、搬迁、依赖、Luban 冒烟通过。 |
-| 进行中与下一步 | B1/B2 正在改 EntityMirrorBridge、SceneHistory、LubanBackend、窗口和 CeeDocumentTests；先跑 sandbox_luban，随后补齐复制粘贴和换父。 |
-| 验证证据与阻塞 | A7 尚未签收。真实 Outliner 操作、延迟失败保护、主题与多屏对照等仍待验证。自动报告见 6.3。 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。B2 前置实验 `3594809`。A6 依赖契约检查通过。A6 契约检查 `dbccef1`。变换和属性结果、Luban 两进程编辑与保存重读通过。A6 写回与镜像修复 `22c77a8`。A7 自动回归 Null 11/11、原生 12/12、搬迁、依赖、Luban 冒烟通过。自动报告 `8f1151c`。B1 Luban 属性、改名、变换及共用的创建删除回放自动检查通过。 |
+| 进行中与下一步 | B2 接入 Luban 子树剪贴板、换父验证。B3 首选项、视口、控制台与工具仍待推进。 |
+| 验证证据与阻塞 | A7 仍缺人工和异常路径。B1 仅对 Luban 可保持身份的场景开放，使用完整场景快照，内存开销随场景和历史长度增长。见 6.3。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**B1 原生撤销与保存点**　2026-12-22。核对 UndoSystem、ToolsApplication 根批次通知与 Luban Load/Bake。使用 URSequencePoint 和独立场景 UndoStack 保存编辑前后的完整原生产品及所选持久键。每次回放校验文档代次与产品，失败先尝试还原，在回调外废止失效历史。只对提供无损恢复的后端生成命令。菜单复用焦点路由，F2 通过 Outliner 请求进入改名。按 6.2 增量构建并运行 sandbox_luban，首次业务断言通过但捕获派生类分配器大小断言，`build/sandbox-native/evidence/B1/history-test.log`。SceneCommand 单独声明分配器后重建，`allocator-test.log` 1/1，包含连退连进、4 次预览合并、批次还原不入栈、改名分支、布尔与局部值、父子去重删除及反复恢复、保存点、切场景和独立重读。Null 同步版本（分配器修复前）documents、sandbox_A5、sandbox_A6 3/3，见 `build/sandbox-null/evidence/B1/history-test.log`，两套契约检查 `B1/check.log` 通过。实际手柄 Esc、回放故障注入及大场景开销待验。
 
 **A7 自动回归**　2026-12-22，`22c77a8` 对应的代码，按 6.1、6.2 复用隔离目录。Null 重建、CTest 11/11、依赖及只读搬迁通过，见 `build/sandbox-null/evidence/A6/overlay*.log`。原生 profile 完整链接、CTest 12/12、依赖通过，见 `build/sandbox-native/evidence/A6/overlay.log`、`A6/after.log` 和 `A7/ctest.log`。VS x64 环境执行 `Scripts/cee_smoke_luban.ps1 -Bin build/sandbox-native/bin/profile -Documents`（实际传绝对路径）通过，见 `A7/smoke.log`，从该日志记录的样本另存交互副本，路径见 `A7/manual-copy.txt`。已检查本次 Null A2 首启截图，DPR 1.50，下方 Asset Browser 和 Console 同组，左右面板可见，视口工具栏右端有溢出菜单。与原版相比尚缺视口相机控件、状态栏选中数量等。无游戏运行时，Play 禁用。操作范围见 `Docs/SandboxReview/actions-cee.csv`。A7 未签收，未将进程自动化折算为真实鼠标建子节点、跨屏与原版视觉逐项验收。
 

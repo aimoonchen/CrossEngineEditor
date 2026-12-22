@@ -161,6 +161,17 @@ namespace CrossEngineEditor
         return true;
     }
 
+    IEntityMirror::Snapshot LubanBackend::CaptureScene()
+    {
+        const auto bytes = m_state->m_runtime->Bake();
+        return { bytes.begin(), bytes.end() };
+    }
+
+    bool LubanBackend::RestoreScene(const Snapshot& snapshot)
+    {
+        return m_state->m_runtime->Load({ snapshot.data(), snapshot.size() });
+    }
+
     bool LubanBackend::SaveScene(const AZStd::string& path)
     {
         // A non-empty path may be an autosave. It must not retarget a manual save.

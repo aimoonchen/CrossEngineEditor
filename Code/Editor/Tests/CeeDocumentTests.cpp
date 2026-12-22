@@ -1559,6 +1559,85 @@ namespace CrossEngineEditor
                     PropertyEditorEntityChangeNotificationBus::Event(second,
                         &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
                     Check(!window.IsSceneDirty(), "same values preserve save point");
+
+                    QApplication::setActiveWindow(window.window());
+                    window.setFocus();
+                    auto* actions = AZ::Interface<ActionManagerInternalInterface>::Get();
+                    auto* undo = actions->GetAction("o3de.action.edit.undo");
+                    auto* redo = actions->GetAction("o3de.action.edit.redo");
+                    const auto key = node->GetNodeHandle();
+                    Check(undo->isEnabled() && !redo->isEnabled(), "Luban history enabled at save point");
+                    auto replay = [&](QAction* action)
+                    {
+                        window.setFocus();
+                        Check(action->isEnabled(), "expected a native undo or redo entry");
+                        action->trigger();
+                    };
+                    replay(undo);
+                    auto* previous = find(key);
+                    Check(window.IsSceneDirty() && previous && tm(previous->GetEntityId()).GetTranslation().IsZero() &&
+                        previous->GetEntity()->GetName() == "CEE child", "undo local transform only");
+                    replay(undo);
+                    previous = find(key);
+                    Check(previous && previous->GetEntity()->GetName() == "Node", "undo reflected fields");
+                    replay(undo);
+                    Check(!find(key) && nodes().size() == 4, "undo second child creation");
+                    replay(undo);
+                    Check(!undo->isEnabled() && nodes().size() == 3, "one command per create and edit");
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        replay(redo);
+                    }
+                    Check(!window.IsSceneDirty() && !redo->isEnabled() && find(key), "redo through saved point");
+                    if (!find(key))
+                    {
+                        return;
+                    }
+                    const auto restoredId = find(key)->GetEntityId();
+                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ restoredId });
+                    {
+                        ScopedUndoBatch drag("Move");
+                        for (int step = 1; step <= 4; ++step)
+                        {
+                            AZ::TransformBus::Event(restoredId, &AZ::TransformBus::Events::SetLocalTM,
+                                AZ::Transform::CreateTranslation(expected * static_cast<float>(step + 1)));
+                        }
+                    }
+                    replay(undo);
+                    Check(!window.IsSceneDirty() && find(key) && tm(find(key)->GetEntityId()).GetTranslation().IsClose(expected),
+                        "one batch for four drag updates");
+                    if (!find(key))
+                    {
+                        return;
+                    }
+                    const auto cancelId = find(key)->GetEntityId();
+                    {
+                        ScopedUndoBatch gesture("Cancelled move");
+                        const auto original = tm(cancelId);
+                        AZ::TransformBus::Event(cancelId, &AZ::TransformBus::Events::SetLocalTranslation, AZ::Vector3::CreateAxisX());
+                        AZ::TransformBus::Event(cancelId, &AZ::TransformBus::Events::SetLocalTM, original);
+                    }
+                    Check(!window.IsSceneDirty() && redo->isEnabled(), "cancel keeps save point and redo");
+                    find(key)->GetEntity()->SetName("Renamed");
+                    Check(window.IsSceneDirty() && !redo->isEnabled(), "rename branches after undo");
+                    replay(undo);
+                    Check(!window.IsSceneDirty() && find(key) && find(key)->GetEntity()->GetName() == "CEE child",
+                        "rename undo reaches clean point");
+                    if (!find(key))
+                    {
+                        return;
+                    }
+                    const auto toRemove = find(key)->GetEntityId();
+                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities,
+                        EntityIdList{ parent(toRemove), toRemove });
+                    window.DeleteSelection();
+                    Check(nodes().size() == 3 && !find(key), "selected subtree removed once");
+                    replay(undo);
+                    Check(!window.IsSceneDirty() && find(key) && nodes().size() == 5, "restore subtree and original key");
+                    replay(redo);
+                    Check(!find(key) && nodes().size() == 3, "repeat native subtree delete");
+                    replay(undo);
+                    Check(window.SaveLevel(), "save restored subtree for a second process");
                 }
                 auto* child = find(data.value("child").toULongLong());
                 auto* owner = find(data.value("parent").toULongLong());
@@ -1569,6 +1648,12 @@ namespace CrossEngineEditor
                     auto* disabled = azrtti_cast<EnginePropertyBool*>(child->FindProperty("Disabled"));
                     Check(child->GetEntity()->GetName() == "CEE child" && disabled && disabled->m_value &&
                         tm(child->GetEntityId()).GetTranslation().IsClose(expected), "native name, disabled and local transform");
+                }
+                if (!readBack && !window.IsSceneDirty())
+                {
+                    window.NewLevel();
+                    Check(nodes().size() == 1 && !window.CanEditHistory(false) && !window.CanEditHistory(true),
+                        "new Luban scene invalidates document history");
                 }
             }
 
