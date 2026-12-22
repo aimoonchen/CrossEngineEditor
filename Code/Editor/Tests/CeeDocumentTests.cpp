@@ -82,6 +82,7 @@
 #include <QCloseEvent>
 #include <BackendAPI/IEngineBackend.h>
 #include <BackendAPI/EngineSession.h>
+#include <BackendAPI/ISceneRenderer.h>
 #include <Application/EntityMirrorBridge.h>
 #include <MaterialEditor/CeeMaterialPreviewPanel.h>
 #include <BackendAPI/IEntityMirror.h>
@@ -1804,6 +1805,60 @@ namespace CrossEngineEditor
                     "mouse drag constrained to X and snapped to grid");
                 Check(window.CanEditHistory(false) && window.IsSceneDirty(), "mouse drag committed");
                 Check(snapshots && snapshots->GetTop() == beforeDrag, "no duplicate AZ entity snapshot for a native drag");
+                if (qEnvironmentVariableIntValue("CEE_LUBAN_STRESS") == 1)
+                {
+                    auto* backend = AZ::Interface<IEngineBackend>::Get();
+                    const auto changed = backend->GetEntityMirror().CaptureScene();
+                    const auto screens = QGuiApplication::screens();
+                    auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
+                    Check(screens.size() >= 2 && inspector, "surface stress needs two screens and an inspector");
+                    if (screens.size() >= 2 && inspector)
+                    {
+                        qInfo("Luban stress screens %s DPR %.2f and %s DPR %.2f",
+                            qPrintable(screens[0]->name()), screens[0]->devicePixelRatio(),
+                            qPrintable(screens[1]->name()), screens[1]->devicePixelRatio());
+                        inspector->setFloating();
+                        frame();
+                        auto* floating = inspector->window();
+                        auto* host = window.window();
+                        Check(floating && floating != host && inspector->isInFloatingContainer(), "floating Inspector");
+                        mode(GizmoMode::Select);
+                        for (int cycle = 0; cycle < 20 && floating && floating != host; ++cycle)
+                        {
+                            auto* screenTarget = screens[floating->screen() == screens[0] ? 1 : 0];
+                            floating->setGeometry(QRect(screenTarget->availableGeometry().center() - QPoint(140, 180), QSize(280, 360)));
+                            frame();
+                            Check(floating->screen() == screenTarget, "Inspector moved to target display");
+                            host->showMinimized();
+                            frame();
+                            Check(host->isMinimized(), "host minimized");
+                            host->showNormal();
+                            frame();
+                            auto& renderer = backend->GetSceneRenderer();
+                            surface->destroy();
+                            Check(!renderer.IsSurfaceReady(), "swap chain released before surface recreation");
+                            surface->create();
+                            surface->show();
+                            frame();
+                            Check(surface->isExposed() && renderer.IsSurfaceReady(), "recreated viewport ready");
+                            const auto checkState = [&]()
+                            {
+                                EntityIdList current;
+                                ToolsApplicationRequestBus::BroadcastResult(current, &ToolsApplicationRequests::GetSelectedEntities);
+                                return current.size() == 1 && current.front() == root && window.IsSceneDirty() &&
+                                    window.CanEditHistory(false) && changed == backend->GetEntityMirror().CaptureScene();
+                            };
+                            Check(checkState(), "dirty native edit, selection and undo survived surface recreation");
+                            // A fresh pick proves that input still maps to the moved node.
+                            ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{});
+                            const auto target = screen(world);
+                            mouse(QEvent::MouseButtonPress, target, Qt::LeftButton);
+                            mouse(QEvent::MouseButtonRelease, target, Qt::LeftButton);
+                            Check(checkState(), "pick after surface recreation");
+                            qInfo("Luban viewport cycle %d, failures=%d", cycle + 1, failures);
+                        }
+                    }
+                }
                 window.EditHistory(false);
                 Check(!window.CanEditHistory(false) && window.CanEditHistory(true) && window.IsSceneDirty() == wasDirty,
                     "one undo for all drag frames");
