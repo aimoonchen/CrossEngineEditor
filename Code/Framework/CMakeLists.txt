@@ -1,0 +1,5 @@
+add_subdirectory(AzCore)
+add_subdirectory(AzNetworking)
+add_subdirectory(AzFramework)
+add_subdirectory(AzQtComponents)
+add_subdirectory(AzToolsFramework)

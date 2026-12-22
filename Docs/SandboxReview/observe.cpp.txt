@@ -1,0 +1,98 @@
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QAbstractButton>
+#include <AzCore/Interface/Interface.h>
+#include <AzToolsFramework/API/ToolsApplicationAPI.h>
+#include <AzToolsFramework/API/ViewPaneOptions.h>
+#include <AzToolsFramework/ActionManager/Action/ActionManagerInterface.h>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QMainWindow>
+#include <QtWidgets/QMenuBar>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QToolBar>
+#include <QtWidgets/QStatusBar>
+#include <QtCore/QFile>
+#include <QtCore/QSettings>
+#include <QtCore/QTextStream>
+#include <QtCore/QTimer>
+#include <QtGui/QPixmap>
+static void Observe()
+{
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QCoreApplication::applicationDirPath()+"/ReviewSettings4");
+    QTimer::singleShot(2300, [] {
+        QFile file("sandbox-audit.txt");
+        if (!file.open(QFile::WriteOnly|QFile::Text)) return;
+        QTextStream out(&file);
+        out<<"Qt "<<qVersion()<<" appStyleLength "<<qApp->styleSheet().size()<<" settings "<<QSettings().fileName()<<'\n';
+        for(auto path : {":/Assets/Editor/Style/Editor.qss",":/Assets/Editor/Style/EditorPreferencesDialog.qss",":/Assets/Editor/Style/LayoutConfigDialog.qss",":/Application/res/o3de_editor.ico",":/MainWindow/toolbars/ObjSelection.png",":/Icons/Eye.svg",":/controls/img/cvar_dark.bmp",":/stylesheet/img/ly_application_icon.png",":/Entity/entity.svg",":/stylesheet/img/UI20/toolbar/Move.svg",":/stylesheet/img/UI20/toolbar/Select.svg",":/stylesheet/img/UI20/toolbar/Grid.svg"}) {
+            out<<"QRC "<<QFile::exists(path)<<" "<<path<<'\n';
+        }
+        for (auto widget:qApp->allWidgets()) {
+            if(widget->objectName()!="CrossEngineEditorMainWindow") continue;
+            auto w=qobject_cast<QMainWindow*>(widget);
+            if(!w) continue;
+            out<<"Main "<<w->metaObject()->className()<<" "<<w->objectName()<<" "<<w->width()<<"x"<<w->height()<<" mainStyleLength "<<w->styleSheet().size()<<" dpr "<<w->devicePixelRatioF()<<'\n';
+            for(auto m:w->menuBar()->actions()) {
+                out<<"Menu "<<m->text()<<" visible="<<m->isVisible()<<'\n';
+                if(m->menu()) for(auto a:m->menu()->actions()) {
+                    if (!a->isSeparator()) out<<"  "<<a->text()<<"  "<<a->shortcut().toString()<<"  enabled="<<a->isEnabled()<<"  icon="<<!a->icon().isNull()<<"  visible="<<a->isVisible()<<'\n';
+                }
+            }
+            for(auto b:w->findChildren<QToolBar*>()) {
+                out<<"Toolbar "<<b->windowTitle()<<" "<<b->objectName()<<" visible="<<b->isVisible()<<'\n';
+                for(auto a:b->actions()) if(!a->isSeparator()) out<<"  "<<a->text()<<" icon="<<!a->icon().isNull()<<" "<<a->shortcut().toString()<<'\n';
+            }
+            for(auto b:w->findChildren<QWidget*>()) {
+                auto name=QString::fromLatin1(b->metaObject()->className());
+                if(name.contains("DockWidget")||name.contains("AssetBrowser")||name.contains("EntityOutlinerWidget")||name.contains("EntityPropertyEditor")||name.contains("ViewportWidget")||name.contains("LogPanel")||name.contains("StatusBar")) out<<"Widget "<<name<<" "<<b->objectName()<<" visible="<<b->isVisible()<<'\n';
+            }
+            w->window()->grab().save("cee-window.png");
+            using namespace AzToolsFramework;
+            using ER=AzToolsFramework::EditorRequests;
+            QWidget *main=nullptr;
+            ER::Bus::BroadcastResult(main, &ER::GetMainWindow);
+            out<<"EditorRequests mainWindowMatches="<<(main==w)<<" present="<<(main!=nullptr)<<'\n';
+            constexpr auto sample="ReviewTestPanel";
+            static int calls=0;
+            RegisterViewPane<QWidget>(sample, "Review", ViewPaneOptions{}, [](QWidget* parent)->QWidget*{++calls; return new QWidget(parent);});
+            OpenViewPane(sample);
+            auto pane=GetViewPaneWidget<QWidget>(sample);
+            out<<"EditorRequests panel factory calls="<<calls<<" widget="<<(pane!=nullptr)<<'\n';
+            CloseViewPane(sample);
+            UnregisterViewPane(sample);
+            if(auto manager=AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get()) {
+                for (const char* id : {"o3de.action.file.new","o3de.action.file.newComponent","o3de.action.file.open","o3de.action.file.recent.clearAll","o3de.action.file.save","o3de.action.file.saveAs","o3de.action.file.saveLevelStatistics","o3de.action.project.new","o3de.action.project.open","o3de.action.file.showLog","o3de.action.editor.exit","o3de.action.edit.undo","o3de.action.edit.redo","o3de.action.edit.snap.toggleGridSnapping","o3de.action.edit.snap.toggleAngleSnapping","o3de.action.edit.globalPreferences","o3de.action.edit.editorSettingsManager","o3de.action.project.editSettings","o3de.action.platform.editSettings","o3de.action.game.play","o3de.action.game.playMaximized","o3de.action.game.simulate","o3de.action.game.movePlayerAndCameraSeparately","o3de.action.game.audio.stopAllSounds","o3de.action.game.audio.refresh","o3de.action.game.debugging.errorDialog","o3de.action.game.debugging.toolboxMacros","o3de.action.tools.luaEditor","o3de.action.layout.componentEntityLayout","o3de.action.layout.save","o3de.action.layout.restoreDefault","o3de.action.view.goToPosition","o3de.action.view.centerOnSelection","o3de.action.view.refreshEditorStyle","o3de.action.help.tutorials","o3de.action.help.documentation.o3de","o3de.action.help.documentation.gamelift","o3de.action.help.documentation.releasenotes","o3de.action.help.resources.gamedevblog","o3de.action.help.resources.forums","o3de.action.help.abouto3de","o3de.action.help.welcome","o3de.action.entity.rename","o3de.action.entityOutliner.findEntity","cee.action.file.newLevel","cee.action.file.openLevel","cee.action.file.saveLevel","cee.action.edit.undo","cee.action.edit.redo"}) out<<"ID "<<id<<" registered="<<manager->IsActionRegistered(id)<<'\n';
+            }
+            QFile paths("upstream-paths.txt");
+            if(paths.open(QFile::ReadOnly|QFile::Text)) {
+                while(!paths.atEnd()) {
+                    auto path=QString::fromUtf8(paths.readLine().trimmed());
+                    out<<"SandboxResource "<<QFile::exists(path)<<" "<<path<<'\n';
+                }
+            }
+            if(QCoreApplication::arguments().contains("--engine=null")) {
+                auto before=w->windowTitle();
+                AZ::EntityId newId;
+                ER::Bus::BroadcastResult(newId, &ER::CreateNewEntity, AZ::EntityId{});
+                out<<"CreateNewEntity valid="<<newId.IsValid()<<" before="<<before<<" after="<<w->windowTitle()<<'\n';
+                auto* promptTimer=new QTimer(w);
+                QObject::connect(promptTimer,&QTimer::timeout, w, []{
+                    for(auto widget:QApplication::allWidgets()) {
+                        auto dlg=qobject_cast<QMessageBox*>(widget);
+                        if(!dlg || !dlg->isVisible()) continue;
+                        qInfo("Audit modal title=%s text=%s",qPrintable(dlg->windowTitle()),qPrintable(dlg->text()));
+                        if(auto discard=dlg->button(QMessageBox::Discard)) {
+                            qInfo("Audit Null scene discard request observed");
+                            discard->click(); return;
+                        }
+                    }
+                });
+                promptTimer->start(140);
+            }
+            out.flush();
+            qInfo("CEE audit ready");
+            return;
+        }
+    });
+}
+Q_COREAPP_STARTUP_FUNCTION(Observe)

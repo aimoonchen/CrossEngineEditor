@@ -1,0 +1,437 @@
+Qt 6.11.1 appStyleLength 58309 settings G:/CrossEngineEditor/build/review/run/ReviewSettings4/CrossEngineEditor/CrossEngineEditor.ini
+QRC 0 :/Assets/Editor/Style/Editor.qss
+QRC 0 :/Assets/Editor/Style/EditorPreferencesDialog.qss
+QRC 0 :/Assets/Editor/Style/LayoutConfigDialog.qss
+QRC 0 :/Application/res/o3de_editor.ico
+QRC 0 :/MainWindow/toolbars/ObjSelection.png
+QRC 0 :/Icons/Eye.svg
+QRC 0 :/controls/img/cvar_dark.bmp
+QRC 1 :/stylesheet/img/ly_application_icon.png
+QRC 1 :/Entity/entity.svg
+QRC 1 :/stylesheet/img/UI20/toolbar/Move.svg
+QRC 1 :/stylesheet/img/UI20/toolbar/Select.svg
+QRC 1 :/stylesheet/img/UI20/toolbar/Grid.svg
+Main CrossEngineEditor::EditorMainWindow CrossEngineEditorMainWindow 1600x900 mainStyleLength 0 dpr 1.5
+Menu &File visible=1
+  New Level  Ctrl+N  enabled=1  icon=1  visible=1
+  Open Level...  Ctrl+O  enabled=1  icon=1  visible=1
+  Save Level  Ctrl+S  enabled=1  icon=1  visible=1
+Menu &Edit visible=1
+  Undo  Ctrl+Z  enabled=0  icon=1  visible=1
+  Redo  Ctrl+Shift+Z  enabled=0  icon=1  visible=1
+  Create    enabled=1  icon=0  visible=1
+  Increase Size  ]  enabled=1  icon=0  visible=1
+  Decrease Size  [  enabled=1  icon=0  visible=1
+  Increase Hardness Percent  }  enabled=1  icon=0  visible=1
+  Decrease Hardness Percent  {  enabled=1  icon=0  visible=1
+  Cut  Ctrl+X  enabled=0  icon=0  visible=1
+  Copy  Ctrl+C  enabled=0  icon=0  visible=1
+  Paste  Ctrl+V  enabled=0  icon=0  visible=1
+  Duplicate  Ctrl+D  enabled=0  icon=0  visible=1
+  Delete  Del  enabled=0  icon=0  visible=1
+  Focus Selection  F  enabled=0  icon=0  visible=1
+  Preferences...  Ctrl+Alt+P  enabled=1  icon=0  visible=1
+Menu &Tools visible=1
+  Open Entity Outliner    enabled=1  icon=0  visible=1
+  Open Inspector    enabled=1  icon=0  visible=1
+  Open Asset Browser    enabled=1  icon=0  visible=1
+  Open Console    enabled=1  icon=0  visible=1
+  Open Material Inspector    enabled=1  icon=0  visible=1
+  Open Material Preview    enabled=1  icon=0  visible=1
+Menu &View visible=1
+  Entity Outliner    enabled=1  icon=0  visible=1
+  Inspector    enabled=1  icon=0  visible=1
+  Asset Browser    enabled=1  icon=0  visible=1
+  Console    enabled=1  icon=0  visible=1
+  Material Inspector    enabled=1  icon=0  visible=1
+  Material Preview    enabled=1  icon=0  visible=1
+  Save Workspace    enabled=1  icon=0  visible=1
+  Restore Workspace    enabled=1  icon=0  visible=1
+  Command Palette  Ctrl+P  enabled=1  icon=0  visible=1
+Menu &Help visible=1
+  Documentation    enabled=1  icon=0  visible=1
+  API Reference    enabled=1  icon=0  visible=1
+  O3DE on GitHub    enabled=1  icon=0  visible=1
+Toolbar Viewport Header ViewportHeaderBar visible=1
+  Select icon=1 Q
+  Move icon=1 W
+  Rotate icon=1 E
+  Scale icon=1 R
+  Combined icon=0 T
+   icon=0 
+  World icon=1 
+  Local icon=1 
+  Snap icon=1 
+Toolbar Main MainToolBar visible=1
+  New Level icon=1 Ctrl+N
+  Open Level... icon=1 Ctrl+O
+  Save Level icon=1 Ctrl+S
+  Undo icon=1 Ctrl+Z
+  Redo icon=1 Ctrl+Shift+Z
+Widget ads::CDockWidgetTab  visible=1
+Widget ads::CDockWidget MaterialPreviewDock visible=1
+Widget ads::CDockWidgetTab  visible=1
+Widget ads::CDockWidget MaterialInspectorDock visible=1
+Widget ads::CDockWidgetTab  visible=1
+Widget ads::CDockWidget ConsoleDock visible=1
+Widget AzToolsFramework::LogPanel::TracePrintFLogPanel  visible=1
+Widget AzToolsFramework::LogPanel::AZTracePrintFLogTab  visible=0
+Widget AzToolsFramework::LogPanel::AZTracePrintFLogTab  visible=1
+Widget ads::CDockWidgetTab  visible=1
+Widget ads::CDockWidget AssetBrowserDock visible=1
+Widget AzToolsFramework::AssetBrowser::SearchWidget FilteredSearchWidget visible=1
+Widget AzToolsFramework::AssetBrowser::AssetBrowserTreeView  visible=1
+Widget ads::CDockWidgetTab  visible=1
+Widget ads::CDockWidget InspectorDock visible=1
+Widget AzToolsFramework::EntityPropertyEditor EntityPropertyEditor visible=1
+Widget ads::CDockWidgetTab  visible=1
+Widget ads::CDockWidget OutlinerDock visible=1
+Widget AzToolsFramework::EntityOutlinerWidget EntityOutlinerWidgetUI visible=1
+Widget ads::CDockWidgetTab  visible=0
+Widget ads::CDockWidget ViewportDock visible=1
+Widget CrossEngineEditor::EditorViewportWidget EditorViewport visible=1
+Widget QStatusBar CeeStatusBar visible=1
+EditorRequests mainWindowMatches=1 present=1
+EditorRequests panel factory calls=0 widget=0
+ID o3de.action.file.new registered=0
+ID o3de.action.file.newComponent registered=0
+ID o3de.action.file.open registered=0
+ID o3de.action.file.recent.clearAll registered=0
+ID o3de.action.file.save registered=0
+ID o3de.action.file.saveAs registered=0
+ID o3de.action.file.saveLevelStatistics registered=0
+ID o3de.action.project.new registered=0
+ID o3de.action.project.open registered=0
+ID o3de.action.file.showLog registered=0
+ID o3de.action.editor.exit registered=0
+ID o3de.action.edit.undo registered=0
+ID o3de.action.edit.redo registered=0
+ID o3de.action.edit.snap.toggleGridSnapping registered=0
+ID o3de.action.edit.snap.toggleAngleSnapping registered=0
+ID o3de.action.edit.globalPreferences registered=0
+ID o3de.action.edit.editorSettingsManager registered=0
+ID o3de.action.project.editSettings registered=0
+ID o3de.action.platform.editSettings registered=0
+ID o3de.action.game.play registered=0
+ID o3de.action.game.playMaximized registered=0
+ID o3de.action.game.simulate registered=0
+ID o3de.action.game.movePlayerAndCameraSeparately registered=0
+ID o3de.action.game.audio.stopAllSounds registered=0
+ID o3de.action.game.audio.refresh registered=0
+ID o3de.action.game.debugging.errorDialog registered=0
+ID o3de.action.game.debugging.toolboxMacros registered=0
+ID o3de.action.tools.luaEditor registered=0
+ID o3de.action.layout.componentEntityLayout registered=0
+ID o3de.action.layout.save registered=0
+ID o3de.action.layout.restoreDefault registered=0
+ID o3de.action.view.goToPosition registered=0
+ID o3de.action.view.centerOnSelection registered=0
+ID o3de.action.view.refreshEditorStyle registered=0
+ID o3de.action.help.tutorials registered=0
+ID o3de.action.help.documentation.o3de registered=0
+ID o3de.action.help.documentation.gamelift registered=0
+ID o3de.action.help.documentation.releasenotes registered=0
+ID o3de.action.help.resources.gamedevblog registered=0
+ID o3de.action.help.resources.forums registered=0
+ID o3de.action.help.abouto3de registered=0
+ID o3de.action.help.welcome registered=0
+ID o3de.action.entity.rename registered=0
+ID o3de.action.entityOutliner.findEntity registered=0
+ID cee.action.file.newLevel registered=1
+ID cee.action.file.openLevel registered=1
+ID cee.action.file.saveLevel registered=1
+ID cee.action.edit.undo registered=1
+ID cee.action.edit.redo registered=1
+SandboxResource 0 :/Assets/Editor/Style/Editor.qss
+SandboxResource 0 :/Assets/Editor/Style/EditorPreferencesDialog.qss
+SandboxResource 0 :/Assets/Editor/Style/LayoutConfigDialog.qss
+SandboxResource 0 :/MainWindow/toolbars/ObjSelection.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-00.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-01.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-02.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-03.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-05.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-06.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-07.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-08.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-09.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-10.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-11.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-12.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-13.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-14.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-15.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-16.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-17.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-18.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-19.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-20.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-22.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-23.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-24.png
+SandboxResource 0 :/MainWindow/toolbars/edit_mode_toolbar-25.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-00.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-01.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-02.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-03.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-04.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-05.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-06.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-07.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-08.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-09.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-10.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-11.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-12.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-13.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-14.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-15.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-16.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-17.png
+SandboxResource 0 :/MainWindow/toolbars/standard_views_toolbar-18.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-00.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-01.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-02.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-03.svg
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-04.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-05.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-06.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-07.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-08.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-09.png
+SandboxResource 0 :/MainWindow/toolbars/object_toolbar-10.png
+SandboxResource 0 :/MainWindow/toolbars/misc_toolbar-00.png
+SandboxResource 0 :/MainWindow/toolbars/proceduralmaterial_toolbar.png
+SandboxResource 0 :/viewpanes/editwithbutton_dark.png
+SandboxResource 0 :/viewpanes/hide_helpers.png
+SandboxResource 0 :/viewpanes/display_info.png
+SandboxResource 0 :/viewpanes/maximize.png
+SandboxResource 0 :/statusbar/res/ball_disabled.ico
+SandboxResource 0 :/statusbar/res/ball_offline.ico
+SandboxResource 0 :/statusbar/res/ball_online.ico
+SandboxResource 0 :/statusbar/res/ball_pending.ico
+SandboxResource 0 :/statusbar/res/source_control_connected.svg
+SandboxResource 0 :/statusbar/res/source_control_error_v2.svg
+SandboxResource 0 :/statusbar/res/source_control-not_setup.svg
+SandboxResource 0 :/statusbar/res/source_control-warning_v2.svg
+SandboxResource 0 :/Application/res/o3de_editor.ico
+SandboxResource 0 :/Application/o3de_application_reverse.svg
+SandboxResource 0 :/Icons/Eye.svg
+SandboxResource 0 :/Icons/Eye_Open.tif
+SandboxResource 0 :/Icons/Eye_Open_Hidden
+SandboxResource 0 :/Icons/Eye_Open_Hover.tif
+SandboxResource 0 :/Icons/Eye_Partial_Open.tif
+SandboxResource 0 :/Icons/Eye_Partial_Slash.tif
+SandboxResource 0 :/Icons/Eye_Slash.tif
+SandboxResource 0 :/Icons/Eye_Slash_Hidden.tif
+SandboxResource 0 :/Icons/Eye_Slash_Hover.tif
+SandboxResource 0 :/Icons/Padlock.svg
+SandboxResource 0 :/Icons/Padlock_Disabled.tif
+SandboxResource 0 :/Icons/Padlock_Disabled_Hover.tif
+SandboxResource 0 :/Icons/Padlock_Enabled.tif
+SandboxResource 0 :/Icons/Padlock_Enabled_Hover.tif
+SandboxResource 0 :/Icons/Padlock_Partial_Disabled.tif
+SandboxResource 0 :/Icons/Padlock_Partial_Enabled.tif
+SandboxResource 0 :/Icons/Entity.svg
+SandboxResource 0 :/Icons/Entity_Editor_Only.svg
+SandboxResource 0 :/Icons/Entity_Not_Active.svg
+SandboxResource 0 :/Icons/layer_icon.svg
+SandboxResource 0 :/Icons/locked.svg
+SandboxResource 0 :/Icons/unlocked.svg
+SandboxResource 0 :/Icons/visb.svg
+SandboxResource 0 :/Icons/visb_hidden.svg
+SandboxResource 0 :/Icons/Slice_Entity.svg
+SandboxResource 0 :/Icons/Slice_Entity_Unsavable.svg
+SandboxResource 0 :/Icons/Slice_Entity_Editor_Only.svg
+SandboxResource 0 :/Icons/Slice_Entity_Not_Active.svg
+SandboxResource 0 :/Icons/Slice_Entity_Modified.svg
+SandboxResource 0 :/Icons/Slice_Entity_Modified_Unsavable.svg
+SandboxResource 0 :/Icons/Slice_Entity_Modified_Editor_Only.svg
+SandboxResource 0 :/Icons/Slice_Entity_Modified_Editor_Only_Unsavable.svg
+SandboxResource 0 :/Icons/Slice_Entity_Modified_Not_Active.svg
+SandboxResource 0 :/Icons/Slice_Entity_Modified_Not_Active_Unsavable.svg
+SandboxResource 0 :/Icons/Slice_Handle.svg
+SandboxResource 0 :/Icons/Slice_Handle_Editor_Only.svg
+SandboxResource 0 :/Icons/Slice_Handle_Not_Active.svg
+SandboxResource 0 :/Icons/Slice_Handle_Modified.svg
+SandboxResource 0 :/Icons/Slice_Handle_Modified_Editor_Only.svg
+SandboxResource 0 :/Icons/Slice_Handle_Modified_Not_Active.svg
+SandboxResource 0 :/Icons/lock_circle_default.svg
+SandboxResource 0 :/Icons/lock_circle_transparent.svg
+SandboxResource 0 :/Icons/lock_on_NotTransparent.svg
+SandboxResource 0 :/Icons/lock_on_transparent.svg
+SandboxResource 0 :/Icons/vis_circle_default.svg
+SandboxResource 0 :/Icons/vis_circle_transparent.svg
+SandboxResource 0 :/Icons/vis_on_NotTransparent.svg
+SandboxResource 0 :/Icons/vis_on_transparent.svg
+SandboxResource 0 :/Icons/Default_closed.svg
+SandboxResource 0 :/Icons/Default_open.svg
+SandboxResource 0 :/res/Preferences_00.png
+SandboxResource 0 :/res/Preferences_01.png
+SandboxResource 0 :/res/Preferences_02.png
+SandboxResource 0 :/res/Preferences_03.png
+SandboxResource 0 :/res/Camera.svg
+SandboxResource 0 :/res/Debug.svg
+SandboxResource 0 :/res/Experimental.svg
+SandboxResource 0 :/res/AWS_preferences_icon.svg
+SandboxResource 0 :/res/Files.svg
+SandboxResource 0 :/res/Gizmos.svg
+SandboxResource 0 :/res/Global.svg
+SandboxResource 0 :/res/Motion.svg
+SandboxResource 0 :/res/Viewport.svg
+SandboxResource 0 :/error_report_error.svg
+SandboxResource 0 :/error_report_warning.svg
+SandboxResource 0 :/error_report_comment.svg
+SandboxResource 0 :/error_report_helper.svg
+SandboxResource 0 :/cursors/res/arr_addkey.cur
+SandboxResource 0 :/cursors/res/arrow_down.cur
+SandboxResource 0 :/cursors/res/arrow_downright.cur
+SandboxResource 0 :/cursors/res/arrow_up.cur
+SandboxResource 0 :/cursors/res/arrow_upright.cur
+SandboxResource 0 :/cursors/res/cur00001.cur
+SandboxResource 0 :/cursors/res/cur00002.cur
+SandboxResource 0 :/cursors/res/cur00003.cur
+SandboxResource 0 :/cursors/res/cur00004.cur
+SandboxResource 0 :/cursors/res/cur00005.cur
+SandboxResource 0 :/cursors/res/cursor1.cur
+SandboxResource 0 :/cursors/res/cursor2.cur
+SandboxResource 0 :/cursors/res/handDrag.cur
+SandboxResource 0 :/cursors/res/hit.cur
+SandboxResource 0 :/cursors/res/leftright.cur
+SandboxResource 0 :/cursors/res/object_move.cur
+SandboxResource 0 :/cursors/res/object_rotate.cur
+SandboxResource 0 :/cursors/res/object_scale.cur
+SandboxResource 0 :/cursors/res/pick_cursor.cur
+SandboxResource 0 :/cursors/res/pointer_.cur
+SandboxResource 0 :/cursors/res/pointer_flatten.cur
+SandboxResource 0 :/cursors/res/pointer_getheight.cur
+SandboxResource 0 :/cursors/res/pointer_link.cur
+SandboxResource 0 :/cursors/res/pointer_linknow.cur
+SandboxResource 0 :/cursors/res/pointer_minus.cur
+SandboxResource 0 :/cursors/res/pointer_plus.cur
+SandboxResource 0 :/cursors/res/pointer_smooth.cur
+SandboxResource 0 :/cursors/res/pointer_so_sel_plus.cur
+SandboxResource 0 :/cursors/res/pointer_so_select.cur
+SandboxResource 0 :/cursors/res/pointerDragItem.cur
+SandboxResource 0 :/cursors/res/pointerHit.cur
+SandboxResource 0 :/controls/img/cvar_dark.bmp
+SandboxResource 0 :/layouts/layouts-0.svg
+SandboxResource 0 :/layouts/layouts-1.svg
+SandboxResource 0 :/layouts/layouts-2.svg
+SandboxResource 0 :/layouts/layouts-3.svg
+SandboxResource 0 :/layouts/layouts-4.svg
+SandboxResource 0 :/layouts/layouts-5.svg
+SandboxResource 0 :/layouts/layouts-6.svg
+SandboxResource 0 :/layouts/layouts-7.svg
+SandboxResource 0 :/layouts/layouts-8.svg
+SandboxResource 0 :/img/tree_view_folder.png
+SandboxResource 0 :/img/tree_view_level.png
+SandboxResource 0 :/StartupLogoDialog/o3de_logo.svg
+SandboxResource 0 :/StartupLogoDialog/splashscreen_background.png
+SandboxResource 0 :/NewLevel/res/folder.png
+SandboxResource 0 :/NewLevel/res/Prefab_80.svg
+SandboxResource 0 :/nodes/tvnodes-00.png
+SandboxResource 0 :/nodes/tvnodes-01.png
+SandboxResource 0 :/nodes/tvnodes-02.png
+SandboxResource 0 :/nodes/tvnodes-03.png
+SandboxResource 0 :/nodes/tvnodes-04.png
+SandboxResource 0 :/nodes/tvnodes-05.png
+SandboxResource 0 :/nodes/tvnodes-06.png
+SandboxResource 0 :/nodes/tvnodes-07.png
+SandboxResource 0 :/nodes/tvnodes-08.png
+SandboxResource 0 :/nodes/tvnodes-09.png
+SandboxResource 0 :/nodes/tvnodes-10.png
+SandboxResource 0 :/nodes/tvnodes-11.png
+SandboxResource 0 :/nodes/tvnodes-12.png
+SandboxResource 0 :/nodes/tvnodes-13.png
+SandboxResource 0 :/nodes/tvnodes-14.png
+SandboxResource 0 :/nodes/tvnodes-15.png
+SandboxResource 0 :/nodes/tvnodes-16.png
+SandboxResource 0 :/nodes/tvnodes-17.png
+SandboxResource 0 :/nodes/tvnodes-18.png
+SandboxResource 0 :/nodes/tvnodes-19.png
+SandboxResource 0 :/nodes/tvnodes-20.png
+SandboxResource 0 :/nodes/tvnodes-21.png
+SandboxResource 0 :/nodes/tvnodes-22.png
+SandboxResource 0 :/nodes/tvnodes-23.png
+SandboxResource 0 :/nodes/tvnodes-24.png
+SandboxResource 0 :/nodes/tvnodes-25.png
+SandboxResource 0 :/nodes/tvnodes-26.png
+SandboxResource 0 :/nodes/tvnodes-27.png
+SandboxResource 0 :/nodes/tvnodes-28.png
+SandboxResource 0 :/nodes/tvnodes-29.png
+SandboxResource 0 :/Trackview/main/tvmain-00.png
+SandboxResource 0 :/Trackview/main/tvmain-01.png
+SandboxResource 0 :/Trackview/main/tvmain-02.png
+SandboxResource 0 :/Trackview/main/tvmain-03.png
+SandboxResource 0 :/Trackview/main/tvmain-04.png
+SandboxResource 0 :/Trackview/main/tvmain-05.png
+SandboxResource 0 :/Trackview/main/tvmain-06.png
+SandboxResource 0 :/Trackview/main/tvmain-07.png
+SandboxResource 0 :/Trackview/main/tvmain-08.png
+SandboxResource 0 :/Trackview/main/tvmain-09.png
+SandboxResource 0 :/Trackview/view/tvview-00.png
+SandboxResource 0 :/Trackview/view/tvview-01.png
+SandboxResource 0 :/Trackview/view/tvview-02.png
+SandboxResource 0 :/Trackview/play/tvplay-00.png
+SandboxResource 0 :/Trackview/play/tvplay-01.png
+SandboxResource 0 :/Trackview/play/tvplay-02.png
+SandboxResource 0 :/Trackview/play/tvplay-03.png
+SandboxResource 0 :/Trackview/play/tvplay-04.png
+SandboxResource 0 :/Trackview/play/tvplay-05.png
+SandboxResource 0 :/Trackview/play/tvplay-06.png
+SandboxResource 0 :/Trackview/play/tvplay-07.png
+SandboxResource 0 :/Trackview/play/tvplay-08.png
+SandboxResource 0 :/Trackview/play/tvplay-09.png
+SandboxResource 0 :/Trackview/play/tvplay-10.png
+SandboxResource 0 :/Trackview/keys/tvkeys-00.png
+SandboxResource 0 :/Trackview/keys/tvkeys-01.png
+SandboxResource 0 :/Trackview/keys/tvkeys-02.png
+SandboxResource 0 :/Trackview/keys/tvkeys-03.png
+SandboxResource 0 :/Trackview/keys/tvkeys-04.png
+SandboxResource 0 :/Trackview/keys/tvkeys-05.png
+SandboxResource 0 :/Trackview/keys/tvkeys-06.png
+SandboxResource 0 :/Trackview/keys/tvkeys-07.png
+SandboxResource 0 :/Trackview/keys/tvkeys-08.png
+SandboxResource 0 :/Trackview/keys/tvkeys-09.png
+SandboxResource 0 :/Trackview/keys/tvkeys-10.png
+SandboxResource 0 :/Trackview/keys/tvkeys-11.png
+SandboxResource 0 :/Trackview/keys/tvkeys-12.png
+SandboxResource 0 :/Trackview/marker/bmp00016_00.png
+SandboxResource 0 :/Trackview/marker/bmp00016_01.png
+SandboxResource 0 :/Trackview/trackview_keys_00.png
+SandboxResource 0 :/Trackview/trackview_keys_01.png
+SandboxResource 0 :/Trackview/trackview_keys_02.png
+SandboxResource 0 :/Trackview/trackview_keys_03.png
+SandboxResource 0 :/Trackview/clapperboard_cancel.png
+SandboxResource 0 :/Trackview/clapperboard_ready.png
+SandboxResource 0 :/Trackview/Pause.svg
+SandboxResource 0 :/Trackview/PlayBackward.svg
+SandboxResource 0 :/Trackview/PlayForward.svg
+SandboxResource 0 :/Trackview/Stop.svg
+SandboxResource 0 :/Trackview/StopRecorder.svg
+SandboxResource 0 :/Trackview/Loop.svg
+SandboxResource 0 :/Trackview/Pause.svg
+SandboxResource 0 :/Trackview/RecordButton.svg
+SandboxResource 0 :/Trackview/SequenceEnd.svg
+SandboxResource 0 :/Trackview/SequenceStart.svg
+SandboxResource 0 :/Trackview/AutoRecord.svg
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_00.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_01.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_02.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_03.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_04.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_05.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_06.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_07.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_08.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_09.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_10.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_11.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_12.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_13.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_14.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_15.png
+SandboxResource 0 :/TrackViewCurveEditor/spline_edit_bar_16.png
+SandboxResource 0 :/WelcomeScreenDialog/DefaultProjectImage.png
+CreateNewEntity valid=0 before=Cross-Engine Editor after=Cross-Engine Editor*

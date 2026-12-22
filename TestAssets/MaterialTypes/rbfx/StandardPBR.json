@@ -1,0 +1,244 @@
+{
+    "m_id": "StandardPBR",
+    "m_displayName": "Standard PBR",
+    "m_description": "Standard PBR material for rbfx (Urho3D fork)",
+    "m_groups": [
+        {
+            "m_id": "RenderStates",
+            "m_displayName": "Render States",
+            "m_description": "Culling, fill mode, and depth bias settings",
+            "m_defaultCollapsed": true,
+            "m_properties": [
+                {
+                    "m_id": "Cull",
+                    "m_displayName": "Cull Mode",
+                    "m_description": "Backface culling mode",
+                    "m_type": "Enum",
+                    "m_defaultValue": 1,
+                    "m_enumValues": ["None", "CCW", "CW"]
+                },
+                {
+                    "m_id": "ShadowCull",
+                    "m_displayName": "Shadow Cull Mode",
+                    "m_description": "Culling mode for shadow rendering",
+                    "m_type": "Enum",
+                    "m_defaultValue": 1,
+                    "m_enumValues": ["None", "CCW", "CW"]
+                },
+                {
+                    "m_id": "Fill",
+                    "m_displayName": "Fill Mode",
+                    "m_description": "Polygon fill mode",
+                    "m_type": "Enum",
+                    "m_defaultValue": 0,
+                    "m_enumValues": ["Solid", "Wireframe", "Point"]
+                },
+                {
+                    "m_id": "AlphaToCoverage",
+                    "m_displayName": "Alpha to Coverage",
+                    "m_description": "Enable alpha-to-coverage on all passes",
+                    "m_type": "Bool",
+                    "m_defaultValue": false
+                },
+                {
+                    "m_id": "LineAntiAlias",
+                    "m_displayName": "Line Anti-Alias",
+                    "m_description": "Enable line antialiasing for line list models",
+                    "m_type": "Bool",
+                    "m_defaultValue": false
+                },
+                {
+                    "m_id": "RenderOrder",
+                    "m_displayName": "Render Order",
+                    "m_description": "8-bit render order within pass (lower = earlier)",
+                    "m_type": "UInt",
+                    "m_defaultValue": 128,
+                    "m_min": 0,
+                    "m_max": 255
+                },
+                {
+                    "m_id": "Occlusion",
+                    "m_displayName": "Occlusion",
+                    "m_description": "Enable occlusion rendering",
+                    "m_type": "Bool",
+                    "m_defaultValue": true
+                },
+                {
+                    "m_id": "ConstantBias",
+                    "m_displayName": "Constant Depth Bias",
+                    "m_description": "Constant depth bias for shadow mapping",
+                    "m_type": "Float",
+                    "m_defaultValue": 0.0,
+                    "m_min": -10.0,
+                    "m_max": 10.0
+                },
+                {
+                    "m_id": "SlopeScaledBias",
+                    "m_displayName": "Slope Scaled Bias",
+                    "m_description": "Slope-scaled depth bias for shadow mapping",
+                    "m_type": "Float",
+                    "m_defaultValue": 0.0,
+                    "m_min": -10.0,
+                    "m_max": 10.0
+                },
+                {
+                    "m_id": "NormalOffset",
+                    "m_displayName": "Normal Offset",
+                    "m_description": "Normal offset for shadow map sampling",
+                    "m_type": "Float",
+                    "m_defaultValue": 0.0,
+                    "m_min": 0.0,
+                    "m_max": 10.0
+                }
+            ]
+        },
+        {
+            "m_id": "Textures",
+            "m_displayName": "Textures",
+            "m_description": "Texture slots for the material",
+            "m_properties": [
+                {
+                    "m_id": "Albedo",
+                    "m_displayName": "Albedo",
+                    "m_description": "Diffuse/albedo texture",
+                    "m_type": "Texture",
+                    "m_defaultValue": "",
+                    "m_fileExtensions": ["png", "tga", "dds", "jpg", "bmp"]
+                },
+                {
+                    "m_id": "Normal",
+                    "m_displayName": "Normal",
+                    "m_description": "Tangent-space normal map",
+                    "m_type": "Texture",
+                    "m_defaultValue": "",
+                    "m_fileExtensions": ["png", "tga", "dds", "jpg"]
+                },
+                {
+                    "m_id": "Properties",
+                    "m_displayName": "Properties",
+                    "m_description": "Specular/roughness/metallic properties map",
+                    "m_type": "Texture",
+                    "m_defaultValue": "",
+                    "m_fileExtensions": ["png", "tga", "dds", "jpg"]
+                },
+                {
+                    "m_id": "Emission",
+                    "m_displayName": "Emission",
+                    "m_description": "Emissive (self-illumination) texture",
+                    "m_type": "Texture",
+                    "m_defaultValue": "",
+                    "m_fileExtensions": ["png", "tga", "dds", "jpg"]
+                },
+                {
+                    "m_id": "Reflection0",
+                    "m_displayName": "Reflection",
+                    "m_description": "Environment reflection cubemap",
+                    "m_type": "Texture",
+                    "m_defaultValue": "",
+                    "m_fileExtensions": ["png", "tga", "dds", "jpg", "ktx"]
+                }
+            ]
+        },
+        {
+            "m_id": "PBR",
+            "m_displayName": "PBR Parameters",
+            "m_description": "Physically-based rendering parameters",
+            "m_properties": [
+                {
+                    "m_id": "MatDiffColor",
+                    "m_displayName": "Diffuse Color",
+                    "m_description": "Diffuse/albedo color of the surface",
+                    "m_type": "Color",
+                    "m_defaultValue": [1.0, 1.0, 1.0, 1.0],
+                    "m_colorSpace": "Srgb"
+                },
+                {
+                    "m_id": "MatEmissiveColor",
+                    "m_displayName": "Emissive Color",
+                    "m_description": "Emissive (self-illumination) color",
+                    "m_type": "Color",
+                    "m_defaultValue": [0.0, 0.0, 0.0, 1.0],
+                    "m_colorSpace": "Srgb"
+                },
+                {
+                    "m_id": "Roughness",
+                    "m_displayName": "Roughness",
+                    "m_description": "Surface roughness (0=mirror, 1=diffuse)",
+                    "m_type": "Float",
+                    "m_defaultValue": 1.0,
+                    "m_min": 0.0,
+                    "m_max": 1.0
+                },
+                {
+                    "m_id": "Metallic",
+                    "m_displayName": "Metallic",
+                    "m_description": "Metalness of the surface (0=dielectric, 1=metal)",
+                    "m_type": "Float",
+                    "m_defaultValue": 1.0,
+                    "m_min": 0.0,
+                    "m_max": 1.0
+                },
+                {
+                    "m_id": "DielectricReflectance",
+                    "m_displayName": "Dielectric Reflectance",
+                    "m_description": "Reflectance of dielectric surfaces",
+                    "m_type": "Float",
+                    "m_defaultValue": 0.5,
+                    "m_min": 0.0,
+                    "m_max": 1.0
+                },
+                {
+                    "m_id": "MatSpecColor",
+                    "m_displayName": "Specular Color",
+                    "m_description": "Specular color (RGB) and power (A)",
+                    "m_type": "Vec4",
+                    "m_defaultValue": [0.0, 0.0, 0.0, 1.0]
+                },
+                {
+                    "m_id": "MatEnvMapColor",
+                    "m_displayName": "Environment Map Color",
+                    "m_description": "Environment map tint color",
+                    "m_type": "Vec3",
+                    "m_defaultValue": [1.0, 1.0, 1.0]
+                },
+                {
+                    "m_id": "NormalScale",
+                    "m_displayName": "Normal Scale",
+                    "m_description": "Normal map intensity multiplier",
+                    "m_type": "Float",
+                    "m_defaultValue": 1.0,
+                    "m_min": 0.0,
+                    "m_max": 10.0
+                },
+                {
+                    "m_id": "FadeOffsetScale",
+                    "m_displayName": "Fade Offset Scale",
+                    "m_description": "Distance-based fade offset and scale",
+                    "m_type": "Vec4",
+                    "m_defaultValue": [0.0, 0.0, 0.0, 0.0]
+                },
+                {
+                    "m_id": "UOffset",
+                    "m_displayName": "U Offset",
+                    "m_description": "Texture coordinate U offset",
+                    "m_type": "Vec4",
+                    "m_defaultValue": [1.0, 0.0, 0.0, 0.0]
+                },
+                {
+                    "m_id": "VOffset",
+                    "m_displayName": "V Offset",
+                    "m_description": "Texture coordinate V offset",
+                    "m_type": "Vec4",
+                    "m_defaultValue": [0.0, 1.0, 0.0, 0.0]
+                },
+                {
+                    "m_id": "LMOffset",
+                    "m_displayName": "Lightmap Offset",
+                    "m_description": "Lightmap offset",
+                    "m_type": "Vec4",
+                    "m_defaultValue": [0.0, 0.0, 0.0, 0.0]
+                }
+            ]
+        }
+    ]
+}

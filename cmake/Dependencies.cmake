@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Only third-party packages. No O3DE engine, SDK, manifest or build tree is queried.
+set(packages_default "${PROJECT_SOURCE_DIR}/3rdParty/packages")
+if(DEFINED ENV{CEE_PACKAGES_DIR})
+    set(packages_default "$ENV{CEE_PACKAGES_DIR}")
+endif()
+set(CEE_PACKAGES_DIR "${packages_default}" CACHE PATH "Directory of unpacked dependency packages")
+# The packages' own Find modules call this helper to export SYSTEM include paths.
+function(ly_target_include_system_directories keyword target)
+    target_include_directories(${target} SYSTEM ${ARGN})
+endfunction()
+function(cee_package name folder)
+    set(PAL_PLATFORM_NAME Windows)
+    set(module "${CEE_PACKAGES_DIR}/${folder}/Find${name}.cmake")
+    if(NOT EXISTS "${module}")
+        message(FATAL_ERROR "Missing ${module}. Set CEE_PACKAGES_DIR to the unpacked packages directory.")
+    endif()
+    include("${module}")
+endfunction()
+
+cee_package(Lua       Lua-5.4.4-rev1-windows)
+cee_package(RapidJSON RapidJSON-1.1.0-rev1-multiplatform)
+cee_package(RapidXML  RapidXML-1.13-rev1-multiplatform)
+cee_package(ZLIB      zlib-1.2.11-rev5-windows)
+cee_package(zstd      zstd-1.35-multiplatform)
+cee_package(cityhash  cityhash-1.1-multiplatform)
+cee_package(lz4       lz4-1.9.4-rev1-windows)
+cee_package(OpenSSL   OpenSSL-1.1.1o-rev1-windows)
+cee_package(SQLite    SQLite-3.37.2-rev1-windows)
+
+list(APPEND CMAKE_PREFIX_PATH "${CEE_PACKAGES_DIR}/qt-6.11.1-rev1-windows/qt")
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Widgets Svg SvgWidgets Xml OpenGL OpenGLWidgets
+    CorePrivate GuiPrivate WidgetsPrivate)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import jinja2" RESULT_VARIABLE missing_jinja)
+if(missing_jinja)
+    message(FATAL_ERROR "AzAutoGen needs Jinja2 in ${Python3_EXECUTABLE}")
+endif()

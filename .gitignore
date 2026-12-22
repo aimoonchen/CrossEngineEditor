@@ -1,0 +1,7 @@
+/build/
+/3rdParty/
+/.vs/
+/CMakeUserPresets.json
+*.user
+*.log
+__pycache__/

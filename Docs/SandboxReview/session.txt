@@ -1,0 +1,6 @@
+CrossEngineEditor engine=null
+CEE audit ready
+Audit modal title=Unsaved scene text=Save changes before replacing the scene?
+Audit Null scene discard request observed
+CEE session null starts=0 stops=0 frames=0 violations=0
+CrossEngineEditor: ActionManager registration complete (CeeActionsHandler post-hook).

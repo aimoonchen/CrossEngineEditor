@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/CrossEngineEditor/MaterialTypes">
+        <file alias="filament/LitOpaque.json">../../../../TestAssets/MaterialTypes/filament/LitOpaque.json</file>
+        <file alias="rbfx/StandardPBR.json">../../../../TestAssets/MaterialTypes/rbfx/StandardPBR.json</file>
+    </qresource>
+</RCC>

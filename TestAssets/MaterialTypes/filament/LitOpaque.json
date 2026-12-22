@@ -1,0 +1,55 @@
+{
+    "m_id": "LitOpaque",
+    "m_displayName": "Lit Opaque",
+    "m_description": "Filament lit opaque PBR material (CEE cee_lit_opaque.filamat template)",
+    "m_groups": [
+        {
+            "m_id": "PBR",
+            "m_displayName": "PBR Parameters",
+            "m_description": "Physically-based rendering parameters",
+            "m_properties": [
+                {
+                    "m_id": "baseColor",
+                    "m_displayName": "Base Color",
+                    "m_description": "Linear base color factor of the surface",
+                    "m_type": "Color",
+                    "m_defaultValue": [1.0, 1.0, 1.0, 1.0],
+                    "m_colorSpace": "Linear"
+                },
+                {
+                    "m_id": "metallic",
+                    "m_displayName": "Metallic",
+                    "m_description": "Metalness of the surface (0=dielectric, 1=metal)",
+                    "m_type": "Float",
+                    "m_defaultValue": 0.0,
+                    "m_min": 0.0,
+                    "m_max": 1.0
+                },
+                {
+                    "m_id": "roughness",
+                    "m_displayName": "Roughness",
+                    "m_description": "Surface roughness (0=mirror, 1=diffuse)",
+                    "m_type": "Float",
+                    "m_defaultValue": 0.6,
+                    "m_min": 0.0,
+                    "m_max": 1.0
+                }
+            ]
+        },
+        {
+            "m_id": "Textures",
+            "m_displayName": "Textures",
+            "m_description": "Texture slots for the material",
+            "m_properties": [
+                {
+                    "m_id": "baseColorMap",
+                    "m_displayName": "Base Color Map",
+                    "m_description": "Base color texture (sRGB)",
+                    "m_type": "Texture",
+                    "m_defaultValue": "",
+                    "m_fileExtensions": ["png", "jpg", "jpeg"]
+                }
+            ]
+        }
+    ]
+}

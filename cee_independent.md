@@ -1,0 +1,437 @@
+# CrossEngineEditor 独立迁移执行方案
+
+2026-12-22 · Windows x64 · Qt 6.11 · 实施主树 `G:/CrossEngineEditor`
+
+**目标是让用户打开 CEE 就能按原版 O3DE Sandbox 的方式工作。** 主窗、默认布局、菜单与快捷键、通用面板、视口操作、编辑流程、Qt 样式、字体、图标和依赖的公共模块都按原版核对。渲染和原生场景交给选中的后端。继续采用 CEE 已落地的 Qt 6.11、AzQtComponents、Qt Advanced Docking System（ADS）及 ActionManager。缺少专用引擎服务的功能按第 5 节单列。
+
+**迁移前基线**　独立主程序和五个框架已有可运行版本。原版面板注册探针未调用工厂，原版菜单直接引用的 44 个动作 ID 注册了 0 个，291 个 Qt 资源路径可读 0 个，Null 创建失败仍标脏。以上来自前次临时观测程序。实施进度以第 0.1 节和实际验证结果为准。依据见 [合并复审与逐项取舍](cee_independent_review.md)、[首启截图](Docs/SandboxReview/cee-null.png) 和 [运行记录](Docs/SandboxReview/runtime.txt)。
+
+## 0. AI 执行入口与续做记录
+
+**下次只需说“按 `G:/CrossEngineEditor/cee_independent.md` 继续推进”。** 收到实施指令后，先核对本节记录与磁盘现状，随即修改代码、构建、测试并记录结果。若从 `G:/o3de/cee_independent.md` 进入，先打开独立项目的同名主文档，后续进度只在主文档维护。用户仅要求评审、答疑或改文档时，按该次要求执行。
+
+**保留现有 `G:/CrossEngineEditor`，在原目录增量迁移。** 不删除或重建项目，不重新导入整个 Gem。保留五个公共框架、独立 CMake、Qt 6.11、ADS、后端和材质编辑器。在现有主窗上分步改造 `EditorMainWindow`、`ViewPaneRegistry`、`CeeActionsHandler`。原版通用源码可解耦时，优先同路径迁入并替换简化实现。先验证既有跨引擎功能，再移除被替代的代码。
+
+### 0.1 每次进入先确认现场
+
+```powershell
+Set-Location -LiteralPath G:/CrossEngineEditor -ErrorAction Stop
+git rev-parse --show-toplevel
+git status --short --branch
+git branch --list
+git tag --list baseline-independent
+git log -6 --oneline --all
+git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
+```
+
+核对仓库根、分支、标签、已有提交和未提交改动。对照下表、代码、测试日志确定最早尚未通过且可执行的步骤。保留用户改动和上次未完成的实现。记录与现场冲突时先核实，缺验证就补测，已通过且未受影响的工作不重复实施。
+
+| 记录项 | 当前状态（下次执行时原位更新） |
+| --- | --- |
+| 最近核对 | 2026-12-22，仅核对独立树与方案。`main` 尚无提交，未建立标签和实施分支 |
+| 已验收任务 | 无。附录中的旧版构建与观测供回归对照 |
+| 进行中与下一步 | 首次实施从 0.2 建立基线开始，随后执行 A0 和第 6.1 节 |
+| 验证证据与阻塞 | 尚无本轮迁移验收结果。已知差距见上方基线摘要 |
+
+### 0.2 首次实施先保存现状
+
+1. **仅首次建立基线。** 若没有提交，先检查 `.gitignore`、`git ls-files --others --exclude-standard` 和 `git ls-files --others --ignored --exclude-standard -- Code Assets External Registry Scripts TestAssets Docs cmake`。核对源码、资源、许可、构建脚本、测试和文档，检查嵌套忽略规则是否遗漏构建必需文件。按审核后的路径执行 `git add -- <路径>`，用 `git diff --cached --stat` 和 `git diff --cached --name-status` 复核。只纳入当前独立项目的基线，不混入无关文件、个人配置和构建产物。
+2. **保存本地基线。** 在空历史的 `main` 上提交 `git commit -m "Baseline independent CrossEngineEditor before Sandbox migration"`。核实提交成功后，依次执行 `git tag baseline-independent HEAD`、`git switch -c feature/sandbox-parity baseline-independent`。标签只记录迁移前现状，无需先修复 A0 测出的缺陷。
+3. **恢复已有进度。** 有历史时保留原提交。缺标签时先从历史确认迁移前的提交，再为该提交补标签。已有标签不得移动。已有实施分支时核对其历史和工作区，继续原分支，不从标签重建。若仅有标签，先检查有无后续实施提交，确保保留后续工作再建分支。切换会覆盖本地改动时先保留现场。不得强制切换、清空工作树、重写历史或自动推送。
+4. **保留基准环境。** `build/windows` 的可运行程序、`build/logs`、`build/review`、`build/samples`、`Docs/SandboxReview` 和原有构建目录保留供比对。`3rdParty` 依赖与 SDK 快照、`CMakeUserPresets.json` 保留在本机。Git 标签不包含被忽略的内容，不能代替这些文件的备份。
+
+### 0.3 实施、验证与交接
+
+- **隔离构建。** 首次分别用 `build/sandbox-null`、`build/sandbox-native`，需要 rbfx 时用 `build/sandbox-engines`。后续复用已核实的同配置目录做增量构建。缓存来源、Qt 或 SDK 不匹配时另建目录并记录。第 6 节命令显式指定新目录，避免默认预设或脚本写回旧目录。
+- **按任务连续推进。** 依第 1 节顺序执行，先复现问题，再做最小可验证修改并重跑相关测试。A3 的窗口接入按 A4 的明确依赖交叉完成。某项受阻时记录失败命令、原因和未过条件，继续不依赖它的任务。不得因单个后端不可用而停下其余通用工作。
+- **通过后分步提交。** 每个可独立验收的任务通过后，更新 0.1 表，复核差异并在实施分支按任务单独提交，仅纳入本次改动。提交标题以任务号开头，例如 `A1 Separate host, project and user paths`。A7、B4 分别做阶段回归。未通过项保留现场，不能标记完成。用户另有提交要求时按用户要求执行。
+- **交接可直接续做。** 每次停止前更新 0.1 表，写明日期、分支、已通过的任务号、正在修改的文件与剩余问题、实际运行的命令和结果、日志路径以及下一步具体操作。已有提交可填短哈希，本次提交按任务号从 Git 查找。报告本次实际变更和未验证项。无需为每个任务重新请求开工指令。
+
+## 1. 从哪里开始
+
+| 顺序 | 交付内容 | 通过后可以声明 |
+| --- | --- | --- |
+| A0 → A1 → A2 | 固定基线与测试入口，分开三类路径，编入原版首批资源 | 资源可部署、可读，程序目录可以只读 |
+| A3 → A4 | 先接通共享资产模型和选择器，再验证通知、面板、默认布局与恢复，最后挂原版资产窗口 | 面板扩展和资源选择契约可用 |
+| A5 → A6 → A7 | 统一命令，修正编辑结果与文档路由，用 Null 和真实样本验收 | **阶段 A（P0）** 主窗与基础编辑契约通过 |
+| B1 → B2 → B3 → B4 | 属性和变换撤销、结构撤销、通用工具、交互与原生读回 | **阶段 B（P1）** 通用编辑层通过，并列明实际通过的后端与格式 |
+| 各后端独立验收 | 第 5 节的原生写回、重绑、数据保真及 SDK 验证 | 只对已验证的后端、格式和操作声明可用 |
+
+首次完成 0.2 后从 A0 开始，后续按 0.1 续做。上一项的失败用例保留到下一项，禁止为通过测试删除断言。遇到某个引擎缺少能力时隔离该入口，继续做无关的通用工作。A 和 B 均通过才完成本期通用编辑器迁移。场景撤销仍禁用、没有真实后端往返或缺原版界面对照时，明确列出未过项。
+
+### 1.1 基准、归属与构建边界
+
+- `G:/CrossEngineEditor` 是唯一产品开发树。`G:/o3de` 及 `Gems/CrossEngineEditor` 是只读源码参照，按需核对版本后单向复制。原仓库根的同名文档为评审副本，产品不回写 Gem，不使用联接、子模块或 O3DE SDK。旧 `Plan.md`、`Progress.md`、`editor_polish.md` 和各后端迁移记录保留历史上下文。旧决策与本文冲突时，以本文为准。
+- **行为基准**为本地 Qt 5.15.2 的 `359c297830`。**源码基准**为 `G:/o3de` 的 `8b6d1afa618d44462524d50c91483e2df3f16821` 工作树，包含 Qt 6 升级和 HiDPI 修正。复制前核查未提交差异。Qt 6.11.1 用同套私有头、DLL、插件和 moc/uic/rcc。保留 `AzQtApplication::InitializeDpiScaling`、`WindowDecorationWrapper` 和 Qt 6 事件签名，坐标在 Qt 与渲染边界只换算一次。
+- **一套进程服务。** 一个 Qt 事件循环、一个 ToolsApplication、一个选中的后端。换引擎重启。`main.cpp` 保留 `m_loadDynamicModules=false`。宿主与各后端禁止链接或加载 Atom RHI/RPI、CrySystem、旧 EditorLib 或未选引擎运行时。现有材质文档、动态属性和 Inspector 所用 `Vendor/AtomToolsFramework` 子集保留并核查实际依赖。
+- **文档归属。** 原生场景由后端读写，AZ 实体、反射和工具 Prefab 承载编辑交互。按 `UsesEditorPrefab()` 分流。原生场景保存失败、无可写路径或未实现保存时，禁止退回壳 Prefab 写盘。材质文档独立处理脏状态、撤销和关闭。
+- 下文 `O/` 指 `G:/o3de/Code/Editor/`，`E/` 指独立项目 `Code/Editor/`，`C/` 指 `E/Source/`，`T/` 指 `Code/Framework/AzToolsFramework/AzToolsFramework/`。程序构建、测试与运行只从独立项目开始。只有读取上游与复制源文件时需要原仓库。
+
+### 1.2 源码放置与复用规则
+
+| 源码 | 操作和边界 |
+| --- | --- |
+| `Code/Framework/{AzCore,AzNetworking,AzFramework,AzQtComponents,AzToolsFramework}` | 已有实体源码副本，继续用上游清单和独立 CMake 目标。保留平台文件、许可证、原有命名空间及公共 API。同步时保护独立启动、Qt 6 和构建适配差异 |
+| `Assets/Editor`、`E/Style`、`O/MainWindow.qrc`、`O/AzAssetBrowser`、通用对话框与控件 | 原文件在新树保持相同相对路径、文件名、资源前缀和别名。复制所依赖的头、实现、`.ui`、QRC 及实际文件，保留版权。仅做 Qt 6、去引擎耦合、宿主接线所需的最小改动 |
+| `O/MainWindow.cpp`、`Core/EditorActionsHandler.cpp`、`QtViewPaneManager.cpp`、`Plugins/ComponentEntityEditorPlugin` | 核对初始化顺序、对外接口、动作和编辑语义，提取独立可用的源文件。保留 CEE 主窗、ADS 和动作处理器。禁止整体引入 `Legacy::EditorCore`、旧插件或 FancyDocking 管理器 |
+| `C/{Application,Window,Viewport,BackendAPI,Backends,MaterialEditor}` | CEE 扩展与适配留在这里。应用管理服务寿命，注册表管理面板，桥接层管理镜像，后端管理场景。主窗组织控件和连接，避免把业务服务全部写进 `EditorMainWindow.cpp` |
+
+新增源码列入 `E/crossengineeditor_files.cmake` 或已有对应目标的清单，由 `E/CMakeLists.txt` 的 `cee_sources`、`cee_qt` 处理。禁止复制生成头、AZ 二进制、旧构建缓存或项目用户数据。每批核对预编译头、传递包含、链接、总线处理器与 DLL 加载。不要仅凭去掉 `EditorDefs.h` 就认定解耦完成。
+
+## 2. 阶段 A 的实施步骤
+
+### A0　复现基线并先放入失败用例
+
+1. 核实 0.2 的基线标签和实施分支后运行第 6.1 节。保留现有 `build/windows` 和 [原始证据](Docs/SandboxReview/runtime.txt)，新建独立构建目录。记录提交、工作树差异、Qt 和 SDK 版本、后端开关、屏幕缩放以及测试样本副本位置。
+2. 用 `O/editor_core_files.cmake`、`editor_headers_files.cmake`、`editor_lib_files.cmake`、`editor_files.cmake`、平台清单、插件注册和 `RegisterStdViewClasses` 核对 [文件](Docs/SandboxReview/editor-files.csv)、[动作](Docs/SandboxReview/actions.csv)、[资源](Docs/SandboxReview/resources.csv)。在本批变更里标记源文件与依赖、目标路径、负责服务、对应测试、A/B/后续状态。保留原始 CSV 作为对照，新增结果写入构建目录。
+3. 在 `E/Tests/CeeDocumentTests.cpp` 内复用 Qt 进程内断言和定时启动方式，先把 A2–A6 的反例做成可重复测试。事件监听器要在主窗初始化之前连接，计时器只负责读取结果。桌面探针只控制进程与窗口。先验证一个通过通知注册的测试面板和一个最小选择模型，避免一次搬入多个业务窗口后才排查宿主问题。
+
+**出口**　基线 `session`、`documents` 和依赖检查可复现。把已知缺口的预期失败与原有回归测试分开记录，后续实现通过后纳入常规回归。新用例能指出具体缺失的资源、动作、回调、选择结果或失败标脏，不用替换对象文件。现有历史探针只作为输入。
+
+### A1　分开程序资源、工作项目和用户数据
+
+| 位置 | 修改 | 必测 |
+| --- | --- | --- |
+| 程序目录 | `SettingsRegistryMergeUtils.cpp` 的独立分支保留框架启动用的 EngineRoot、ProjectPath 和 `ToolsApplication::Start` 校验。只读加载 `Assets`、`Registry`、Qt 插件和 QRC。沿用 `CeeDocumentTests.cpp:60–61` 的框架根检查 | 从非程序工作目录和带空格的只读安装副本启动，父目录有其他引擎清单也不影响定位 |
+| 工作项目 | `C/Application/CrossEngineEditorApplication.cpp` 已传 `BackendInitParams::m_projectPath`。在 `C/Backends/NullBackend.*` 保存已验证的显式路径，移除 `NullAssetSource::EnumerateRoot` 对框架 ProjectPath 的回退。各后端仍按各自 VFS 和场景规范解析 | 无项目 Null 为空，不扫描程序目录或当前目录。显式有效目录仅显示其内容，不循环跟随目录链接。非法路径有诊断，禁止悄悄改用其他根 |
+| 用户数据 | Windows 默认 `%LOCALAPPDATA%/CrossEngineEditor`。在框架合并路径前确定，测试允许新加 `CEE_USER_ROOT` 临时覆盖。核对 `FilePathKey_O3deManifestRootFolder`、ProjectUserPath、CacheProjectRootFolder、CacheRootFolder、ProjectLogPath、写入别名和 `QSettings`。避免给 AzCore 引入 Qt 依赖 | 日志、设置、缓存、恢复副本均可写。原 `Session`、`Workspaces`、`HotKeys` 和偏好设置可读。迁移旧存储前备份，已有新值优先，重复启动不覆盖 |
+
+同步修改 `EditorMainWindow::OnAutosaveTimeout`，按后端、规范项目标识和文档键隔离恢复副本，使用安全文件名并保留真实扩展名。未命名文档用会话内唯一键。自动保存不得改变原路径、保存点或 dirty。后端尚不能独立保存副本时关闭该功能并提示。验证跨项目同名、中文、空格、只读和写失败，程序目录无新增写入，用户目录失效时给出可见错误。
+
+### A2　恢复原版资源与 Qt 6 样式
+
+首批用 `Style/resources.qrc`（已在树中，3 份 QSS）和 `MainWindow.qrc`（需复制，169 个 URL、168 个源文件）。原版 9 份 QRC 共 292 条、291 个不同 URL、290 个实际源文件。独立树基线缺 8 份 QRC 和 287 个文件。`Assets/Editor` 的 452 个磁盘文件单独验证。
+
+下面命令在独立项目根运行。默认只核对源文件与差异，进入 A2 时将 `$apply` 改为 `$true`。只补缺失文件，目标有不同内容时先停下核对。
+
+```powershell
+Set-Location G:/CrossEngineEditor
+$ErrorActionPreference = 'Stop'
+$apply = $false
+$from = (Resolve-Path 'G:/o3de/Code/Editor').Path
+$to = (Resolve-Path './Code/Editor').Path
+$files = foreach ($rel in 'Style/resources.qrc','MainWindow.qrc') {
+    $qrc = Join-Path $from $rel
+    $qrc
+    $xml = [xml][IO.File]::ReadAllText($qrc)
+    foreach ($item in $xml.SelectNodes('/RCC/qresource/file')) {
+        [IO.Path]::GetFullPath((Join-Path (Split-Path $qrc -Parent) $item.InnerText))
+    }
+}
+$files = @($files | Sort-Object -Unique)
+if ($files.Count -ne 173) { throw "请复核资源版本和清单，共 $($files.Count) 项" }
+$pending = foreach ($file in $files) {
+    if (!$file.StartsWith($from + '\',[StringComparison]::OrdinalIgnoreCase) -or
+        !(Test-Path -LiteralPath $file -PathType Leaf)) { throw $file }
+    $target = Join-Path $to $file.Substring($from.Length + 1)
+    if (!(Test-Path -LiteralPath $target)) {
+        [pscustomobject]@{ Source = $file; Target = $target }
+    } elseif ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+        throw "请核对独立树差异 $target"
+    }
+}
+Write-Output "待复制 $(@($pending).Count) 项"
+if ($apply) {
+    foreach ($entry in $pending) {
+        [IO.Directory]::CreateDirectory((Split-Path $entry.Target -Parent)) | Out-Null
+        [IO.File]::Copy($entry.Source, $entry.Target, $false)
+    }
+}
+```
+
+1. 将这两份 QRC 加入 `E/crossengineeditor_files.cmake` 的主程序清单，使用已启用的 AUTORCC。保持 `prefix` 和 `alias`。若生成符号或同名资源冲突，给编译单元唯一名称，保持 Qt URL 不变。复查 `E/Style/Editor.qss` 中实际使用的嵌套资源。
+2. 在 `C/Application/CrossEngineEditorApplication.cpp` 沿用现有 StyleManager 的全局主题。参照 `O/CryEdit.cpp:1545–1556` 在设置 wrapper 的 guest 后、显示前调用 `StyleManager::addSearchPaths` 注册 `style`、本地样式目录和 `:/Assets/Editor/Style`，再 `setStyleSheet(mainWindow, "style:Editor.qss")`。部署目录缺少源码时必须命中 QRC。恢复主窗 `MainWindow` 对象名或验证等效选择器，保留 A4 的 Dock 键。禁用旧 Qt 5 私有样式补丁。
+3. 设置应用及窗口的 `:/Application/res/o3de_editor.ico`，另按 `O/EditorCryEdit.rc` 提取独立 Windows 图标资源并核对资源管理器图标。沿用 Fonts、Icons、Styles、UI 和翻译加载流程。按 `SandboxIntegration.cpp:699–819` 恢复组件反射图标与隐藏规则，缺产品转换时用已有通用图标。
+4. 逐项检查 ADS 标签、选中、悬停、禁用、浮窗标题、关闭按钮、分隔条、停靠提示、自动隐藏及工具栏。`QDockWidget` 规则不会自动命中 ADS 的 `QFrame`，按实际 Qt 元对象名、属性和状态在 CEE 样式中补规则。保持原公共样式，避免复制出第二套主题。
+5. `Controls/ConsoleSCB.qrc`、`LayoutConfigDialog.qrc`、`LevelFileDialog.qrc`、`NewLevelDialog.qrc`、`StartupLogoDialog.qrc`、`WelcomeScreen/WelcomeScreenDialog.qrc`、`TrackView/TrackViewDialog.qrc` 随对应窗口引入。若已迁窗口先用到其中资源，同批补齐。
+
+**出口**　再次预检应为 0 项。进程内对 291 个 URL 输出 `QFile::exists` 结果，首批 172 个及已迁界面实际依赖必须全部可读。读出 QSS 并核对代表控件的实际显示，ICO 和 `:/Icons/Eye.svg` 的 `QIcon::pixmap` 非空。正常、禁用与高 DPI 状态和可移动部署都要验证。其余路径逐项记录所属窗口。
+
+### A3　让资产窗口、属性选择器与材质工具共享同一个模型
+
+1. 在 `C/Application` 增加由应用持有的 `AssetBrowserComponentRequestBus::Handler`。`T/AssetBrowser/AssetBrowserBus.h:69–91` 要求单处理器。后端初始化成功后、创建面板前接入，先验证无其他提供方。把 `CeeAssetBrowserPanel` 中的 `AssetBrowserModel`、根条目、图标提供者和建树逻辑移到该服务。继续从 `IAssetSource` 构建已有的 `CeeRootEntry`、`CeeFolderEntry`、`CeeSourceEntry`。窗口各自持有代理、筛选和选择状态。不要再启用绑定 AssetDatabase 的 `AssetBrowserComponent`。
+2. 先完成下表，再把 `CrossEngineEditorApplication::BrowseForAssets` 改为传递原选择模型和父窗口。以 `AssetPickerDialog` 的实际过滤与接受结果为准，移除只调用 `ShowAssetBrowser` 的替代路径。
+
+| 必须实现的接口 | 行为和断言 |
+| --- | --- |
+| `GetAssetBrowserModel` | 在挂载代理前设置根。窗口和选择器取得同一模型，关闭、重开面板不销毁它 |
+| `AreEntriesReady` | 首次构建前为假，安装有效根后为真，空项目也可就绪。就绪时广播 `OnAssetBrowserComponentReady`。后续刷新使用正确的模型重置通知，保持可恢复的展开、选择和搜索 |
+| `PickAssets` | 按原 `AssetSelectionModel&` 调用 `AssetPickerDialog`，保留展示过滤、结果过滤、预选和允许的选择数量。接受后由调用方读回结果。取消或窗口关闭清空本次结果，保持原属性值 |
+| `GetStyledBusyLabel` | 同原组件在 GUI 线程创建并持有 `AzQtComponents::StyledBusyLabel`，设置忙状态。覆盖 `Views/EntryDelegate.cpp:195` 的缩略图加载分支 |
+
+3. 处理条目寿命。选择器打开期间排队刷新，调用方消费结果后再换树。收藏按真实项目与稳定文件标识保存，重建后重新定位，不能保留悬空条目指针。复用 `AssetBrowserFavoritesManager` 时检查其 `GetProjectName()` 和缓存，防止固定宿主名导致项目串用。退出时先关选择器、窗口和代理，再断开总线、释放模型与忙碌控件，最后关闭后端。
+4. 在 A4 测试面板跑通后，同路径迁入 `O/AzAssetBrowser/AzAssetBrowserWindow.{h,cpp,ui}` 和必要依赖。处理 `EditorDefs.h`、`LyViewPaneNames.h`、生成 UI、注册和两处 `AzAssetBrowserRequestHandler::OpenWithOS`。窗口第 502 行调用 `AzAssetBrowserMultiWindow::OpenNewAssetBrowserWindow`，其实现直接依赖 `QtViewPaneManager`，改用 A4 的 ADS 多实例接口并测试第二窗口。可用 Qt 6 的本地文件打开接口替换系统打开分支，保留 CEE 的材质打开、资源分配和拖放。补齐条目显示路径，验证后移除强制关闭 `ed_useNewAssetBrowserListView` 的逻辑。同一 Dock 只挂一个窗口。过渡面板可用于调试，不能据此签收原版窗口。
+
+**出口**　Null 空态和有文件项目均能打开。用临时项目验证树、列表、表格、缩略图视图切换、刷新、搜索和收藏。通过真实属性或材质路径字段完成筛选、回填、取消及重开。核对 `AssetCompleterModel`，从材质 `PropertyStringBrowseEditCtrl.cpp:270` 经 `Util.cpp:330–381` 的 `GetOpenFilePathsFromDialog` 验证扩展名、预选和返回路径。`T/UI/PropertyEditor/PropertyAssetCtrl.cpp:854–888` 要求产品类型和有效 ID，缺少产品时明确不可选，不把文件路径冒充产品。预览只验已具备数据源的类型。
+
+### A4　接通原版面板契约并恢复 Sandbox 布局
+
+**初始化顺序**　调整 `C/Application/CrossEngineEditorApplication.cpp` 和 `C/Window/EditorMainWindow.cpp`。当前构造函数内执行 `BuildDockPanels` 与 `RestoreSessionLayout`，回调触发时应用可能还没拿到主窗。将注册、创建和恢复拆到赋值后的初始化步骤。
+
+1. 保留构造控件前的 ActionContext 注册，准备 A3 服务、偏好和镜像桥。构造主窗，赋给 `m_mainWindow`，连接 wrapper 与窗口请求，确保 `GetMainWindow` 有效。建立唯一的 `ads::CDockManager` 和可写面板表。
+2. 注册内置面板，对照 `O/MainWindow.cpp:691–709`。广播一次 `NotifyRegisterViews`，测试监听器在此注册面板。保存注册描述，此时不强制创建所有内容。
+3. 建中心 `ViewportDock`，广播一次 `NotifyCentralWidgetInitialized`。`T/ViewportSelection/EditorInteractionSystemComponent.cpp:123` 会设默认处理器，随后调用 CEE 的 `SetHandler` 安装 `CrossEngineViewportSelection`。按后端是否需要表面执行初始同步。保证首次拾取使用 CEE 处理器。
+4. 为所有已注册的可恢复面板和已存实例创建 `CDockWidget`。组装默认态，恢复会话，初始化状态栏与动作处理器，广播一次 `NotifyMainWindowInitialized`。另执行一次 `ActionManagerSystemComponent::TriggerRegistrationNotifications()`，应用键位和动作状态，完成材质服务与样式初始化后显示。依赖材质服务的内容延迟到其可用时创建，并回放当前文档状态。检查 `EnsureMaterialPreviewPanel` 与文档打开回调，避免隐藏面板造成预览失联。
+5. 关闭时先处理拒绝关闭和保存，再保存有效布局、停止回调、解除动作和通知、销毁视图，最后释放底层服务。重开面板或切工作区不重复发初始化通知。
+
+**面板接口**　扩展 `C/Window/ViewPaneRegistry.*` 和 `CrossEngineEditorApplication.h/.cpp`，按 `T/API/ToolsApplicationAPI.h:760–787` 实现普通工厂与 `RegisterCustomViewPane` 回调、打开或激活、查找内容、关闭、注销。`ViewPaneOptions` 中 `preferedDockingArea`、`paneRect`、`isDockable`、`saveKeyName`、`isDeletable`、`showInMenu`、`optionalMenuText`、`shortcut`、`showOnToolsToolbar` 和图标要有对应行为。按原版工具注册需求处理多实例。可删除内容按需销毁和重建，关闭被拒时保持原状。注销同步移除菜单、工具栏和快捷键。现有 `ActionManagerInterface` 无逐动作注销接口，动作回调按稳定键重新查注册表，未注册即禁用，不捕获已销毁的面板或插件工厂。重注册复用原动作，迟注册仅更新相关入口。
+
+多实例以面板名和实例键查找内容 `QWidget*`，每个 ADS 容器有唯一稳定 `objectName`。持久实例保存描述，重启按描述重建，固定 Inspector 只在可重新解析对象时恢复绑定。旧 `InstanceViewPane` 需要 `QDockWidget*`，返回 `nullptr` 并记录诊断，无开窗副作用。迁移调用方使用上述内容接口，禁止指针强转或嵌套第二套 Dock。
+
+| 布局场景 | 必须得到的结果 |
+| --- | --- |
+| 首启或显式恢复出厂布局 | 中央 `ViewportDock`，左 `OutlinerDock`，右 `InspectorDock`。下方 `AssetBrowserDock` 与 `ConsoleDock` 用 `addDockWidgetTabToArea` 合并，激活 Asset Browser。`MaterialInspectorDock`、`MaterialPreviewDock` 已注册且默认关闭，打开材质可正常显示 |
+| 正常启动或命名工作区 | 保持六个原有工具 Dock 的键。有效 `Session` 自动恢复，`Workspaces/<name>` 只显式加载，用户的 `Default` 与出厂重置分开。保存主窗几何、ADS 状态、版本和实例清单。旧无清单的 CEE 数据按旧键尝试恢复 |
+| 风险与回退 | 修改 `RestoreSessionLayout`、`RestoreWorkspaceLayout` 和 `RestoreWorkspace`。先留默认快照及当前有效快照，检查 `restoreGeometry` 与 `restoreState` 的返回值。ADS 可能跳过未知 Dock，再验证预期实例、可见性、标签和可用屏幕。版本不合、状态损坏、缺必要实例时保留原始数据和诊断，首启回到默认，手动加载失败恢复此前有效布局。退出时不得把失败回退值覆盖到原槽。失联副屏的浮窗移回可见区域 |
+
+**出口**　在 `NotifyRegisterViews` 中注册的测试面板可通过 Tools、快捷键和 `OpenViewPane` 打开。同一实例重复打开只聚焦，查找返回内容，验证隐藏、销毁、取消关闭、注销、重复名、两个实例和固定 Inspector。保存退出再启动，测试缺面板、损坏和版本不匹配。核对三个通知的顺序、次数与选择器，检查原版标签、浮动、拖靠和自动隐藏的差异。最后完成 A3 第 4 步和 A2 的 ADS 样式验收。
+
+### A5　恢复通用动作、菜单、工具栏和键位
+
+对照 `O/Core/EditorActionsHandler.cpp:1803–2027` 修改 `C/Window/CeeActionIds.h`、`CeeActionsHandler.*`、`EditorMainWindow::OnActionManagerReady` 和 `CeePreferencesDialog.cpp`。一个通用命令只注册一次，菜单、工具栏、上下文菜单、命令面板和快捷键引用同一动作。先替换下表常量和引用，再逐项处理 [44 个原版 ID](Docs/SandboxReview/actions.csv)。
+
+| 旧配置键 | 唯一动作 ID | 缺省键 |
+| --- | --- | --- |
+| `cee.action.file.newLevel` | `o3de.action.file.new` | Ctrl+N |
+| `cee.action.file.openLevel` | `o3de.action.file.open` | Ctrl+O |
+| `cee.action.file.saveLevel` | `o3de.action.file.save` | Ctrl+S |
+| `cee.action.edit.undo` | `o3de.action.edit.undo` | Ctrl+Z |
+| `cee.action.edit.redo` | `o3de.action.edit.redo` | Ctrl+Shift+Z |
+
+- 按原始顺序、分隔、图标和排序恢复 File、Edit、Game、Tools、View、Help，以及 Tools、Play Controls 工具栏。恢复新建、打开、最近文件、保存、另存、退出、编辑、面板开关、`view.centerOnSelection`、`layout.save`、`layout.restoreDefault`、首选项与帮助入口。原版动态最近文件、面板动作、上下文菜单另验，不能只遍历字面量。保留 CEE 独有的工作区扩展、命令面板、材质及后端命令的 `cee.action.*`。
+- 在读取 `HotKeys` 前一次迁移同语义键。保留原值备份，新键已有用户值时优先，迁移成功后写版本。检测重复绑定，禁止同时注册两套 ID。恢复默认只影响所选项。按选择、文档、焦点、面板和后端能力触发 updater。无服务的常驻命令禁用并说明原因，原版条件工具无服务时不注册。
+- 将当前材质工具条的 `QShortcut` 与主窗 Undo/Redo 路由收敛为一个焦点决策。文本编辑器优先本地输入历史，材质面板使用活动文档 UUID，场景只操作当前场景栈。点击菜单或工具按钮时保留此前的编辑目标。没有可用历史时不得跨文档回退。
+
+**出口**　上述 5 个原 ID 注册 5/5，旧 ID 无双重绑定。44 项逐行给出可用、带原因禁用、条件未注册或待完成，通用项不能用缺少 O3DE 渲染服务笼统豁免。验证菜单、工具栏与热键各触发一次，焦点切换不重复执行。使用旧自定义键位重启两次仍保留设置。
+
+### A6　确认原生操作结果，修复父子创建和错误标脏
+
+**先改契约再改调用方。** `C/BackendAPI/IEntityMirror.h` 的 `ObjectSpec` 只有类型、类别、资源路径和变换。新增可选目标父键，约定进入后端创建时使用父级局部变换，世界坐标输入在边界转换，传入 `parentId` 时必须先解析到当前文档的原生对象，明确根与解析失败的区别。`CreateObject` 改为返回有状态的结果，至少包含状态、原生对象键、可选的当前 `AZ::EntityId` 和失败原因。以下名称为拟实现的语义。
+
+| 结果 | 调用方行为 |
+| --- | --- |
+| `Rejected` | 未改变原生场景。报告错误，保留之前的选择、文档路径、dirty 和历史，不刷新镜像，不产生空命令 |
+| `CreatedPendingMirror` | 后端已确认创建，返回可关联的原生键。记录一次变更，等可同步后按键定位，禁止重复创建。同步失败时保留已修改事实，报告并限制进一步修改，允许重试同步 |
+| `Created` | 原生对象和当前镜像均有效。按键验证父级和结果，选中新对象。若做过全量刷新，只能返回刷新后重新解析的 ID |
+
+1. 修改 Null、Luban、rbfx、Godot、Filament 的声明、定义和调用点，Diligent 复核委托给 Null 的行为。优先调整现有签名。`DestroyObject`、`OnEditorTransformChanged`、`OnEditorPropertyChanged` 当前为 `void`，增加可核实的已更改、无变化、失败结果或等价原生读回。更改接口时同步编译所有实现，保留 `check_no_atom.ps1` 的契约检查，禁止以改计数掩盖遗漏。
+2. 用 Luban 做首个实现。`C/Backends/LubanBackend.cpp:258–265` 目前固定调用 `Create(0, ...)` 并丢弃返回值。改传已解析的父键，核对 `LubanRuntime::Create` 返回的 `EditorNodeId` 和 `Nodes()`。零值表示失败。rbfx 按实际原生创建结果确认待镜像状态，不能以 `EntityId::IsValid()` 推断原生成功。无法确认结果时先关闭相应入口。
+3. `CrossEngineEditorApplication` 补齐 `CreateNewEntity`、`CreateNewEntityAsChild`、`CreateNewEntityAtPosition`，对外保留原版签名。同步可完成时返回新 ID，延迟路径明确通知调用方等待定位。将 `EditorMainWindow::CreateEngineEntity`、类型菜单、`EntityMirrorBridge::SpawnAssetAtOrigin`、`EditorViewportWidget` 拖放、Outliner 和快捷键汇入同一操作。复查删除、剪切、粘贴和复制分支的实际结果。复制失败禁止删除。父子同时选中时去重，批处理失败要回滚或明确报告实际变更。
+4. 在 `EntityMirrorBridge` 统一抑制由同步或回放引起的反馈。变换、属性写入失败时恢复控件与原生值，写相同值不标脏。只有确认变更才更新标题和动作。新建、切文档、关闭都先处理未保存内容。区分手工保存、另存和恢复副本，只有成功提交的手工保存更新保存点。载入失败保留原文档，可恢复失败显式提示。
+
+**出口**　Null 明确禁用不支持的创建，直接调用 API 仍无星号和关闭弹框，原本已脏时保持脏。验证不存在的父级、拒绝写入、待镜像、延迟失败和实际成功。Luban 样本中从菜单和 Outliner 建子节点，修改属性与局部变换，保存后由新进程读回并核对父键与数值。A 阶段没有原生回放保证的场景 Undo/Redo 保持禁用，材质和文本编辑不受影响。
+
+### A7　阶段 A 验收
+
+- 用第 6 节的完整编译产物执行 Null、搬迁和至少一个实际后端测试，优先 Luban。A0–A6 的出口全部通过。记录原版与 CEE 的界面差异和可复现操作。单独列出尚无服务的功能。
+- 只要首启布局、原版主题和图标、面板扩展、选择回填、动作入口、失败保护或真实样本有一项未过，就标 A 未通过。已有编译、会话帧数与临时程序截图不能代签。
+
+## 3. 阶段 B 的实施步骤
+
+### B1　先恢复属性和 Transform 撤销
+
+以 `T/Undo/UndoSystem.h` 的 `URSequencePoint` 和既有 Undo 批次为基础。场景动作先检查文档、原生对象、可逆操作和栈顶有效性。命令保存后端、文档键与代次、稳定原生对象键、属性路径或变换空间以及前后值。不得只存临时 `AZ::EntityId`、裸指针或易失 `nodeHandle`。Luban 先验证持久化的 `scene::EditorNodeId`，只对能经读回保持身份的对象开放。
+
+- 在编辑开始捕获原值，拖动期间预览，释放或确认时提交一次。取消恢复原值，无变化不入栈。排除同一修改由 AZ 快照和原生命令重复入栈。回放通过后端写入并核对结果，再更新镜像、选择、标题与前进后退状态。
+- `RefreshFromEngine` 会销毁镜像并重建。刷新后按文档和对象键重新查找，无法绑定则废止相关历史并提示。切文档清理旧历史，未支持撤销的结构修改也须使不安全历史失效。`URSequencePoint::Undo/Redo` 返回 `void`，执行前先校验。运行中失败时终止该批，恢复已执行部分，待退出回调后清理不可用历史，核对原生状态，不能显示虚假成功。
+- 验证一次拖动一条记录、改名、布尔值、父级变换下的局部坐标、取消、连续撤销重做、保存点往返、撤销后新分支、刷新和切文档。无法通过时仅禁用该后端与操作组合。
+
+### B2　再恢复结构撤销
+
+基于同一命令系统覆盖创建、删除、复制粘贴和换父。记录子树的原生载荷、稳定键、原父键、兄弟顺序、局部变换、必要引用与选择。后端须能验证并恢复原身份或完整重映射引用。禁止只复原 AZ 外壳。Luban 的现有 `Create` 会分配新键，须先在临时副本验证保留 ID 的原生恢复路径，再承诺删除撤销。拒绝无效父级、循环和无法表示的变换。
+
+**出口**　菜单、快捷键、Outliner 每次仅产生一条业务命令。按“新增子节点 → 改属性 → 移动 → 换父 → 删除 → 逐步撤销 → 逐步重做 → 恢复保留子树的状态 → 保存 → 退出重读”验证对象键、父级、顺序、值和选择。加测同名兄弟、跨刷新、部分失败以及撤销到保存点的 dirty。B1、B2 至少有一个真实后端完整通过。
+
+### B3　恢复剩余通用编辑界面
+
+| 范围与原版参照 | 在 CEE 中实施 | 验收 |
+| --- | --- | --- |
+| `O/ViewportTitleDlg.cpp`、`EditorViewportWidget.cpp` | 在现有 `BuildViewportHeaderBar` 内恢复通用标题、编辑模式、吸附、相机速度、定位、书签和可独立工作的视口控件。保持一个中心视口，Blender / Unreal 操作柄作为选项 | 实际鼠标拾取、拖动、吸附、相机移动、切模式、焦点回收。只显示一个标题栏 |
+| `O/Controls/ConsoleSCB.cpp` 和 `MainStatusBar` | 复用原版控件和资源，接回日志级别、筛选、历史、已有命令与补全。状态栏显示实际选择、项目、后端和连接状态 | 日志可搜索，命令执行一次，缺服务不显示伪连接 |
+| `O/EditorPreferencesDialog.cpp`、`CustomizeKeyboardDialog.cpp` | 先审查传递依赖，迁可用设置页、搜索、应用与取消、快捷键冲突和重置。保留 CEE 现有扩展页 | 修改、取消、应用、重启及旧设置升级一致 |
+| `O/MainWindow.cpp:691–709` 和插件注册 | 按第 4 节逐个接入工厂、菜单及原始资源 | 各工具至少一次真实操作和关闭重开。仅有空面板不计通过 |
+
+### B4　阶段 B 验收
+
+A 全量回归，B1–B3 均通过，再执行第 6.3 节完整操作与独立重读。给出通用编辑层结果和每个后端的支持范围。材质按文档创建、属性、预览、撤销、取消、保存、关闭、原生重开单独验收。只通过 Null 材质测试不能认定原生材质可靠。
+
+## 4. 标准窗口逐项落位
+
+以 `O/MainWindow.cpp:691–709` 的十项注册为起点，另计插件和事件扩展。下表的条件项先核对实际服务，具备条件即纳入相应阶段。原版无条件注册且当前服务缺失的窗口要保留可用的界面部分并说明受限操作。
+
+| 原版入口 | 执行安排与通过依据 |
+| --- | --- |
+| `CTrackViewDialog` | 原版先查 `IMovieSystem`。目前后置，待有序列、播放和同步服务再连同 TrackView QRC 验收 |
+| `CErrorReportDialog` | B3 复用报告视图和通用错误源，验证筛选、定位或复制。引擎专用报告等待提供方 |
+| `CPythonScriptsDialog` | 按 `EditorPythonRunnerRequestBus::HasHandlers` 条件注册，脚本服务可用后验发现与执行 |
+| `CScriptTermDialog` | B3 核查现有 `T/PythonTerminal` 的终端与设置。无运行器时禁用执行并说明原因。构建 Python 不能代替编辑器脚本服务 |
+| `CConsoleSCB` | A4 注册 Console 标签，B3 恢复日志、输入、历史和补全 |
+| `ConsoleVariableEditor` | B3 复用列表和筛选，绑定已提供的可读写变量。依赖旧 IConsole 的部分后置 |
+| `CSettingsManagerDialog` | B3 恢复适用设置的导入、导出与错误处理。引擎专用配置不混入 CEE 设置 |
+| `AzAssetBrowserWindow` | A3、A4 完成共享模型、选择器、窗口与收藏。核查 `createListenerForShowAssetEditorEvent` 只打开支持的类型 |
+| `AssetEditorWindow` | B3 验证反射、可编辑类型和实际写入，复用通用界面。需要产品目录的类型按第 5 节处理 |
+| `RegisterPaintBrushSettingsWindow` | B3 复用 `T/PaintBrush`，确认设置请求能取得有效对象后验证修改和通知。绘制需要具体工具提供方 |
+| `ComponentEntityEditorPlugin` 及 `NotifyRegisterViews` 扩展 | A4 接回 Outliner、Inspector、固定 Inspector 和测试插件。A6/B1/B2 验选择联动、反射属性、层级与撤销。保留 CEE 材质面板为按需扩展 |
+
+## 5. 后续范围与各后端的通过条件
+
+### 5.1 缺少服务，后续单独规划
+
+- **游戏和资产管线。** 保留 Game 和 Play Controls 的菜单组织。游戏、模拟、音频或连接状态调用需要对应运行时。AssetDatabase、Asset Processor、产品缩略图与依赖产品的预览在具备真实索引、类型和解析服务后再开放。已有后端提供的同类能力照常接入。
+- **视口。** `ISceneRenderer` 目前按单表面工作。多视口布局等待多表面、多相机、输入归属及资源回收契约。需要 Atom 上下文、ViewportInfoDisplay、特定编辑模式反馈或 StreamingImage 的功能等待等价服务。独立的 Qt 控件和已有操纵逻辑仍按 B3 验收。
+- **兼容性。** 本期保持已有 CEE 工作区和插件源码层可适配的契约。原版 `XmlNodeRef` 布局导入、必须拿到 `QDockWidget*` 的旧插件和旧二进制 ABI 单独评估。只有出现具体兼容需求并具备样本时才扩展，不为此恢复旧运行时。
+- **`--engine=o3de`。** 当前未实现，按未知后端验退出码 2。若未来决定立项，再评估 O3DE 适配器和 C1 边界。现方案未授权引入 Atom。若将来允许，只能隔离在该适配器内部，不能给宿主或其他后端增加渲染依赖，也不能二次启动 Qt 或 ToolsApplication。
+
+### 5.2 继承的原生数据风险
+
+这些项来自 `review_new_editor_gpt.md` 第 4、6、7 节和原版独立构建记录。未验证的格式先限制覆盖写入，全部测试使用可丢弃副本。若该后端承担 A7 或 B4 样本，相关操作必须实际通过。无关后端的问题不阻断其他后端的通用界面验收。
+
+| 对象 | 当前限制与验证操作 | 通过条件 |
+| --- | --- | --- |
+| Luban | 首选真实样本。用 `LubanRuntimeTests.cpp` 产生三节点 `.lbp`，覆盖旧文件升级、同名节点、父子、持久键、非正或非均匀缩放、未知组件、损坏输入 | 受支持子集可编辑并由新运行时读回。无法保留的组件或变换明确拒绝，旧文件及当前场景不受损 |
+| Filament | `FilamentBackend.cpp` 核对非活动场景和匹配失败节点。测试两个不相交场景、缺省场景缺失、GLB、同名同变换兄弟、蒙皮、动画、扩展、外部 URI | 打开即保存和仅改一个节点都不丢其他根或引用，无法匹配时禁止误写。完整写入同目录临时文件并独立重解析后提交 |
+| Godot | `GodotBackend.cpp` 对照 `I:/godot/scene/main/node.cpp`、`packed_scene.cpp` 和 `resource_saver.cpp`。测试普通子节点与嵌套实例、owner、`res://`、临时扩展名、UID 与依赖 | 用新 Godot 进程加载，新增和修改均保留，实例边界与 UID 未受损，不混用逻辑路径和系统文件路径 |
+| rbfx | `RbfxBackend.cpp` 对照 `I:/rbfx/Source/Urho3D/Resource/Resource.cpp`。先全量链接，再测多挂载点、同名资源、只读包、错误场景、XML 格式和中断 | 加载失败不进入可写态。按原 VFS 独立读回，只有预期源文件改变，无编辑器相机污染，无关闭重入崩溃 |
+| 所有声明可写的后端 | 覆盖只读、写满、取消、提交中断、保存副本和自动保存。编辑未保存时跨屏浮动、最小化、重建表面各 20 次，再正常退出 | 保持场景、选择、历史、dirty 和输入映射。表面重绑不能静默重载场景。失败保留原件或可恢复副本。选中运行时启动和关闭各一次，无会话违规 |
+
+SDK 按同一版本组合核对头、库、工具、生成文件与运行时。现有 Filament、Luban 头快照仅用于复现，发布前用一致提交重建并回归。rbfx 的指定源文件编译不能替代链接和真实运行。具体快照和开关在附录。
+
+## 6. 执行命令和验收证据
+
+### 6.1 可立即运行的基线命令
+
+本机使用 VS 18 2026 x64 开发者 PowerShell、CMake 4.4.2、MSVC 19.52、Qt 6.11.1、Python 3.14 和 Jinja2。按 `cmake/Dependencies.cmake` 准备包，默认 `3rdParty/packages`，或设置 `CEE_PACKAGES_DIR`。桌面测试需要已登录的 Windows 桌面会话。首次执行用专用测试用户或备份已有设置，A1 实现后为每次测试分配独立的用户根。逐条检查返回码，任一非零先排查对应步骤。
+
+```powershell
+Set-Location G:/CrossEngineEditor
+cmake --list-presets=all
+python -c "import jinja2"
+cmake --preset windows -B build/sandbox-null -DCEE_ENABLE_DOCUMENT_TESTS=ON
+cmake --build build/sandbox-null --config profile --target CrossEngineEditor --parallel 1
+ctest --test-dir build/sandbox-null -C profile --output-on-failure --no-tests=error
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/check_no_atom.ps1 -BuildDir build/sandbox-null
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portable.ps1 -BuildDir build/sandbox-null
+```
+
+`windows` 在新目录默认不启用原生后端。检查 CMakeCache 中引擎开关，避免误用已增量开启三个后端的 `build/windows`。有效交付要从新目录构建，搬迁副本中验证 AZ DLL、Qt 插件、图标和 Registry 均来自部署目录。原版对照和读上游清单不能成为运行时依赖。
+
+### 6.2 本机真实后端与可编辑样本
+
+被 Git 忽略的 `CMakeUserPresets.json` 提供 `windows-native`（Luban、Godot、Filament、Tracy）和 `windows-engines`（再加 rbfx）。没有本机预设的机器按附录开关准备 SDK。预设原有的构建和测试目录分别是 `build/native` 和 `build/engines`。仅用配置预设读取参数，通过 `-B` 指定新目录，后续构建、CTest、脚本和启动都沿用该目录。
+
+```powershell
+Set-Location -LiteralPath G:/CrossEngineEditor -ErrorAction Stop
+$nativeBuild = 'build/sandbox-native'
+cmake --preset windows-native -B $nativeBuild
+if ($LASTEXITCODE -ne 0) { throw '原生后端配置失败' }
+cmake --build $nativeBuild --config profile --target CrossEngineEditor --parallel 1
+if ($LASTEXITCODE -ne 0) { throw '原生后端构建失败' }
+ctest --test-dir $nativeBuild -C profile --output-on-failure --no-tests=error
+if ($LASTEXITCODE -ne 0) { throw '原生构建的 CTest 未通过' }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/check_no_atom.ps1 -BuildDir $nativeBuild
+if ($LASTEXITCODE -ne 0) { throw '依赖检查未通过' }
+$nativeBin = (Resolve-Path -LiteralPath "$nativeBuild/bin/profile" -ErrorAction Stop).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_luban.ps1 -Bin $nativeBin -Documents |
+    Tee-Object -Variable smokeOutput
+if ($LASTEXITCODE -ne 0) { throw 'Luban 冒烟测试未通过' }
+```
+
+`LubanRuntimeTests` 会生成临时 `scene.lbp`，`-Documents` 运行的是 Null 文档测试。下一段在同一 PowerShell 会话中读取本次脚本输出，另取样本副本供交互测试使用。跨会话续做时从本次日志恢复 `$nativeBin` 与样本目录，勿猜测最近的临时目录。要测 rbfx，将配置预设改为 `windows-engines`，同时将 `$nativeBuild` 改为 `build/sandbox-engines`，脚本附加 `-RbfxProject` 指向包含测试场景的项目副本。Godot 和 Filament 可分别附加 `-GodotProject` 和 `-FilamentScene`。
+
+```powershell
+$prefix = 'Logs and test product in '
+$sampleLine = $smokeOutput | Where-Object { $_.StartsWith($prefix) } | Select-Object -Last 1
+if (!$sampleLine) { throw '未找到本次 Luban 测试样本目录，请核对脚本日志' }
+$sample = $sampleLine.Substring($prefix.Length).Trim()
+$testProject = Join-Path $env:TEMP ("CEE Edit " + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $testProject -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath (Join-Path $sample 'scene.lbp') -Destination $testProject -ErrorAction Stop
+Write-Output "Luban 测试副本 $testProject"
+& (Join-Path $nativeBin 'CrossEngineEditor.exe') --engine=luban "--project=$testProject" --scene=scene.lbp
+```
+
+### 6.3 新增断言与人工对照
+
+下表为要实现的测试。当前 `E/Tests/CMakeLists.txt` 只有 `session` 与 `documents`，不要将计划中的测试当成现有通过项。
+
+| 测试位置 | 应执行的检查 |
+| --- | --- |
+| `E/Tests/CeeDocumentTests.cpp` 与测试专用监听器 | A1 的三类路径，A2 的 URL 与图标解码，A3 的四个请求和取消，A4 的通知、工厂、多实例、默认布局及损坏恢复，A5 的五个 ID 和焦点，A6 的失败标脏。每个断言输出具体窗口、键或错误，全部通过才打印成功标记 |
+| `E/Tests/CeeDesktopTests.cpp`、`RunDocuments.cmake`、`Tests/CMakeLists.txt` | 外部检测实际显示、模块位置、超时、退出码和日志。为布局保存与恢复启动两个进程，共用该用例独占的设置。对损坏值、缺面板和副屏断开分别建用例。进程内 Qt 断言通过标记和失败日志传给 CTest |
+| `E/Tests/LubanRuntimeTests.cpp`、`Scripts/cee_smoke_luban.ps1` | 新增只读验证模式，输入 CEE 编辑后的文件和预期节点数据，禁止沿用现有生成模式覆盖被测文件。独立进程重新 Load，比较对象键、父键、顺序、属性和局部变换。补 `--engine=o3de` 返回 2 的回归用例 |
+| 完整构建产物与实际输入 | 固定语言、字体、空设置和同一逻辑窗口大小，优先 1600 × 900。原版和 CEE 在 100%、150%、200% 及混合 DPI 对照首启、浮窗、材质、资产选择和重启，检查裁切、对齐、图标、焦点、拾取与拖放。记录 Qt 版本的字形差异。缺少原版运行样本时标为待验 |
+| 实际编辑往返 | 使用样本副本，以鼠标和键盘完成 A6、B1、B2 的步骤，再测试取消关闭、保存失败、修复后保存、完全退出和重开，验证持久化值与可用动作。不可只比较帧数或标题星号 |
+
+每个阶段在构建目录归档命令和日志、基线与结果截图、样本前后清单、原生读回、已知差异和未测项。结果按“通过、失败、缺服务后置、未验证”分别列出。**2026-12-22 方案合并时的验证记录**　当时仅复核源码和清单、试跑 A2 只读预检、核对本机预设和 CTest 清单，在既有 `build/windows` 上重跑 `session` 和 `check_no_atom.ps1`。未重新编译宿主、运行新 UI 或进行真实后端编辑验收。
+
+## 附录　2026-12-21 独立构建基线
+
+以下保留原版方案中已经执行的迁移、依赖版本和验收记录，便于复现与回归。记录对应当时的工作树，不能据此认定 A、B 已完成。旧程序位于 `build/windows/bin/profile/CrossEngineEditor.exe`，可带 `--engine=null` 启动。原生日志在 `build/logs` 和 `build/logs/desktop`。
+
+### 已复制的源码与框架适配
+
+| 新位置 | 来源及保留内容 | 独立化处理 |
+| --- | --- | --- |
+| `Code/Editor/Source`、`Tests`、`cmake` | 原 `Gems/CrossEngineEditor/Code` | 保持内部目录、头文件路径和源清单，原生 CMake 可执行目标，C++23 |
+| `Code/Framework/{AzCore,AzNetworking,AzFramework,AzQtComponents,AzToolsFramework}` | 同名上游源码和平台目录 | 实体文件副本，继续使用上游 `*_files.cmake`，逐库声明目标，C++20 |
+| `Code/Editor/Style` | 原版 Editor 样式 | 保持 `AzQtComponents/Components/resources.qrc` 的相对引用 |
+| `Assets/Editor` | 原版 Fonts、Icons、Styles、UI | 构建同步到程序旁，保留磁盘图标和样式搜索路径 |
+| `Assets/Engine` | include.filetag 和 exclude.filetag | 保留 AzFramework 文件标签服务激活时所需的默认规则 |
+| `Assets/Filament`、`TestAssets/MaterialTypes` | CEE 材质和两份 schema | 修正 `MaterialSchemas.qrc` 相对路径，两份 JSON 通过 Qt 资源加载 |
+| `Registry` | 上游 application_lifecycle_events、asset_browser_excludes、fileio、prefab、streamer | 只部署通用配置，排除 Tools Gem 清单与项目注册信息 |
+| `cmake/AzAutoGen.py` | 上游生成器 | 从本地 XML 和 Jinja 模板生成 CorePackets，输出仅在构建树 |
+| `External` | ADS、Tracy 客户端、Diligent D3D12 相关源码 | 保留各自版权文件，去掉原仓库的 Git 链接和运行时依赖遍历器 |
+| `3rdParty` | 本机第三方包及可选 SDK 缓存 | Git 忽略，允许指定另一套包目录。没有 AZ 二进制依赖 |
+
+1. `AzCore` 提供 AZStd、反射、序列化、EBus、分配器、路径和注册表。独立版在 `SettingsRegistryMergeUtils.cpp` 中使用程序目录解析框架根和项目根。跳过祖先目录和已注册引擎的匹配、全局 Gem 清单枚举，固定宿主名。保留 `ToolsApplication::Start` 的根目录检查。`ComponentApplication.cpp` 关闭用户级覆盖和启动配置读取，应用仍读取程序旁的 `Registry`。
+2. `AzNetworking` 是 `AzFramework` 的传递静态依赖。`AzFramework.NativeUI` 保留本地窗口与输入服务。`AzFramework` 的通用实体、文件、资产与应用服务作为框架整体保留。没有把使用频率低的框架类逐个删掉。
+3. `AzQtComponents` 提供 Qt 主题、控件、窗口装饰与资源。`AzToolsFramework.Static` 和 `AzToolsFramework` 提供工具服务、操作与面板。启用 AUTOMOC、AUTOUIC、AUTORCC，保留原清单中的 unity 排除项。Qt 6 的 uic 要求信号接收者使用对象名，`PerforceSettings.ui` 的两个按钮连接改为实际根对象 `PerforceSetting`。SQLite 的 Windows 静态库带有 LIBCMT 默认指令，AzToolsFramework 链接时排除这一项，沿用宿主的动态 CRT。
+4. `Code/Editor/Source/main.cpp` 保留 `m_loadDynamicModules=false`。应用类继续按 `GetCurrentConfigurationName()` 设置特化，按命令行选择后端。材质编辑器的 `Vendor/AtomToolsFramework` 仅保留已经在 CEE 中使用的文档、动态属性与 Inspector 源码。没有导入 Atom 渲染库。
+
+### 可选引擎和依赖
+
+本机工具链为 CMake 4.4.2、Visual Studio 18 2026、MSVC 19.52、Qt 6.11.1、Python 3.14 和 Jinja2 3.1.2。预设使用 VS 18 的 x64 生成器。Qt 需要 Core、Gui、Widgets 的私有头以及 Svg、SvgWidgets、Xml、OpenGL、OpenGLWidgets、windeployqt。Qt 私有头与 DLL 必须来自同一构建。Windows 桌面测试需要可创建独立桌面的登录会话。
+
+`cmake/Dependencies.cmake` 是依赖目录名的准确清单。除 Qt 外使用 Lua 5.4.4、RapidJSON 1.1.0、RapidXML 1.13、zlib 1.2.11、zstd 1.35、cityhash 1.1、lz4 1.9.4、OpenSSL 1.1.1o 和 SQLite 3.37.2 对应的发行包。它们提供各自的 Find 模块。保留 `3rdParty::` 和 `AZ::` CMake 名称以减少源码差异。Python 仅运行本地生成器，缺少 Jinja2 时可在同一解释器执行 `python -m pip install Jinja2`。
+
+| 选项 | 依赖和行为 |
+| --- | --- |
+| `CEE_ENABLE_RBFX` | `CEE_RBFX_ROOT` 指向 rbfx 源码，构建 Urho3D。保留独立二进制目录和 D3D12。提前标记已有配置，防止其 Embree 将 profile 覆盖成 RelWithDebInfo |
+| `CEE_ENABLE_GODOT` | `CEE_GODOT_ROOT` 指向已有 GDExtension 生成头和匹配 DLL 的 Godot 工程。读取 version.py 的主次版本，按后端搜索顺序复制 `godot.*` 或 `libgodot.*`。仅选中时加载 |
+| `CEE_ENABLE_FILAMENT` | `CEE_FILAMENT_ROOT` 提供头，`CEE_FILAMENT_PREBUILT` 提供库、gltfio 生成头、matc、resgen。使用匹配配置的预编译 SDK，材质从本地 .mat 重新生成。Windows 目标显式链接 opengl32 和 shlwapi |
+| `CEE_ENABLE_LUBAN` | `CEE_LUBAN_ROOT`、`CEE_LUBAN_PREBUILT` 和 `CEE_LUBAN_DILIGENT_ROOT` 指定源码、库和配套 DiligentCore 头。仅 `CeeLubanRuntime.dll` 链 Luban 库，选中时加载 |
+| `CEE_ENABLE_DILIGENT` | 独立 D3D12 演示，与 rbfx 的同名 Diligent 目标互斥。可使用本地 `3rdParty/abseil-cpp` 与 `3rdParty/nvapi`。启用 rbfx 时沿用原策略关闭独立演示 |
+| `CEE_ENABLE_TRACY` | 按需编译 `External/tracy/public/TracyClient.cpp`，采样默认关闭 |
+
+VS 工程每个目标默认最多启动 6 个编译进程。内存紧张时可以配置 `-DCEE_MSVC_PARALLEL=3` 并使用 `--parallel 1`，避免同时构建两套大型框架。
+
+本机预设引用 `I:/rbfx`、`I:/godot` 和 `I:/luban/build/windows-ninja`。没有变更这些引擎的源码。Filament 本机库和当前 `I:/filament` 头版本不同，沿用评审已定位的 d15885c49 头快照。本机 Luban 工作树 28f024c67872 已修改 AssetManager 和 Scene 等 API，而依赖库日期为 11 月 16 日。为兼容现有库，使用上次评审通过的 cd2ed21 公共头、其 EnTT 85c6bba0 及 bb821b7 的 DiligentCore 头快照。以上头文件、Filament 的第三方库、工具和生成头已转存到本项目 `3rdParty`，无需读取旧仓库。发布前应由相同提交重新构建配套 SDK。
+
+第三方源码基线为 ADS `023ce95934fe`、Tracy `30997d5ca6bb`、DiligentEngine `f3efa990b180`、DiligentCore `b402aefa3638`。根目录保留 O3DE 许可文件。各第三方库与 Qt 的许可文件随相应源码或 SDK 保留。
+
+### 旧版实测与限制
+
+- `Scripts/check_no_atom.ps1` 检查宿主源码、声明、八个基本 VS 工程和可选 CeeLubanRuntime 的链接与工程引用、残留注册表、镜像及材质契约。默认缺少工程即失败。仅做源码检查可传 `-SourceOnly`。vendor 文件计数不能代替上游逐文件对比。
+- `session` 覆盖七次非法会话操作和两次合法帧。`documents` 在独立桌面等待真实 Qt 主窗，检查五个框架 DLL 的加载位置、宿主根、Qt 样式、图标和材质 schema，复用 Prefab 拒绝无效写入、材质编辑、取消、保存和重开用例，最后正常关窗并核对会话计数。
+- `Scripts/cee_smoke_portable.ps1` 单独复制宿主和必要 DLL，在带空格的目录中启动。上级放置无关的 engine.json 和 project.json，清空 SDK 搜索路径，强制使用部署的 Qt 平台插件，再执行文档测试。
+
+| 验收项 | 12 月 21 日结果 | 证据和范围 |
+| --- | --- | --- |
+| 源码迁移 | 通过 | 五个框架目录对照 Git 清单，Tests 以外无漏拷文件。原 CEE 的 Code、Scripts、Assets、TestAssets 清单无缺项。逐个检查 Code 目录下的 qrc 引用。目录没有指向旧仓库的软链接或联接点 |
+| 基础宿主 | 通过 | 新建 `build/windows`，实际编译五个本地框架 DLL、两个静态库、ADS 与 CEE。没有复制旧 AZ 构建结果，没有跳过工程引用。编译和重建记录在 `build.log`、`verify.log`、`deploy.log` |
+| 静态守卫 | 通过 | `Scripts/check_no_atom.ps1` 对基础宿主、可选引擎工程执行。检查了 clean 的 8 个工程及 windows、native、engines 各 9 个工程。8 个材质纯虚方法和 7 个镜像纯虚方法通过检查 |
+| CTest | 2/2 通过 | `session` 和 `documents`。首次文档用例通过但启动日志出现两条错误，定位到 ExcludeFileComponent 需要的 exclude.filetag。补齐资源后重测无 Trace::Error。见 `test.log` |
+| 移动部署 | 通过 | `Scripts/cee_smoke_portable.ps1` 在新目录运行，加载的五个 AZ DLL 均来自该目录。真实窗口、文档断言与关闭成功。见 `portable.log` 和对应目录的 `documents.log` |
+| 三个原生后端及 Tracy | 编译、链接和会话通过 | `build/windows` 增量构建。首次链接缺 WGL 和 PathIsRelativeA，修正后见 `native2.log`。CTest 再次 2/2 通过。移除可选动态库后，Null 搬迁测试再次通过。见 `native_test.log`、`native_portable.log` |
+| Luban | 通过 | 原生场景往返和旧版样本、3 节点镜像、D3D12 首帧，最后一次 44 帧。无效参数、重复和冲突选项、缺失场景返回 2，失败启动后正常释放会话 |
+| Godot | 通过，有警告 | 两个 Node3D 的样本镜像出两个实体，最后一次 90 帧。隔离桌面提示 Windows 通用控件初始化失败，未验收原生对话框 |
+| Filament | 加载和会话通过，节点映射有限制 | OpenGL 加载 Box.glb 的带空格副本，2 节点，最后一次 561 帧。1 个根节点未匹配渲染实体，其视口编辑不会同步。独立脚本和联合脚本均已复测带空格的路径 |
+| 干净配置 | 通过 | `build/clean` 和 `build/native` 均从本项目加载第三方包。clean 编译两项测试程序并运行 session。没有在这两个目录完整编译宿主 |
+| rbfx、Godot、Luban、Filament、Tracy 组合 | 工程生成与指定源文件编译通过 | `build/engines` 保留 profile。用生成的 VS 工程分别编译 RbfxBackend.cpp、RbfxMaterialSource.cpp、CrossEngineEditorApplication.cpp，见 `engines_adapter.log`。另编译两个测试程序和 cee_filamat_resources，跑通会话测试。未全量链接 rbfx 或运行其场景 |
+| 独立 Diligent 演示 | 工程生成与指定源文件编译通过 | `build/diligent` 离线配置，编译了 DiligentBackend、DiligentSceneRenderer 和 DiligentDebugRenderer，见 `diligent_objects.log`。没有链接或运行该演示 |
+
+三个原生会话均启动和关闭各 1 次，违规次数均为 0。帧数是窗口打开期间的观察值，不用于衡量性能。见 `native_smoke.log` 和 `desktop/*.err`。在 VS x64 开发者 PowerShell 的项目根目录下可以重跑本机样本。样本位于被忽略的构建目录，Godot 使用临时创建的双节点场景，Filament 使用 `I:/filament/third_party/cgltf/fuzz/data/Box.glb` 的副本。
+
+首个 `build/windows` 编译使用已有的第三方包缓存 `G:/o3de-packages/packages`。该缓存与旧引擎仓库分离。初次配置时 profile 优化参数为空，实测用于功能验证。后续干净配置的 profile 参数已经设置为 `/O2 /Ob2 /Zi /DNDEBUG`。`build/engines` 和 `build/diligent` 使用新项目的 `3rdParty/packages`，没有把缓存命中计为整套优化构建的实测。并行构建两套框架时可用虚拟内存不足，已停止第二套编译，改为在同一构建目录中按顺序验证。
+
+独立桌面中 Qt 提示无法获取剪贴板，未验收剪贴板交互。日志里的 `Failed to save ... b.json` 是文档用例故意将目标替换为同名目录，确认写入失败能保留未保存状态。该用例随后会恢复路径并再次保存。以上测试不代表用户项目的内容保真或视觉一致性。

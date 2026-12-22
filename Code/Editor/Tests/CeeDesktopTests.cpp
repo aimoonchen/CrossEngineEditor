@@ -1,0 +1,165 @@
+/*
+ * Copyright (c) Cross-Engine Editor Project.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ */
+
+// Give Qt a real expose event without showing or focusing a window on the user's desktop.
+#include <Windows.h>
+#include <TlHelp32.h>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+struct EditorWindow
+{
+    DWORD m_pid;
+    HWND m_handle{};
+};
+
+static BOOL CALLBACK FindEditor(HWND window, LPARAM param)
+{
+    auto& editor = *reinterpret_cast<EditorWindow*>(param);
+    DWORD pid{};
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == editor.m_pid && IsWindowVisible(window) && !GetWindow(window, GW_OWNER))
+    {
+        wchar_t title[512]{};
+        GetWindowTextW(window, title, 512);
+        std::wprintf(L"Window: %ls\n", title);
+        if (wcsstr(title, L"Cross"))
+        {
+            editor.m_handle = window;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstring& bin)
+{
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+    if (snapshot == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    unsigned localFrameworks = 0;
+    unsigned luban = 0;
+    unsigned godot = 0;
+    MODULEENTRY32W entry{ sizeof(entry) };
+    bool valid = Module32FirstW(snapshot, &entry) != FALSE;
+    while (valid)
+    {
+        const wchar_t* name = entry.szModule;
+        for (const auto* dll : { L"AzCore.dll", L"AzFramework.dll", L"AzFramework.NativeUI.dll",
+                 L"AzQtComponents.dll", L"AzToolsFramework.dll" })
+        {
+            if (_wcsicmp(name, dll) == 0)
+            {
+                if (_wcsicmp(entry.szExePath, (bin + L"\\" + dll).c_str()) != 0)
+                {
+                    std::fwprintf(stderr, L"External framework: %ls\n", entry.szExePath);
+                    valid = false;
+                }
+                ++localFrameworks;
+            }
+        }
+        if (!valid)
+        {
+            break;
+        }
+        luban += _wcsicmp(name, L"CeeLubanRuntime.dll") == 0;
+        godot += !_wcsnicmp(name, L"libgodot", 8) || !_wcsnicmp(name, L"godot.", 6);
+        if (!_wcsnicmp(name, L"Atom_", 5) || !_wcsnicmp(name, L"CommonFeaturesAtom", 18) ||
+            !_wcsnicmp(name, L"LmbrCentral", 11) || !_wcsnicmp(name, L"CrySystem", 9) ||
+            !_wcsnicmp(name, L"EditorLib", 9))
+        {
+            std::fwprintf(stderr, L"Unexpected module: %ls\n", name);
+            valid = false;
+            break;
+        }
+        if (!Module32NextW(snapshot, &entry))
+        {
+            valid = GetLastError() == ERROR_NO_MORE_FILES;
+            break;
+        }
+    }
+    CloseHandle(snapshot);
+    return valid && localFrameworks == 5 && luban == (engine == L"luban" ? 1u : 0u) && godot == (engine == L"godot" ? 1u : 0u);
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    if (argc != 6)
+    {
+        return 1;
+    }
+    const std::wstring exe = std::wstring(argv[1]) + L"\\CrossEngineEditor.exe";
+    std::wstring command = L"\"" + exe + L"\" " + argv[2];
+    std::wstring desktopName = L"CeeTest-" + std::to_wstring(GetCurrentProcessId());
+    HDESK desktop = CreateDesktopW(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
+    HANDLE log = CreateFileW(argv[3], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    STARTUPINFOW startup{ sizeof(startup) };
+    startup.lpDesktop = desktopName.data();
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = startup.hStdError = log;
+    startup.hStdInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, nullptr);
+    PROCESS_INFORMATION child{};
+    if (!desktop || log == INVALID_HANDLE_VALUE || startup.hStdInput == INVALID_HANDLE_VALUE ||
+        !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE, 0, nullptr, argv[1], &startup, &child))
+    {
+        std::fprintf(stderr, "Cannot start isolated editor (%lu)\n", GetLastError());
+        if (startup.hStdInput != INVALID_HANDLE_VALUE) { CloseHandle(startup.hStdInput); }
+        if (log != INVALID_HANDLE_VALUE) { CloseHandle(log); }
+        if (desktop) { CloseDesktop(desktop); }
+        return 2;
+    }
+    CloseHandle(child.hThread);
+    CloseHandle(log);
+    CloseHandle(startup.hStdInput);
+    EditorWindow editor{ child.dwProcessId };
+    const std::wstring wideMarker = argv[4];
+    std::string marker;
+    for (wchar_t c : wideMarker)
+    {
+        marker.push_back(static_cast<char>(c)); // ASCII test markers
+    }
+    const auto deadline = GetTickCount64() + 40000;
+    bool ok = false;
+    while (GetTickCount64() < deadline && WaitForSingleObject(child.hProcess, 300) == WAIT_TIMEOUT)
+    {
+        std::ifstream file(argv[3], std::ios::binary);
+        std::string output(std::istreambuf_iterator<char>{file}, {});
+        if (output.find(marker) == std::string::npos)
+        {
+            continue;
+        }
+        EnumDesktopWindows(desktop, FindEditor, reinterpret_cast<LPARAM>(&editor));
+        if (editor.m_handle)
+        {
+            const std::wstring engine = argv[5];
+            Sleep(engine == L"luban" || engine == L"null" ? 800 : 10000);
+            ok = CheckModules(child.dwProcessId, engine, argv[1]) &&
+                PostMessageW(editor.m_handle, WM_CLOSE, 0, 0) && WaitForSingleObject(child.hProcess, 20000) == WAIT_OBJECT_0;
+            break;
+        }
+    }
+    DWORD code{};
+    GetExitCodeProcess(child.hProcess, &code);
+    if (code == STILL_ACTIVE)
+    {
+        TerminateProcess(child.hProcess, 1);
+        WaitForSingleObject(child.hProcess, 5000);
+    }
+    CloseHandle(child.hProcess);
+    CloseDesktop(desktop);
+    if (!ok || code != 0)
+    {
+        std::fwprintf(stderr, L"Editor test failed (pid %lu, window %p, exit %lu), see %ls\n",
+            child.dwProcessId, editor.m_handle, code, argv[3]);
+        return 3;
+    }
+    return 0;
+}
