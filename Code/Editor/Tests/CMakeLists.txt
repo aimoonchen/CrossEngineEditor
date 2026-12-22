@@ -51,3 +51,10 @@ if(CEE_ENABLE_LUBAN)
         "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
     set_tests_properties(sandbox_luban PROPERTIES TIMEOUT 160 LABELS sandbox)
 endif()
+
+if(CEE_ENABLE_GODOT)
+    add_test(NAME sandbox_godot COMMAND "${CMAKE_COMMAND}"
+        "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/RunGodot.cmake")
+    set_tests_properties(sandbox_godot PROPERTIES TIMEOUT 160 LABELS sandbox)
+endif()

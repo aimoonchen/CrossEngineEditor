@@ -110,6 +110,14 @@ namespace CrossEngineEditor
         }
     }
 
+    void GodotMaterialSource::Shutdown()
+    {
+        // The root viewport owns the preview nodes. Release our Variant references
+        // before libgodot destroys the scene tree and unloads variant_destroy.
+        m_preview = {};
+        m_materials.clear();
+    }
+
     void GodotMaterialSource::EnumerateMaterialTypes(AZStd::vector<MaterialTypeInfo>& out)
     {
         MaterialTypeInfo info;
@@ -137,6 +145,7 @@ namespace CrossEngineEditor
 
         MaterialInstance* rawInstance = aznew MaterialInstance();
         rawInstance->m_object = obj;
+        rawInstance->m_reference = api.MakeObject(obj);
         rawInstance->m_typeId = AZStd::string(typeId);
         rawInstance->m_schema = BuildSchemaFromObject(obj);
         ReadValuesFromObject(obj, rawInstance->m_schema, rawInstance->m_values);
@@ -178,6 +187,7 @@ namespace CrossEngineEditor
 
         MaterialInstance* rawInstance = aznew MaterialInstance();
         rawInstance->m_object = obj;
+        rawInstance->m_reference = AZStd::move(ret);
         rawInstance->m_typeId = kMaterialClassName;
         rawInstance->m_path = AZStd::string(absolutePath);
         rawInstance->m_schema = BuildSchemaFromObject(obj);
@@ -190,6 +200,10 @@ namespace CrossEngineEditor
 
     void GodotMaterialSource::DestroyMaterial(MaterialHandle handle)
     {
+        if (m_preview.m_boundHandle == handle)
+        {
+            SetPreviewMaterial(0);
+        }
         m_materials.erase(handle);
     }
 
@@ -225,12 +239,12 @@ namespace CrossEngineEditor
         }
 
         // Find the property type from schema.
-        MaterialPropertyType propType = MaterialPropertyType::Float;
+        AZStd::optional<MaterialPropertyType> propType;
         for (const auto& group : it->second->m_schema.m_groups)
         {
             for (const auto& prop : group.m_properties)
             {
-                if (prop.m_id == propertyId)
+                if (prop.m_id == propertyId && !prop.m_readOnly)
                 {
                     propType = prop.m_type;
                     break;
@@ -239,18 +253,51 @@ namespace CrossEngineEditor
         }
 
         GodotVariant variant;
-        if (!PropertyValueToVariant(value, propType, &variant))
+        if (!propType)
+        {
+            return SetResult::Failed;
+        }
+        if (*propType == MaterialPropertyType::Texture)
+        {
+            const auto* path = AZStd::get_if<AZStd::string>(&value);
+            if (!path)
+            {
+                return SetResult::Failed;
+            }
+            variant = api.MakeNil();
+            if (!path->empty())
+            {
+                auto* loader = api.GetSingleton(kResourceLoader);
+                if (!loader)
+                {
+                    return SetResult::Failed;
+                }
+                auto file = api.MakeString(path->c_str());
+                variant = api.Call(loader, "load", &file, 1);
+                auto* texture = api.AsObject(variant);
+                auto type = api.MakeString(kTextureClassName);
+                if (!texture || !api.AsBool(api.Call(texture, "is_class", &type, 1)))
+                {
+                    return SetResult::Failed;
+                }
+            }
+        }
+        else if (!PropertyValueToVariant(value, *propType, &variant))
         {
             return SetResult::Failed;
         }
 
-        api.SetProperty(it->second->m_object, AZStd::string(propertyId).c_str(), variant);
+        if (!api.SetProperty(it->second->m_object, AZStd::string(propertyId).c_str(), variant))
+        {
+            return SetResult::Failed;
+        }
         it->second->m_values[AZStd::string(propertyId)] = value;
 
         // Mark preview dirty for live preview update.
         if (m_preview.m_boundHandle == handle)
         {
             m_preview.m_dirty = true;
+            m_preview.m_pendingReadback = false;
         }
 
         // Per material_migration.md §4.5: return AppliedSchemaChanged when the
@@ -310,7 +357,7 @@ namespace CrossEngineEditor
         args[2] = api.MakeInt(0);
 
         GodotVariant ret = api.Call(saver, "save", args, 3);
-        const int64_t err = api.AsInt(ret);
+        const int64_t err = api.TypeOf(ret) == GDEXTENSION_VARIANT_TYPE_INT ? api.AsInt(ret) : -1;
         if (err != 0)
         {
             AZ_Warning("CrossEngineEditor", false, "GodotMaterialSource: save failed (Error %lld) for '%s'.",
@@ -325,12 +372,14 @@ namespace CrossEngineEditor
     void GodotMaterialSource::SetPreviewMaterial(MaterialHandle handle)
     {
         m_preview.m_boundHandle = handle;
+        m_preview.m_pendingReadback = false;
         m_preview.m_dirty = true;
     }
 
     bool GodotMaterialSource::SetPreviewModel(PreviewModel model)
     {
         m_preview.m_model = static_cast<int>(model);
+        m_preview.m_pendingReadback = false;
         m_preview.m_dirty = true;
         return true;
     }
@@ -345,7 +394,7 @@ namespace CrossEngineEditor
             return PreviewResult::Unsupported;
         }
 
-        if (m_preview.m_boundHandle == 0)
+        if (width != 512 || height != 512 || !m_materials.contains(m_preview.m_boundHandle))
         {
             return PreviewResult::Unsupported;
         }
@@ -371,6 +420,10 @@ namespace CrossEngineEditor
         }
 
         EnsurePreviewScene(m_preview);
+        if (!m_preview.m_sceneCreated)
+        {
+            return PreviewResult::Unsupported;
+        }
 
         // Apply material to the active mesh.
         auto it = m_materials.find(m_preview.m_boundHandle);
@@ -558,6 +611,7 @@ namespace CrossEngineEditor
                 if (hint == kHintResourceType && hintString == kTextureClassName)
                 {
                     prop.m_type = MaterialPropertyType::Texture;
+                    prop.m_defaultValue = AZStd::string{};
                     prop.m_fileExtensions = { "png", "jpg", "jpeg", "webp", "tga", "dds" };
                 }
                 else
@@ -603,6 +657,12 @@ namespace CrossEngineEditor
 
                 GodotVariant valV = api.GetProperty(obj, prop.m_id.c_str());
                 MaterialPropertyValue val;
+                if (prop.m_type == MaterialPropertyType::Texture)
+                {
+                    auto* texture = api.AsObject(valV);
+                    outValues[prop.m_id] = texture ? api.VariantStringToAz(api.GetProperty(texture, "resource_path")) : AZStd::string{};
+                    continue;
+                }
                 if (VariantToPropertyValue(obj, prop.m_id, api.TypeOf(valV),
                     prop.m_type == MaterialPropertyType::Enum ? kHintEnum : kHintNone, "", val))
                 {
@@ -651,18 +711,6 @@ namespace CrossEngineEditor
         case GDEXTENSION_VARIANT_TYPE_COLOR:
             out = api.AsColor(valV);
             return true;
-        case GDEXTENSION_VARIANT_TYPE_OBJECT:
-        {
-            // Texture objects: extract resource_path string for the editor.
-            if (hint == kHintResourceType)
-            {
-                GodotVariant pathV = api.GetProperty(valV.Ptr(), "resource_path");
-                AZStd::string path = api.VariantStringToAz(pathV);
-                out = AZStd::move(path);
-                return true;
-            }
-            return false;
-        }
         default:
             return false;
         }
@@ -824,6 +872,7 @@ namespace CrossEngineEditor
         {
             GodotVariant v = api.MakeBool(true);
             api.Call(preview.m_viewport, "set_disable_input", &v, 1);
+            api.Call(preview.m_viewport, "set_use_own_world_3d", &v, 1);
         }
         {
             GodotVariant v = api.MakeBool(true);
@@ -832,8 +881,8 @@ namespace CrossEngineEditor
 
         // Set viewport size to match the preview window dimensions (512x512 default).
         {
-            GodotVariant sizeArgs[2] = { api.MakeInt(512), api.MakeInt(512) };
-            api.Call(preview.m_viewport, "set_size", sizeArgs, 2);
+            GodotVariant size = api.MakeVector2i(512, 512);
+            api.Call(preview.m_viewport, "set_size", &size, 1);
         }
 
         // Set initial update mode to DISABLED (will be set to ONCE when dirty).
@@ -860,10 +909,9 @@ namespace CrossEngineEditor
             api.Call(preview.m_camera, "set_transform", &tm, 1);
             {
                 GodotVariant fov = api.MakeFloat(static_cast<double>(kCameraFov));
-                api.Call(preview.m_camera, "set_perspective", &fov, 1);
+                api.Call(preview.m_camera, "set_fov", &fov, 1);
             }
             GodotVariant camV = api.MakeObject(preview.m_camera);
-            GodotVariant vpV2 = api.MakeObject(preview.m_viewport);
             api.Call(preview.m_viewport, "add_child", &camV, 1);
             api.Call(preview.m_camera, "make_current");
         }
@@ -999,7 +1047,13 @@ namespace CrossEngineEditor
         }
 
         // Use Viewport.get_image() to get the rendered image as an Image object.
-        GodotVariant imgV = api.Call(m_preview.m_viewport, "get_image");
+        GodotVariant texture = api.Call(m_preview.m_viewport, "get_texture");
+        auto* textureObject = api.AsObject(texture);
+        if (!textureObject)
+        {
+            return PreviewResult::Unchanged;
+        }
+        GodotVariant imgV = api.Call(textureObject, "get_image");
         if (api.TypeOf(imgV) == GDEXTENSION_VARIANT_TYPE_NIL || api.AsObject(imgV) == nullptr)
         {
             return PreviewResult::Unchanged;
@@ -1007,12 +1061,18 @@ namespace CrossEngineEditor
 
         const int64_t imgW = api.AsInt(api.Call(api.AsObject(imgV), "get_width"));
         const int64_t imgH = api.AsInt(api.Call(api.AsObject(imgV), "get_height"));
-        if (imgW <= 0 || imgH <= 0)
+        if (imgW != width || imgH != height)
         {
             return PreviewResult::Unchanged;
         }
 
         // Image.get_data() returns PackedByteArray of raw RGBA8 pixels.
+        constexpr int64_t rgba8 = 5; // Image::FORMAT_RGBA8 in core/io/image.h
+        if (api.AsInt(api.Call(api.AsObject(imgV), "get_format")) != rgba8)
+        {
+            GodotVariant format = api.MakeInt(rgba8);
+            api.Call(api.AsObject(imgV), "convert", &format, 1);
+        }
         GodotVariant dataV = api.Call(api.AsObject(imgV), "get_data");
         if (api.TypeOf(dataV) != GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY)
         {
@@ -1030,7 +1090,11 @@ namespace CrossEngineEditor
         // Bulk read via packed_byte_array_operator_index if available, else per-byte fallback.
         const size_t bytesNeeded = static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
         const size_t dataSizeStatic = static_cast<size_t>(dataSize);
-        const size_t copySize = AZStd::min(dataSizeStatic, bytesNeeded);
+        if (dataSizeStatic != bytesNeeded)
+        {
+            return PreviewResult::Unchanged;
+        }
+        const size_t copySize = bytesNeeded;
 
         if (api.PackedByteReady())
         {
@@ -1049,8 +1113,7 @@ namespace CrossEngineEditor
         outPixels.resize(copySize);
         for (size_t b = 0; b < copySize; ++b)
         {
-            GodotVariant idx = api.MakeInt(static_cast<int64_t>(b));
-            GodotVariant byteV = api.CallVariant(dataV, "get", &idx, 1);
+            GodotVariant byteV = api.ArrayGet(dataV, static_cast<int64_t>(b));
             outPixels[b] = static_cast<AZ::u8>(api.AsInt(byteV));
         }
 

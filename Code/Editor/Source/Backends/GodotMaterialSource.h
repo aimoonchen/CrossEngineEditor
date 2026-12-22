@@ -32,6 +32,8 @@ namespace CrossEngineEditor
         explicit GodotMaterialSource(void* engineState);
         ~GodotMaterialSource() override = default;
 
+        void Shutdown();
+
         // IMaterialSource
         void EnumerateMaterialTypes(AZStd::vector<MaterialTypeInfo>& out) override;
         [[nodiscard]] MaterialHandle CreateMaterial(AZStd::string_view typeId) override;
@@ -50,7 +52,8 @@ namespace CrossEngineEditor
     private:
         struct MaterialInstance
         {
-            void* m_object = nullptr;  // Live Godot material object (opaque pointer)
+            GodotVariant m_reference; // Owns the RefCounted resource until the document closes.
+            void* m_object = nullptr;
             AZStd::string m_typeId;
             AZStd::string m_path;   // Absolute path if loaded; empty if created new.
             MaterialTypeDesc m_schema;

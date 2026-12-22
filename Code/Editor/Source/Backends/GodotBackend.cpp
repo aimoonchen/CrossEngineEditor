@@ -283,6 +283,9 @@ namespace CrossEngineEditor
         {
             // Release interned StringNames while the engine is still live (they hold engine-side
             // ref-counted heap; freeing after libgodot_destroy would be use-after-teardown).
+            m_materialSource.Shutdown();
+            m_state.m_depthOffReference = {};
+            m_state.m_depthOnReference = {};
             m_state.m_api.ReleaseCaches();
             auto destroy = reinterpret_cast<PFN_libgodot_destroy>(
                 ::GetProcAddress(static_cast<HMODULE>(m_state.m_libgodotModule), "libgodot_destroy_godot_instance"));
@@ -605,8 +608,8 @@ namespace CrossEngineEditor
                 GDExtensionObjectPtr mat = m_state.m_overlayMaterial;
 
                 // 1) Keep it alive: MeshInstance3D takes a Ref via material_override.
-                GodotVariant matV = api.MakeObject(mat);
-                api.Call(m_state.m_overlayMesh, "set_material_override", &matV, 1);
+                m_state.m_depthOnReference = api.MakeObject(mat);
+                api.Call(m_state.m_overlayMesh, "set_material_override", &m_state.m_depthOnReference, 1);
 
                 // 2) Configure (now safely owned). set_shading_mode(SHADING_MODE_UNSHADED=0).
                 GodotVariant shadeArg = api.MakeInt(0);
@@ -634,6 +637,7 @@ namespace CrossEngineEditor
             if (m_state.m_overlayMaterialDepthOff)
             {
                 GDExtensionObjectPtr matOff = m_state.m_overlayMaterialDepthOff;
+                m_state.m_depthOffReference = api.MakeObject(matOff);
                 GodotVariant shadeArg = api.MakeInt(0); // SHADING_MODE_UNSHADED
                 api.Call(matOff, "set_shading_mode", &shadeArg, 1);
                 {

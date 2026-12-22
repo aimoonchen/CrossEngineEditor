@@ -262,6 +262,12 @@ namespace CrossEngineEditor
         }
 
         //! Godot Vector3 is 3 floats; Color is 4 floats (r,g,b,a) - matching the ABI layout.
+        GodotVariant MakeVector2i(int32_t x, int32_t y) const
+        {
+            int32_t raw[2] = { x, y };
+            return FromPrimitive(GDEXTENSION_VARIANT_TYPE_VECTOR2I, raw);
+        }
+
         GodotVariant MakeVector3(const AZ::Vector3& v) const
         {
             float raw[3] = { v.GetX(), v.GetY(), v.GetZ() };
@@ -402,12 +408,13 @@ namespace CrossEngineEditor
         }
 
         //! Write a named property on an object (Object.set(name, value) via Variant set_named).
-        void SetProperty(GDExtensionObjectPtr obj, const char* name, const GodotVariant& value) const
+        bool SetProperty(GDExtensionObjectPtr obj, const char* name, const GodotVariant& value) const
         {
             GodotVariant self = MakeObject(obj);
             const void* sn = CachedStringName(name);
             GDExtensionBool valid = false;
             m_variantSetNamed(self.Ptr(), sn, value.Ptr(), &valid);
+            return valid;
         }
 
         // ---- Builtin Variant containers (Array / Dictionary) ---------------------------------

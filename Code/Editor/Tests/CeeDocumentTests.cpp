@@ -73,6 +73,8 @@
 #include <MaterialEditor/CeeMaterialToolbar.h>
 #include <QCloseEvent>
 #include <BackendAPI/IEngineBackend.h>
+#include <BackendAPI/EngineSession.h>
+#include <MaterialEditor/CeeMaterialPreviewPanel.h>
 #include <BackendAPI/IEntityMirror.h>
 #include <Framework/EngineNodeComponent.h>
 #include <AzCore/Component/TransformBus.h>
@@ -126,6 +128,33 @@ namespace CrossEngineEditor
 
 #define CEE_CHECK(expr) do { if (!(expr)) { qCritical("Document test failed at %d: %s", __LINE__, #expr); return false; } } while (false)
 
+        void AnswerDocumentDialogs(QTimer& responder, QList<QMessageBox::StandardButton>& answers)
+        {
+            QObject::connect(&responder, &QTimer::timeout, [&answers]()
+            {
+                // The active top-level may be an AzQtComponents decoration wrapper.
+                for (auto* widget : QApplication::allWidgets())
+                {
+                    auto* box = qobject_cast<QMessageBox*>(widget);
+                    if (!box || !box->isVisible())
+                    {
+                        continue;
+                    }
+                    if (box->standardButtons().testFlag(QMessageBox::Save) && !answers.isEmpty())
+                    {
+                        box->button(answers.takeFirst())->click();
+                    }
+                    else
+                    {
+                        qInfo("CEE test dialog: %s", qPrintable(box->text()));
+                        box->reject();
+                    }
+                    return;
+                }
+            });
+            responder.start(25);
+        }
+
         bool TestDocuments()
         {
             // A nested checkout or an installed O3DE must not supply the host's resource root.
@@ -175,29 +204,7 @@ namespace CrossEngineEditor
             Events events;
             QList<QMessageBox::StandardButton> answers;
             QTimer responder;
-            QObject::connect(&responder, &QTimer::timeout, [&answers]()
-            {
-                // The active top-level may be an AzQtComponents decoration wrapper.
-                for (auto* widget : QApplication::allWidgets())
-                {
-                    auto* box = qobject_cast<QMessageBox*>(widget);
-                    if (!box || !box->isVisible())
-                    {
-                        continue;
-                    }
-                    if (box->standardButtons().testFlag(QMessageBox::Save) && !answers.isEmpty())
-                    {
-                        box->button(answers.takeFirst())->click();
-                    }
-                    else
-                    {
-                        qInfo("CEE test dialog: %s", qPrintable(box->text()));
-                        box->reject();
-                    }
-                    return;
-                }
-            });
-            responder.start(25);
+            AnswerDocumentDialogs(responder, answers);
             const AZStd::string pathA = dir.filePath(QStringLiteral("a.json")).toUtf8().constData();
             const AZStd::string pathB = dir.filePath(QStringLiteral("b.json")).toUtf8().constData();
             const auto a = docs->CreateDocumentFromFilePath({}, pathA);
@@ -265,6 +272,61 @@ namespace CrossEngineEditor
             auto* loaded = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(reopened));
             CEE_CHECK(loaded && loaded->GetCurrentValues().at("metallic") == MaterialPropertyValue(0.75f));
             CEE_CHECK(docs->CloseDocument(reopened));
+            return true;
+        }
+
+        bool TestGodotMaterial(EditorMainWindow& window, bool readBack)
+        {
+            auto* docs = AtomToolsDocumentSystemRequestBus::FindFirstHandler(k_ceeMaterialToolId);
+            CEE_CHECK(docs && docs->GetDocumentCount() == 0);
+            QList<QMessageBox::StandardButton> answers;
+            QTimer responder;
+            AnswerDocumentDialogs(responder, answers);
+            const QDir project(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+            const auto file = project.filePath(QStringLiteral("standard.tres"));
+            CEE_CHECK(project.exists("project.godot") && QFile::exists(file) == readBack);
+            const AZStd::string path = file.toUtf8().constData();
+            const auto id = readBack ? docs->OpenDocument(path) : docs->CreateDocumentFromFilePath({}, path);
+            CEE_CHECK(!id.IsNull());
+            auto* doc = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(id));
+            CEE_CHECK(doc && !doc->IsModified() && doc->GetCurrentValues().contains("metallic"));
+            auto* backend = AZ::Interface<IEngineBackend>::Get();
+            auto& source = backend->GetMaterialSource();
+            if (!readBack)
+            {
+                const auto original = doc->GetCurrentValues().at("metallic");
+                CEE_CHECK(doc->BeginEdit());
+                CEE_CHECK(source.SetPropertyValue(doc->GetHandle(), "metallic", 0.75f) == SetResult::Applied);
+                CEE_CHECK(doc->EndEdit() && doc->CanUndo() && doc->IsModified());
+                answers = { QMessageBox::Cancel };
+                CEE_CHECK(!docs->CloseDocument(id) && answers.isEmpty() && docs->GetDocumentCount() == 1);
+                doc->Undo();
+                CEE_CHECK(doc->CanRedo() && doc->GetCurrentValues().at("metallic") == original);
+                doc->Redo();
+                CEE_CHECK(doc->CanUndo() && docs->SaveDocument(id) && !doc->IsModified());
+            }
+            CEE_CHECK(doc->GetCurrentValues().at("metallic") == MaterialPropertyValue(0.75f));
+            // One readback consumer at a time. The normal frame callback can
+            // run while Godot dispatches native window messages.
+            auto* previewPanel = window.FindMaterialPreviewPanel();
+            CEE_CHECK(previewPanel);
+            previewPanel->ClearDirty();
+            source.SetPreviewMaterial(doc->GetHandle());
+            AZStd::vector<AZ::u8> pixels;
+            for (int attempt = 0; attempt < 6; ++attempt)
+            {
+                if (source.AcquirePreviewImage(512, 512, pixels) == PreviewResult::Updated)
+                {
+                    break;
+                }
+                EngineSession::BeginFrame();
+                backend->Tick(1.0f / 60.0f);
+            }
+            CEE_CHECK(pixels.size() == 512 * 512 * 4);
+            const QImage preview(pixels.data(), 512, 512, QImage::Format_RGBA8888);
+            CEE_CHECK(preview.save(project.filePath(readBack ? "reopen.png" : "created.png")));
+            CEE_CHECK(preview.pixel(256, 256) != preview.pixel(0, 0));
+            CEE_CHECK(docs->CloseDocument(id) && docs->GetDocumentCount() == 0);
             return true;
         }
 
@@ -1963,11 +2025,13 @@ namespace CrossEngineEditor
         const QByteArray stage = qgetenv("CEE_SANDBOX_STAGE");
         const auto args = QCoreApplication::arguments();
         const auto work = qEnvironmentVariable("CEE_TEST_OUTPUT");
+        const bool godotTest = (stage == "Godot" || stage == "GodotRead") && !work.isEmpty() &&
+            args.contains(QStringLiteral("--engine=godot")) && args.contains(QStringLiteral("--project=") + work);
         const bool lubanTest = (stage == "Luban" || stage == "LubanRead") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=luban")) && args.contains(QStringLiteral("--project=") + work) &&
             args.contains(QStringLiteral("--scene=scene.lbp"));
         if ((!qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS") && stage.isEmpty()) ||
-            (!args.contains(QStringLiteral("--engine=null")) && !lubanTest))
+            (!args.contains(QStringLiteral("--engine=null")) && !lubanTest && !godotTest))
         {
             return {};
         }
@@ -2009,6 +2073,10 @@ namespace CrossEngineEditor
                 else if (stage == "A5" && qEnvironmentVariableIsSet("CEE_HOTKEY_CASE")) { checks.HotKeySettings(*window); }
                 else if (stage == "A5") { checks.Actions(*window); }
                 else if (stage == "A6") { checks.Rejection(*window); }
+                else if (stage == "Godot" || stage == "GodotRead")
+                {
+                    checks.Check(TestGodotMaterial(*window, stage == "GodotRead"), "native Godot material and preview");
+                }
                 else if (stage == "Luban" || stage == "LubanRead")
                 {
                     checks.Luban(*window, stage == "LubanRead");
