@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F3 剪贴板、F6 双屏配置恢复至单屏、F2 三档首启修复、F4 Godot 窗口消息样本通过。Luban 动态属性写回与 F8 进行中，物理操作和视觉差异待验。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F4 Godot 原生材质写入保护和重开文件、预览摘要均通过。Luban 已定位属性未写回和名称异步提交，修复复测中。双屏混合倍率待实机复验。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F4 原生材质只读保证**　RunGodot.cmake 在两次进程退出时分别读取 standard.tres 的 SHA256，并比较实际生成的 created.png 与 reopen.png。ctest -C profile -R "^sandbox_(windows_godot|godot)$" 2/2，见 F4-readonly-test.log。两种操作路径都得到 541eda50eeba… 的原件摘要和 138497e75408… 的预览摘要，独立重开未改文件。
 
 **F6 单屏恢复补测**　此前的 MakeReachable 改动以实际可见外框复验。after.ps1 F6-displays 复制双屏保存的用户根，重新运行 RunDocuments.cmake 的 A2 restart。Windows 仅枚举 DISPLAY9，Qt 显示 displays=1，Inspector 从 DELL P2715Q 2.00 转到 S2719DGF 1.50，外框 (1080,416) 400×530，可见区域 400×530，标题可抓，测试通过。原始配置未改。记录见 F6-displays/{screens.txt,before.log,sandbox_A2.log}，不计作运行中热拔。
 
