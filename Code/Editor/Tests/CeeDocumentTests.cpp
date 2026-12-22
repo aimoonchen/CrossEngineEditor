@@ -17,6 +17,8 @@
 #include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorMenuIdentifiers.h>
 #include <QMenu>
 #include <QToolBar>
+#include <QDoubleSpinBox>
+#include <Viewport/EditorViewportWidget.h>
 #include <QTableWidget>
 #include <QListWidget>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
@@ -1384,6 +1386,25 @@ namespace CrossEngineEditor
                 auto* playBar = window.findChild<QToolBar*>("PlayControlsToolBar");
                 Check(play && !play->isEnabled() && !play->toolTip().isEmpty() && playBar && playBar->actions().count(play) == 1,
                     "disabled play action explains absent runtime");
+                auto* cameraMenu = window.findChild<QToolButton*>("ViewportCameraMenu");
+                auto* speed = window.findChild<QDoubleSpinBox*>("ViewportSpeed");
+                auto* viewport = window.findChild<EditorViewportWidget*>();
+                const auto cameraSave = internal->GetAction("o3de.action.view.bookmark[11].save");
+                const auto cameraGo = internal->GetAction("o3de.action.view.bookmark[11].goTo");
+                Check(cameraSave && cameraGo && cameraMenu && cameraMenu->menu() && viewport && speed, "camera controls");
+                if (cameraSave && cameraGo && viewport && speed)
+                {
+                    Check(cameraSave->shortcut() == QKeySequence("Ctrl+F12") && cameraGo->shortcut() == QKeySequence("Shift+F12"),
+                        "original bookmark shortcuts");
+                    speed->setValue(12.5);
+                    Check(QSettings().value("Viewport/CameraSpeed").toDouble() == 12.5, "camera speed persisted");
+                    const auto previous = viewport->CameraTransform();
+                    cameraSave->trigger();
+                    viewport->SetCameraPosition(AZ::Vector3(57.0f, 11.0f, 2.0f));
+                    Check(!viewport->CameraTransform().IsClose(previous), "camera moved before applying bookmark");
+                    cameraGo->trigger();
+                    Check(viewport->CameraTransform().IsClose(previous), "camera bookmark round trip");
+                }
                 auto* grid = internal->GetAction("o3de.action.edit.snap.toggleGridSnapping");
                 auto* angle = internal->GetAction("o3de.action.edit.snap.toggleAngleSnapping");
                 auto* header = window.findChild<QToolBar*>("ViewportHeaderBar");
@@ -1513,6 +1534,8 @@ namespace CrossEngineEditor
                     ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ source });
                     AZ::EntityId invalid;
                     EditorRequests::Bus::BroadcastResult(invalid, &EditorRequests::CreateNewEntityAsChild, AZ::EntityId(1234567));
+                    const auto* count = window.findChild<QLabel*>("SceneSelectionCount");
+                    Check(count && count->text().startsWith("1 "), "native selection count");
                     Check(!invalid.IsValid() && !window.IsSceneDirty() && selected() == source, "bad parent leaves Luban unchanged");
                     auto* create = AZ::Interface<ActionManagerInternalInterface>::Get()->GetAction("cee.action.entity.create");
                     Check(create && create->isEnabled(), "Luban menu creation enabled");

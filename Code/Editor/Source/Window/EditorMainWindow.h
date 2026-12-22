@@ -143,6 +143,8 @@ namespace CrossEngineEditor
         void ClearRecentFiles();
         bool HasRecentFiles() const;
         void GoToPosition();
+        bool CameraBookmark(int index, bool save);
+        void UpdateSelectionStatus();
         void SaveNamedLayout();
         void RefreshLayoutActions();
         void ShowWelcome();
@@ -294,6 +296,7 @@ namespace CrossEngineEditor
         AZStd::unique_ptr<CeePreferences> m_preferences;
 
         //! Status bar cells (P1-17): project path / backend name.
+        QLabel* m_statusSelection = nullptr;
         QLabel* m_statusProject = nullptr;
         QLabel* m_statusBackend = nullptr;
 

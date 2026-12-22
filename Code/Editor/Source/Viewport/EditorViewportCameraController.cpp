@@ -28,7 +28,6 @@ namespace CrossEngineEditor
         //! Sensible, engine-neutral defaults matching the original editor's feel.
         constexpr float k_rotateSpeed = 0.005f;
         constexpr float k_panSpeed = 1.0f;
-        constexpr float k_translateSpeed = 5.0f;
         constexpr float k_boostMultiplier = 3.0f;
         constexpr float k_scrollSpeed = 0.03f;
 
@@ -85,7 +84,7 @@ namespace CrossEngineEditor
 
         m_translateCamera = AZStd::make_shared<AzFramework::TranslateCameraInput>(
             translateIds, AzFramework::LookTranslation, AzFramework::TranslatePivotLook);
-        m_translateCamera->m_translateSpeedFn = [] { return k_translateSpeed; };
+        m_translateCamera->m_translateSpeedFn = [this] { return m_speed; };
         m_translateCamera->m_boostMultiplierFn = [] { return k_boostMultiplier; };
 
         m_scrollDollyCamera = AZStd::make_shared<AzFramework::LookScrollTranslationCameraInput>();
@@ -214,6 +213,12 @@ namespace CrossEngineEditor
             return false;
         }
         return DispatchDiscrete(*channel, pressed, viewportSize);
+    }
+
+    void EditorViewportCameraController::RestoreCamera(const AZ::Transform& transform)
+    {
+        AzFramework::UpdateCameraFromTransform(m_targetCamera, transform);
+        m_camera = m_targetCamera;
     }
 
     void EditorViewportCameraController::FrameBounds(const AZ::Aabb& bounds, const AzFramework::CameraState& cameraState)

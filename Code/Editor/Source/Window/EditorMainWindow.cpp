@@ -110,6 +110,7 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 AZ_POP_DISABLE_WARNING
@@ -488,9 +489,14 @@ namespace CrossEngineEditor
         bar->setObjectName(QStringLiteral("ViewportHeaderBar"));
         bar->setMovable(false);
         bar->setFloatable(false);
-        // Icon + label: the icons come from the stock UI20 SVG set shipped in AzQtComponents'
-        // resources.qrc (already linked) - the same files the native transform toolbar uses.
-        bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        auto* camera = new QToolButton(bar);
+        camera->setText(tr("Perspective"));
+        camera->setObjectName("ViewportCameraMenu");
+        camera->setPopupMode(QToolButton::InstantPopup);
+        camera->setMenu(new QMenu(camera));
+        bar->addWidget(camera);
+        bar->addSeparator();
 
         auto addModeAction = [this, bar](
                                   const QString& text, const char* iconPath, const QString& primaryKey,
@@ -582,22 +588,39 @@ namespace CrossEngineEditor
 
         bar->addSeparator();
 
+        auto* speed = new QDoubleSpinBox(bar);
+        speed->setObjectName("ViewportSpeed");
+        speed->setToolTip(tr("Camera movement speed in units per second"));
+        speed->setPrefix(tr("Speed "));
+        speed->setRange(0.01, 10000);
+        speed->setSingleStep(0.5);
+        speed->setKeyboardTracking(false);
+        connect(speed, &QDoubleSpinBox::valueChanged, this, [this](double value)
+        {
+            m_viewport->SetCameraSpeed(static_cast<float>(value));
+            QSettings().setValue("Viewport/CameraSpeed", value);
+        });
+        speed->setValue(QSettings().value("Viewport/CameraSpeed", 5.0).toDouble());
+        bar->addWidget(speed);
+        bar->addSeparator();
+
         // The shared snap actions are registered after viewport initialization.
         return bar;
     }
 
     void EditorMainWindow::BuildStatusBar()
     {
-        // Two-cell status bar (editor_polish.md P1-17 / D8): project path / backend name. The
-        // AzQtComponents StatusBar style applies to the standard QStatusBar automatically. FPS
-        // and memory cells were deliberately cut - the engines expose no cheap statistics
-        // interface, and polling one in would violate KISS.
+        // Show only information available from the host and the active backend.
         QStatusBar* status = statusBar();
         status->setObjectName(QStringLiteral("CeeStatusBar"));
         m_statusProject = new QLabel(QStringLiteral("-"), status);
         m_statusProject->setMinimumWidth(200);
         m_statusBackend = new QLabel(QStringLiteral("-"), status);
-        status->addWidget(m_statusProject);
+        m_statusSelection = new QLabel(status);
+        m_statusSelection->setObjectName("SceneSelectionCount");
+        UpdateSelectionStatus();
+        status->addWidget(m_statusProject, 1);
+        status->addPermanentWidget(m_statusSelection);
         status->addPermanentWidget(m_statusBackend);
     }
 
@@ -1233,6 +1256,17 @@ namespace CrossEngineEditor
 
     // ------------------------------------------------------- status / dirty / toast
 
+    void EditorMainWindow::UpdateSelectionStatus()
+    {
+        if (m_statusSelection)
+        {
+            AzToolsFramework::EntityIdList selection;
+            AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
+                selection, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
+            m_statusSelection->setText(tr("%1 selected").arg(selection.size()));
+        }
+    }
+
     void EditorMainWindow::SetStatusInfo(const QString& projectPath, const QString& backendName)
     {
         m_projectPath = projectPath;
@@ -1551,6 +1585,17 @@ namespace CrossEngineEditor
 
         if (auto* header = findChild<QToolBar*>("ViewportHeaderBar"))
         {
+            auto* camera = header->findChild<QToolButton*>("ViewportCameraMenu")->menu();
+            camera->addAction(actionManagerInternal->GetAction("o3de.action.view.goToPosition"));
+            camera->addAction(actionManagerInternal->GetAction("o3de.action.view.centerOnSelection"));
+            auto* go = camera->addMenu(tr("Go to Location"));
+            auto* save = camera->addMenu(tr("Save Location"));
+            for (int index = 0; index < CeeActions::BookmarkCount; ++index)
+            {
+                const auto id = AZStd::string::format("o3de.action.view.bookmark[%d].", index);
+                go->addAction(actionManagerInternal->GetAction(id + "goTo"));
+                save->addAction(actionManagerInternal->GetAction(id + "save"));
+            }
             for (auto id : { CeeActions::GridSnap, CeeActions::AngleSnap, CeeActions::ScaleSnap })
             {
                 header->addAction(actionManagerInternal->GetAction(AZStd::string(id)));
@@ -1850,6 +1895,45 @@ namespace CrossEngineEditor
                 menus->AddActionToMenu(AZStd::string(EditorIdentifiers::LayoutsMenuIdentifier), id, 300);
             }
         }
+    }
+
+    bool EditorMainWindow::CameraBookmark(int index, bool save)
+    {
+        if (!m_viewport || index < 0 || index >= CeeActions::BookmarkCount)
+        {
+            return false;
+        }
+        // The CEE user root owns bookmarks. Keep them out of backend scene files.
+        const QString document = m_documentPath.isEmpty() ? m_untitledId :
+            QDir(m_projectPath).absoluteFilePath(m_documentPath);
+        const QString key = "ViewBookmarks/" + m_backendName + "/" +
+            QString::fromLatin1(QUrl::toPercentEncoding(QDir::cleanPath(document))) + "/" + QString::number(index);
+        QSettings settings;
+        if (save)
+        {
+            const auto camera = m_viewport->CameraTransform();
+            const auto pos = camera.GetTranslation();
+            const auto rot = camera.GetRotation();
+            settings.setValue(key, QVariantList{ pos.GetX(), pos.GetY(), pos.GetZ(),
+                rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW() });
+            settings.sync();
+            const bool ok = settings.status() == QSettings::NoError;
+            statusBar()->showMessage(ok ? tr("View bookmark %1 saved").arg(index + 1) : tr("Could not save the bookmark."), 3000);
+            return ok;
+        }
+        const auto values = settings.value(key).toList();
+        if (values.size() == 7)
+        {
+            AZ::Vector3 pos(values[0].toFloat(), values[1].toFloat(), values[2].toFloat());
+            AZ::Quaternion rot(values[3].toFloat(), values[4].toFloat(), values[5].toFloat(), values[6].toFloat());
+            if (pos.IsFinite() && AZ::IsClose(rot.GetLengthSq(), 1.0f, 0.0001f))
+            {
+                m_viewport->RestoreCamera(AZ::Transform::CreateFromQuaternionAndTranslation(rot, pos));
+                return true;
+            }
+        }
+        statusBar()->showMessage(tr("View bookmark %1 is empty or invalid.").arg(index + 1), 3000);
+        return false;
     }
 
     void EditorMainWindow::GoToPosition()

@@ -86,6 +86,13 @@ namespace CrossEngineEditor
         //! editor_polish.md P0-3): positions the camera so the selection's bounds fit the view,
         //! keeping the current view direction. No-op when nothing is selected.
         void FrameSelection();
+        AZ::Transform CameraTransform() const { return m_cameraController.CameraTransform(); }
+        void SetCameraSpeed(float speed) { m_cameraController.SetSpeed(speed); }
+        void RestoreCamera(const AZ::Transform& transform)
+        {
+            m_cameraController.RestoreCamera(transform);
+            UpdateCameraState(0.0f);
+        }
         void SetCameraPosition(const AZ::Vector3& position)
         {
             m_cameraController.SetPosition(position);

@@ -14,6 +14,9 @@
 
 namespace CrossEngineEditor::CeeActions
 {
+    // Matches LocalViewBookmarkLoader::DefaultViewBookmarkCount.
+    inline constexpr int BookmarkCount = 12;
+
     // Actions referenced from EditorMainWindow (toolbar).
     inline constexpr AZStd::string_view FileNew = "o3de.action.file.new";
     inline constexpr AZStd::string_view FileOpen = "o3de.action.file.open";

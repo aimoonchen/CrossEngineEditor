@@ -52,6 +52,10 @@ namespace CrossEngineEditor
         //! Is the camera system currently consuming input (mid-navigation)?
         bool HandlingEvents() const { return m_cameraSystem.HandlingEvents(); }
 
+        AZ::Transform CameraTransform() const { return m_camera.Transform(); }
+        void RestoreCamera(const AZ::Transform& transform);
+        void SetSpeed(float speed) { m_speed = speed; }
+
         void SetPosition(const AZ::Vector3& position)
         {
             m_targetCamera.m_pivot += position - m_targetCamera.Transform().GetTranslation();
@@ -69,6 +73,7 @@ namespace CrossEngineEditor
         bool DispatchDiscrete(
             const AzFramework::InputChannelId& channelId, bool pressed, const AzFramework::ScreenSize& viewportSize);
 
+        float m_speed = 5.0f;
         AzFramework::CameraSystem m_cameraSystem;
         AzFramework::Camera m_camera;       //!< Current (smoothed) camera.
         AzFramework::Camera m_targetCamera; //!< Target the smoothed camera converges to.

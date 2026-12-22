@@ -421,6 +421,15 @@ namespace CrossEngineEditor
             "Restore the component entity layout", [mainWindow] { mainWindow->RestoreFactoryLayout(); });
         RegisterMainWindowAction("o3de.action.layout.save", "Save Layout...", "Save a named layout",
             [mainWindow] { mainWindow->SaveNamedLayout(); });
+        for (int index = 0; index < CeeActions::BookmarkCount; ++index)
+        {
+            const auto id = AZStd::string::format("o3de.action.view.bookmark[%d].", index);
+            const auto slotName = AZStd::string::format("Location %d", index + 1);
+            RegisterMainWindowAction((id + "goTo").c_str(), ("Go to " + slotName).c_str(), "Restore camera position and orientation",
+                [mainWindow, index] { mainWindow->CameraBookmark(index, false); }, AZStd::string::format("Shift+F%d", index + 1).c_str());
+            RegisterMainWindowAction((id + "save").c_str(), ("Save " + slotName).c_str(), "Save camera position and orientation",
+                [mainWindow, index] { mainWindow->CameraBookmark(index, true); }, AZStd::string::format("Ctrl+F%d", index + 1).c_str());
+        }
         RegisterMainWindowAction("o3de.action.view.goToPosition", "Go to Position...", "Move the viewport camera",
             [mainWindow] { mainWindow->GoToPosition(); });
         m_actionManagerInterface->SetActionIconPath("o3de.action.view.goToPosition", ":/Menu/camera.svg");
@@ -769,6 +778,12 @@ namespace CrossEngineEditor
         action(ViewportMenuIdentifier, "o3de.action.view.centerOnSelection", 200);
         submenu(ViewportMenuIdentifier, GoToLocationMenuIdentifier, 300);
         submenu(ViewportMenuIdentifier, SaveLocationMenuIdentifier, 400);
+        for (int index = 0; index < CeeActions::BookmarkCount; ++index)
+        {
+            const auto id = AZStd::string::format("o3de.action.view.bookmark[%d].", index);
+            action(GoToLocationMenuIdentifier, id + "goTo", (index + 1) * 100);
+            action(SaveLocationMenuIdentifier, id + "save", (index + 1) * 100);
+        }
         separator(ViewportMenuIdentifier, 500);
         action(ViewMenuIdentifier, "o3de.action.view.refreshEditorStyle", 300);
 
@@ -856,6 +871,7 @@ namespace CrossEngineEditor
         [[maybe_unused]] const AzToolsFramework::EntityIdList& newlySelectedEntities,
         [[maybe_unused]] const AzToolsFramework::EntityIdList& newlyDeselectedEntities)
     {
+        m_mainWindow->UpdateSelectionStatus();
         m_actionManagerInterface->TriggerActionUpdater(AZStd::string(CeeActions::SelectionUpdater));
     }
 } // namespace CrossEngineEditor
