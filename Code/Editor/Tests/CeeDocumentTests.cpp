@@ -33,6 +33,7 @@
 #include <QComboBox>
 #include <QMenuBar>
 #include <QDoubleSpinBox>
+#include <QScrollArea>
 #include <Viewport/EditorViewportWidget.h>
 #include <QTableWidget>
 #include <QTableView>
@@ -48,6 +49,7 @@
 #include <QListWidget>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 #include <AzToolsFramework/UI/PropertyEditor/EntityPropertyEditor.hxx>
+#include <AzToolsFramework/UI/PropertyEditor/PropertyRowWidget.hxx>
 #include <AzToolsFramework/ToolsComponents/EditorOnlyEntityComponent.h>
 #include <AzCore/Serialization/EditContext.h>
 #include <QDirIterator>
@@ -151,7 +153,11 @@ namespace CrossEngineEditor
             state[key] = 0x80;
             SetKeyboardState(state);
             const LPARAM scan = 1 | (MapVirtualKeyW(key, MAPVK_VK_TO_VSC) << 16);
-            SendMessageW(handle, WM_KEYDOWN, key, scan);
+            // qwindows consumes the WM_CHAR queued by TranslateMessage
+            // while dispatching the key-down, including the text of edits.
+            MSG down{ handle, WM_KEYDOWN, key, scan };
+            TranslateMessage(&down);
+            DispatchMessageW(&down);
             state[key] = 0;
             SetKeyboardState(state);
             SendMessageW(handle, WM_KEYUP, key, scan | 0xc0000000);
@@ -159,7 +165,7 @@ namespace CrossEngineEditor
             QApplication::processEvents();
         }
 
-        void WindowsMouse(QWindow* window, QEvent::Type type, const QPointF& point, Qt::MouseButton button)
+        void WindowsMouse(QWindow* window, QEvent::Type type, const QPointF& point, Qt::MouseButton button, bool flush = true)
         {
             const auto pixel = (point * window->devicePixelRatio()).toPoint();
             const bool middle = button == Qt::MiddleButton;
@@ -168,7 +174,33 @@ namespace CrossEngineEditor
             const WPARAM buttons = type == QEvent::MouseButtonRelease || button == Qt::NoButton ?
                 0 : (middle ? MK_MBUTTON : MK_LBUTTON);
             SendMessageW(reinterpret_cast<HWND>(window->winId()), event, buttons, MAKELPARAM(pixel.x(), pixel.y()));
-            QApplication::processEvents();
+            if (flush)
+            {
+                QApplication::processEvents();
+            }
+        }
+
+        bool ClickOnDesktop(QWidget* widget, QPoint position)
+        {
+            if (!widget || !widget->isVisible() || !widget->isEnabled() || !widget->rect().contains(position))
+            {
+                return false;
+            }
+            auto* host = widget->window();
+            auto* surface = host->windowHandle();
+            auto* target = host->childAt(widget->mapTo(host, position));
+            if (!surface || (target && target != widget && !widget->isAncestorOf(target)))
+            {
+                return false;
+            }
+            const QPoint point = widget->mapTo(host, position);
+            // Dispatch a complete stationary click before pumping the hidden desktop.
+            // Its system cursor stays elsewhere and would post an unrelated leave
+            // between the press and release, cancelling an Outliner selection.
+            WindowsMouse(surface, QEvent::MouseMove, point, Qt::NoButton);
+            WindowsMouse(surface, QEvent::MouseButtonPress, point, Qt::LeftButton, false);
+            WindowsMouse(surface, QEvent::MouseButtonRelease, point, Qt::LeftButton);
+            return true;
         }
 
         // Only intercept the expected write failure for the deliberately blocked destination.
@@ -363,18 +395,91 @@ namespace CrossEngineEditor
             CEE_CHECK(doc && !doc->IsModified() && doc->GetCurrentValues().contains("metallic"));
             auto* backend = AZ::Interface<IEngineBackend>::Get();
             auto& source = backend->GetMaterialSource();
+            const bool desktop = qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1;
+            auto* materialDock = window.GetPaneRegistry().Dock("MaterialInspectorDock");
+            const auto clickTool = [&](const char* name)
+            {
+                auto* button = materialDock ? materialDock->findChild<QToolButton*>(name) : nullptr;
+                int clicks = 0;
+                if (!button)
+                {
+                    return false;
+                }
+                auto listener = QObject::connect(button, &QToolButton::clicked, [&clicks] { ++clicks; });
+                const bool sent = ClickOnDesktop(button, button->rect().center());
+                QObject::disconnect(listener);
+                qInfo("Windows click %s count=%d", name, clicks);
+                return sent && clicks == 1;
+            };
             if (!readBack)
             {
                 const auto original = doc->GetCurrentValues().at("metallic");
-                CEE_CHECK(doc->BeginEdit());
-                CEE_CHECK(source.SetPropertyValue(doc->GetHandle(), "metallic", 0.75f) == SetResult::Applied);
-                CEE_CHECK(doc->EndEdit() && doc->CanUndo() && doc->IsModified());
+                if (desktop)
+                {
+                    QApplication::setActiveWindow(window.window());
+                    QApplication::processEvents();
+                    CEE_CHECK(materialDock);
+                    QPointer<QDoubleSpinBox> field;
+                    for (auto* row : materialDock->findChildren<AzToolsFramework::PropertyRowWidget*>())
+                    {
+                        if (row->label() == "metallic" && row->isVisible())
+                        {
+                            field = row->findChild<QDoubleSpinBox*>();
+                            if (field)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    CEE_CHECK(field);
+                    for (auto* parent = field->parentWidget(); parent; parent = parent->parentWidget())
+                    {
+                        if (auto* scroll = qobject_cast<QScrollArea*>(parent))
+                        {
+                            scroll->ensureWidgetVisible(field);
+                        }
+                    }
+                    QApplication::processEvents();
+                    CEE_CHECK(ClickOnDesktop(field, field->rect().center()));
+                    const auto handle = reinterpret_cast<HWND>(window.window()->winId());
+                    WindowsKey(handle, 'A', true);
+                    for (UINT code : { int('0'), VK_OEM_PERIOD, int('7'), int('5'), VK_RETURN })
+                    {
+                        WindowsKey(handle, code);
+                    }
+                    qInfo("Windows metallic field %s", field ? qPrintable(field->text()) : "refreshed");
+                }
+                else
+                {
+                    CEE_CHECK(doc->BeginEdit());
+                    CEE_CHECK(source.SetPropertyValue(doc->GetHandle(), "metallic", 0.75f) == SetResult::Applied);
+                    CEE_CHECK(doc->EndEdit());
+                }
+                CEE_CHECK(doc->CanUndo() && doc->IsModified());
                 answers = { QMessageBox::Cancel };
-                CEE_CHECK(!docs->CloseDocument(id) && answers.isEmpty() && docs->GetDocumentCount() == 1);
-                doc->Undo();
+                if (desktop)
+                {
+                    CEE_CHECK(clickTool("MaterialClose"));
+                    QApplication::setActiveWindow(window.window());
+                    CEE_CHECK(clickTool("MaterialUndo"));
+                }
+                else
+                {
+                    CEE_CHECK(!docs->CloseDocument(id));
+                    doc->Undo();
+                }
+                CEE_CHECK(answers.isEmpty() && docs->GetDocumentCount() == 1);
                 CEE_CHECK(doc->CanRedo() && doc->GetCurrentValues().at("metallic") == original);
-                doc->Redo();
-                CEE_CHECK(doc->CanUndo() && docs->SaveDocument(id) && !doc->IsModified());
+                if (desktop)
+                {
+                    CEE_CHECK(clickTool("MaterialRedo") && clickTool("MaterialSave"));
+                }
+                else
+                {
+                    doc->Redo();
+                    CEE_CHECK(docs->SaveDocument(id));
+                }
+                CEE_CHECK(doc->CanUndo() && !doc->IsModified());
             }
             CEE_CHECK(doc->GetCurrentValues().at("metallic") == MaterialPropertyValue(0.75f));
             // One readback consumer at a time. The normal frame callback can
@@ -414,7 +519,7 @@ namespace CrossEngineEditor
                 qInfo("Material inspector %d, preview %d", inspector->width(), previewPanel->width());
                 CEE_CHECK(window.window()->grab().save(project.filePath(readBack ? "material-reopen.png" : "material.png")));
             }
-            CEE_CHECK(docs->CloseDocument(id) && docs->GetDocumentCount() == 0);
+            CEE_CHECK((desktop ? clickTool("MaterialClose") : docs->CloseDocument(id)) && docs->GetDocumentCount() == 0);
             for (const char* name : { "OutlinerDock", "InspectorDock" })
             {
                 auto* pane = window.GetPaneRegistry().Dock(name);
@@ -2142,8 +2247,13 @@ namespace CrossEngineEditor
                     mode(rotate ? GizmoMode::Rotate : GizmoMode::Scale);
                     frame();
                     auto* beforeGesture = snapshots ? snapshots->GetTop() : nullptr;
-                    const auto start = rotate ? screen(AZ::Vector3(1.05f * scale, 0.f, 1.05f * scale)) : axis;
-                    const auto finish = rotate ? screen(AZ::Vector3(0.25f * scale, 0.f, 1.46f * scale)) : end;
+                    // Floating the Inspector and restoring the host can change
+                    // both the drawable size and the projected handle positions.
+                    const float handleScale = CalculateScreenToWorldMultiplier(AZ::Vector3::CreateZero(), viewport->GetCameraState());
+                    const auto start = screen(rotate ? AZ::Vector3(1.05f * handleScale, 0.f, 1.05f * handleScale)
+                                                     : AZ::Vector3(0.8f * handleScale, 0.f, 0.f));
+                    const auto finish = screen(rotate ? AZ::Vector3(0.25f * handleScale, 0.f, 1.46f * handleScale)
+                                                      : AZ::Vector3(0.8f * handleScale + 1.23f, 0.f, 0.f));
                     mouse(QEvent::MouseMove, start, Qt::NoButton);
                     frame();
                     mouse(QEvent::MouseButtonPress, start, Qt::LeftButton);
@@ -2173,14 +2283,15 @@ namespace CrossEngineEditor
                     }
                 }
                 const auto prior = viewport->CameraTransform();
-                mouse(QEvent::MouseMove, center, Qt::NoButton);
+                const auto panOrigin = screen(AZ::Vector3::CreateZero());
+                mouse(QEvent::MouseMove, panOrigin, Qt::NoButton);
                 frame();
-                mouse(QEvent::MouseButtonPress, center, Qt::MiddleButton);
-                mouse(QEvent::MouseMove, center + QPointF(15, 12), Qt::MiddleButton);
+                mouse(QEvent::MouseButtonPress, panOrigin, Qt::MiddleButton);
+                mouse(QEvent::MouseMove, panOrigin + QPointF(15, 12), Qt::MiddleButton);
                 frame();
-                mouse(QEvent::MouseMove, center + QPointF(54, 36), Qt::MiddleButton);
+                mouse(QEvent::MouseMove, panOrigin + QPointF(54, 36), Qt::MiddleButton);
                 frame();
-                mouse(QEvent::MouseButtonRelease, center + QPointF(54, 36), Qt::MiddleButton);
+                mouse(QEvent::MouseButtonRelease, panOrigin + QPointF(54, 36), Qt::MiddleButton);
                 frame();
                 Check(!viewport->CameraTransform().IsClose(prior), "mouse pan changes viewport camera");
                 viewport->RestoreCamera(saved);
@@ -2403,13 +2514,94 @@ namespace CrossEngineEditor
                     {
                         return;
                     }
-                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ source });
+                    const bool desktop = qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1;
+                    auto* actions = AZ::Interface<ActionManagerInternalInterface>::Get();
+                    const auto command = [&](QAction* action, UINT key = 0, QMenu* menu = nullptr)
+                    {
+                        if (!action || !action->isEnabled())
+                        {
+                            Check(false, "command must be enabled before input");
+                            return false;
+                        }
+                        if (!desktop)
+                        {
+                            action->trigger();
+                            return true;
+                        }
+                        int count = 0;
+                        QApplication::setActiveWindow(window.window());
+                        window.setFocus();
+                        QApplication::processEvents();
+                        auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
+                        if (key)
+                        {
+                            WindowsKey(reinterpret_cast<HWND>(window.window()->winId()), key, key != VK_DELETE);
+                        }
+                        else if (menu)
+                        {
+                            menu->popup(window.mapToGlobal(QPoint(50, 50)));
+                            QApplication::processEvents();
+                            const auto item = menu->actionGeometry(action);
+                            Check(!item.isEmpty() && ClickOnDesktop(menu, item.center()), "click visible menu item");
+                            menu->hide();
+                            QApplication::setActiveWindow(window.window());
+                        }
+                        else
+                        {
+                            auto* toolbar = window.findChild<QToolBar*>("MainToolBar");
+                            auto* button = toolbar ? toolbar->widgetForAction(action) : nullptr;
+                            Check(button && ClickOnDesktop(button, button->rect().center()), "click visible scene tool");
+                        }
+                        QObject::disconnect(listener);
+                        qInfo("Windows %s %s count=%d", key ? "key" : menu ? "menu" : "toolbar", qPrintable(action->text()), count);
+                        Check(count == 1, "one native action per input");
+                        return count == 1;
+                    };
+                    const auto clickNode = [&](AZ::EntityId entity)
+                    {
+                        QApplication::setActiveWindow(window.window());
+                        auto* dock = window.GetPaneRegistry().Dock("OutlinerDock");
+                        auto* tree = dock ? dock->findChild<QTreeView*>("m_objectTree") : nullptr;
+                        if (!tree)
+                        {
+                            return false;
+                        }
+                        auto* model = tree->model();
+                        // Resolve the current proxy row after any mirror rebuild.
+                        tree->expandAll();
+                        QApplication::processEvents();
+                        const auto index = model->match(model->index(0, 0), EntityOutlinerListModel::EntityIdRole,
+                            QVariant::fromValue(static_cast<AZ::u64>(entity)), 1, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+                        if (!index.isValid())
+                        {
+                            qInfo("No Outliner row for %llu", static_cast<unsigned long long>(entity));
+                            return false;
+                        }
+                        tree->scrollTo(index);
+                        QApplication::processEvents();
+                        auto* view = tree->viewport();
+                        const QRect row = tree->visualRect(index).intersected(view->rect());
+                        const QPoint point = row.center();
+                        const bool hit = !row.isEmpty() && tree->indexAt(point) == index;
+                        const bool sent = hit && ClickOnDesktop(view, point);
+                        qInfo("Outliner click %s at (%d,%d), hit=%d sent=%d selected=%d", qPrintable(index.data().toString()),
+                            point.x(), point.y(), hit, sent, selected() == entity);
+                        return sent && selected() == entity;
+                    };
+                    if (desktop)
+                    {
+                        Check(clickNode(source), "Windows click selects the Outliner parent");
+                    }
+                    else
+                    {
+                        ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ source });
+                    }
                     AZ::EntityId invalid;
                     EditorRequests::Bus::BroadcastResult(invalid, &EditorRequests::CreateNewEntityAsChild, AZ::EntityId(1234567));
                     const auto* count = window.findChild<QLabel*>("SceneSelectionCount");
                     Check(count && count->text().startsWith("1 "), "native selection count");
                     Check(!invalid.IsValid() && !window.IsSceneDirty() && selected() == source, "bad parent leaves Luban unchanged");
-                    auto* create = AZ::Interface<ActionManagerInternalInterface>::Get()->GetAction("cee.action.entity.create");
+                    auto* create = actions->GetAction("cee.action.entity.create");
                     Check(create && create->isEnabled(), "Luban menu creation enabled");
                     if (!create)
                     {
@@ -2417,7 +2609,13 @@ namespace CrossEngineEditor
                     }
                     auto& native = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
                     const auto initialScene = native.CaptureScene();
-                    create->trigger();
+                    auto* createMenu = AZ::Interface<MenuManagerInternalInterface>::Get()->GetMenu(
+                        AZStd::string(EditorIdentifiers::EntityCreationMenuIdentifier));
+                    if (!createMenu || !command(create, 0, createMenu))
+                    {
+                        Check(false, "create command in entity menu");
+                        return;
+                    }
                     const auto firstScene = native.CaptureScene();
                     auto* current = find(sourceKey);
                     const auto first = selected();
@@ -2535,7 +2733,8 @@ namespace CrossEngineEditor
                     {
                         Check(false, "lock the disposable scene for a commit failure");
                     }
-                    Check(window.SaveLevel() && !window.IsSceneDirty() && contents(target) == recovered,
+                    const bool saved = desktop ? command(actions->GetAction("o3de.action.file.save"), 'S') : window.SaveLevel();
+                    Check(saved && !window.IsSceneDirty() && contents(target) == recovered,
                         "manual save after unlocking writes the recovery values to the original path");
                     PropertyEditorEntityChangeNotificationBus::Event(second,
                         &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
@@ -2543,7 +2742,6 @@ namespace CrossEngineEditor
 
                     QApplication::setActiveWindow(window.window());
                     window.setFocus();
-                    auto* actions = AZ::Interface<ActionManagerInternalInterface>::Get();
                     auto* undo = actions->GetAction("o3de.action.edit.undo");
                     auto* redo = actions->GetAction("o3de.action.edit.redo");
                     const auto key = node->GetNodeHandle();
@@ -2552,7 +2750,7 @@ namespace CrossEngineEditor
                     {
                         window.setFocus();
                         Check(action->isEnabled(), "expected a native undo or redo entry");
-                        action->trigger();
+                        command(action);
                     };
                     // Continue the same history across a manual save. Every replay can
                     // rebuild the mirror, so use stable keys and resolve fresh entity IDs.
@@ -2570,7 +2768,10 @@ namespace CrossEngineEditor
                     const auto reparented = native.CaptureScene();
                     Check(reparented != unsaved && historyBridge.Key(parent(selected())) == sourceKey,
                         "reparent changed the native parent");
-                    window.DuplicateSelection();
+                    if (!command(actions->GetAction("cee.action.entity.duplicate"), 'D'))
+                    {
+                        return;
+                    }
                     const auto duplicate = historyBridge.Key(selected());
                     const auto duplicated = native.CaptureScene();
                     if (!duplicate || duplicate == key || nodes().size() != 6 || duplicated == reparented)
@@ -2578,7 +2779,10 @@ namespace CrossEngineEditor
                         Check(false, "duplicate the moved child before replay");
                         return;
                     }
-                    window.DeleteSelection();
+                    if (!command(actions->GetAction("cee.action.entity.delete"), VK_DELETE))
+                    {
+                        return;
+                    }
                     const auto deleted = native.CaptureScene();
                     Check(!find(*duplicate) && nodes().size() == 5 && deleted != duplicated, "delete only the duplicate");
                     replay(undo);
@@ -2649,7 +2853,35 @@ namespace CrossEngineEditor
                         AZ::TransformBus::Event(cancelId, &AZ::TransformBus::Events::SetLocalTM, original);
                     }
                     Check(!window.IsSceneDirty() && redo->isEnabled(), "cancel keeps save point and redo");
-                    find(key)->GetEntity()->SetName("Renamed");
+                    if (desktop)
+                    {
+                        const auto handle = reinterpret_cast<HWND>(window.window()->winId());
+                        // A second click on an already selected row starts Qt's
+                        // delayed SelectedClicked editor. Exercise F2 separately
+                        // by switching the selection before typing.
+                        Check(find(sourceKey) && clickNode(find(sourceKey)->GetEntityId()), "return to the parent");
+                        Check(clickNode(find(key)->GetEntityId()), "select the visible child for renaming");
+                        WindowsKey(handle, VK_F2);
+                        auto* line = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+                        if (!line || !window.GetPaneRegistry().Dock("OutlinerDock")->isAncestorOf(line))
+                        {
+                            Check(false, "F2 enters the Outliner name editor");
+                            return;
+                        }
+                        WindowsKey(handle, 'A', true);
+                        for (const auto letter : QByteArray("RENAMED"))
+                        {
+                            WindowsKey(handle, letter);
+                        }
+                        qInfo("Outliner input %s", qPrintable(line->text()));
+                        WindowsKey(handle, VK_RETURN);
+                        QApplication::processEvents();
+                        Check(find(key) && find(key)->GetEntity()->GetName() == "renamed", "commit typed Outliner name");
+                    }
+                    else
+                    {
+                        find(key)->GetEntity()->SetName("Renamed");
+                    }
                     Check(window.IsSceneDirty() && !redo->isEnabled(), "rename branches after undo");
                     replay(undo);
                     Check(!window.IsSceneDirty() && find(key) && find(key)->GetEntity()->GetName() == "CEE child",

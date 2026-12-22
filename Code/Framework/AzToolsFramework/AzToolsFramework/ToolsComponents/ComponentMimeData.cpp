@@ -9,6 +9,9 @@
 #include <QMimeData>
 #include <QDataStream>
 #include <QClipboard>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <QIODevice>
 #include <QApplication>
 #include <AzCore/Serialization/Utils.h>
@@ -170,7 +173,16 @@ namespace AzToolsFramework
 
     const QMimeData* ComponentMimeData::GetComponentMimeDataFromClipboard()
     {
-        // Do we have stuff on the clipboard?
+#ifdef Q_OS_WIN
+        // Inspector refreshes this action for every selection and history step.
+        // qwindows registers custom MIME names verbatim. Avoid its blocking OLE
+        // retries when there is no component format to read.
+        static const UINT format = RegisterClipboardFormatW(reinterpret_cast<LPCWSTR>(GetMimeType().utf16()));
+        if (format && !IsClipboardFormatAvailable(format))
+        {
+            return nullptr;
+        }
+#endif
         QClipboard* clipboard = QApplication::clipboard();
         const QMimeData* mimeData = clipboard->mimeData();
 

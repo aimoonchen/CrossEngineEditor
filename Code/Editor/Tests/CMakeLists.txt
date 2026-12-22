@@ -41,6 +41,20 @@ add_test(NAME sandbox_scale_restart COMMAND "${CMAKE_COMMAND}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/RunScaleChange.cmake")
 set_tests_properties(sandbox_scale_restart PROPERTIES TIMEOUT 100 LABELS sandbox RESOURCE_LOCK sandbox_A2_log)
 set_tests_properties(sandbox_A2 PROPERTIES RESOURCE_LOCK sandbox_A2_log)
+
+# Keep the direct API checks and exercise qwindows separately. Each variant
+# gets its own logs and disposable projects even when CTest runs in parallel.
+function(cee_windows_input_test stage script)
+    set(name sandbox_windows_${stage})
+    set(work "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    file(MAKE_DIRECTORY "${work}")
+    add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}"
+        "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
+        ${ARGN} -P "${CMAKE_CURRENT_SOURCE_DIR}/${script}.cmake")
+    set_tests_properties(${name} PROPERTIES TIMEOUT 160 LABELS sandbox
+        ENVIRONMENT "CEE_WINDOWS_INPUT=1" WORKING_DIRECTORY "${work}")
+endfunction()
+cee_windows_input_test(A5 RunDocuments "-DSTAGE=A5")
 add_test(NAME invalid_paths COMMAND "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/InvalidPaths.cmake")
 set_tests_properties(invalid_paths PROPERTIES TIMEOUT 80)
@@ -76,6 +90,7 @@ if(CEE_ENABLE_LUBAN)
         "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
         "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
     set_tests_properties(sandbox_luban PROPERTIES TIMEOUT 160 LABELS sandbox)
+    cee_windows_input_test(luban RunLuban "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>")
     add_test(NAME sandbox_clipboard COMMAND "${CMAKE_COMMAND}" -DCLIPBOARD=ON
         "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
         "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
@@ -88,4 +103,5 @@ if(CEE_ENABLE_GODOT)
         "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/RunGodot.cmake")
     set_tests_properties(sandbox_godot PROPERTIES TIMEOUT 160 LABELS sandbox)
+    cee_windows_input_test(godot RunGodot)
 endif()
