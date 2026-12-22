@@ -175,6 +175,24 @@ namespace CrossEngineEditor
         }
     }
 
+    void EntityMirrorBridge::RestoreDragSnapshot()
+    {
+        if (!m_batch || m_replaying || m_syncing || !m_changed || !m_before || m_before->m_scene.empty() || !GetBackend())
+        {
+            return;
+        }
+        // Returning the gizmo to its start can round a native transform during
+        // the editor-space conversion. Keep the exact saved representation.
+        // The live manipulator still owns the mirror IDs until mouse release.
+        auto& mirror = GetBackend()->GetEntityMirror();
+        const auto& scene = m_before->m_scene;
+        if (mirror.CaptureScene() != scene && (!mirror.RestoreScene(scene) || mirror.CaptureScene() != scene))
+        {
+            AZ_Warning("CrossEngineEditor", false, "Could not restore the native drag snapshot.");
+        }
+        // FinishEdit compares the actual result and records any remaining change.
+    }
+
     void EntityMirrorBridge::CommitEdit(bool changed)
     {
         m_changed |= changed;

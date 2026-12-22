@@ -102,6 +102,8 @@ namespace CrossEngineEditor
         using SnapFlag = bool GizmoSnapSettings::*;
         virtual bool IsSnapEnabled(SnapFlag flag) const = 0;
         virtual void ToggleSnap(SnapFlag flag) = 0;
+        //! Restore the original local transform before the viewport ends the mouse interaction.
+        virtual bool RestoreDragStart() { return false; }
     };
     using GizmoControlRequestBus = AZ::EBus<GizmoControlRequests>;
 
@@ -130,6 +132,7 @@ namespace CrossEngineEditor
         }
         bool IsSnapEnabled(SnapFlag flag) const override { return m_snap.*flag; }
         void ToggleSnap(SnapFlag flag) override { m_snap.*flag = !(m_snap.*flag); }
+        bool RestoreDragStart() override;
 
         //! Switch transform mode (Move / Rotate / Scale) and rebuild the gizmo.
         void SetMode(GizmoMode mode);
@@ -176,6 +179,7 @@ namespace CrossEngineEditor
 
         //! Refresh the manipulator space to the entity's current world transform (called after
         //! a drag writes it back so the gizmo follows the entity).
+        void BeginDrag(const char* label);
         void RefreshSpace();
 
         //! During a linear/planar drag, slide the WHOLE handle set (all axis arrows + planes) to
@@ -249,6 +253,7 @@ namespace CrossEngineEditor
         //! entity with rotation does not accumulate drift as its transform is written back.
         AZ::Transform m_dragStartSpace = AZ::Transform::CreateIdentity();
         //! Undo batch open for the duration of a single drag.
+        AZ::Transform m_initialLocalTransform = AZ::Transform::CreateIdentity();
         AZStd::unique_ptr<AzToolsFramework::ScopedUndoBatch> m_undoBatch;
 
         // --- Live drag-feedback state (see DragKind) ---

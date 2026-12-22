@@ -1774,6 +1774,18 @@ namespace CrossEngineEditor
                 const float scale = CalculateScreenToWorldMultiplier(AZ::Vector3::CreateZero(), viewport->GetCameraState());
                 const auto axis = screen(AZ::Vector3(0.8f * scale, 0.f, 0.f));
                 const auto end = screen(AZ::Vector3(0.8f * scale + 1.23f, 0.f, 0.f));
+                const auto initial = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene();
+                mouse(QEvent::MouseButtonPress, axis, Qt::LeftButton);
+                mouse(QEvent::MouseMove, end, Qt::LeftButton);
+                frame();
+                Check(AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() != initial,
+                    "drag previews a native transform before release");
+                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(surface, &escape);
+                mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton);
+                frame();
+                Check(AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() == initial &&
+                    !window.CanEditHistory(false) && window.IsSceneDirty() == wasDirty, "Escape cancels a live drag without history");
                 mouse(QEvent::MouseButtonPress, axis, Qt::LeftButton);
                 mouse(QEvent::MouseMove, (axis + end) * 0.5, Qt::LeftButton);
                 frame();

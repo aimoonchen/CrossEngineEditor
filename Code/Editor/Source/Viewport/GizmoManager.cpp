@@ -17,6 +17,8 @@
 #include <AzCore/std/smart_ptr/unique_ptr.h>
 #include <AzCore/std/string/string.h>
 
+#include <AzToolsFramework/Entity/EditorEntityHelpers.h>
+#include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 #include <AzToolsFramework/Manipulators/AngularManipulator.h>
 #include <AzToolsFramework/Manipulators/LinearManipulator.h>
 #include <AzToolsFramework/Manipulators/ManipulatorView.h>
@@ -47,6 +49,13 @@ namespace CrossEngineEditor
             ManipulatorViews views;
             views.emplace_back(AZStd::move(view));
             return views;
+        }
+
+        AZ::EntityComponentIdPair TransformTarget(AZ::EntityId id)
+        {
+            const auto* entity = AzToolsFramework::GetEntityById(id);
+            const auto* transform = entity ? entity->FindComponent<AzToolsFramework::Components::TransformComponent>() : nullptr;
+            return AZ::EntityComponentIdPair(id, transform ? transform->GetId() : AZ::InvalidComponentId);
         }
 
         AZ::Vector3 GetEntityWorldTranslation(AZ::EntityId entityId)
@@ -205,6 +214,24 @@ namespace CrossEngineEditor
             return AZ::Transform::CreateTranslation(worldTm.GetTranslation());
         }
         return worldTm;
+    }
+
+    void GizmoManager::BeginDrag(const char* label)
+    {
+        AZ::TransformBus::EventResult(
+            m_initialLocalTransform, m_entityId, &AZ::TransformBus::Events::GetLocalTM);
+        m_undoBatch = AZStd::make_unique<ScopedUndoBatch>(label);
+    }
+
+    bool GizmoManager::RestoreDragStart()
+    {
+        if (!m_undoBatch || !m_entityId.IsValid())
+        {
+            return false;
+        }
+        AZ::TransformBus::Event(
+            m_entityId, &AZ::TransformBus::Events::SetLocalTM, m_initialLocalTransform);
+        return true;
     }
 
     void GizmoManager::RefreshSpace()
@@ -411,7 +438,7 @@ namespace CrossEngineEditor
         for (const GizmoAxis axis : axes)
         {
             auto manipulator = LinearManipulator::MakeShared(space);
-            manipulator->AddEntityComponentIdPair(AZ::EntityComponentIdPair(entityId, AZ::InvalidComponentId));
+            manipulator->AddEntityComponentIdPair(TransformTarget(entityId));
             manipulator->SetAxis(GizmoAxisToVector(axis));
             manipulator->SetViews(MakeViews(AZStd::make_shared<ArrowGizmoView>(theme, axis)));
 
@@ -424,7 +451,7 @@ namespace CrossEngineEditor
                     m_dragAxis = axis;
                     m_dragAxisIsScale = false;
                     m_dragOffset = AZ::Vector3::CreateZero();
-                    m_undoBatch = AZStd::make_unique<ScopedUndoBatch>("Move Entity");
+                    BeginDrag("Move Entity");
                 });
             manipulator->InstallMouseMoveCallback(
                 [applyTranslation, this](const LinearManipulator::Action& action)
@@ -472,7 +499,7 @@ namespace CrossEngineEditor
         for (const auto& [a1, a2] : planes)
         {
             auto manipulator = PlanarManipulator::MakeShared(space);
-            manipulator->AddEntityComponentIdPair(AZ::EntityComponentIdPair(entityId, AZ::InvalidComponentId));
+            manipulator->AddEntityComponentIdPair(TransformTarget(entityId));
             manipulator->SetAxes(GizmoAxisToVector(a1), GizmoAxisToVector(a2));
             manipulator->SetViews(MakeViews(AZStd::make_shared<PlaneGizmoView>(theme, a1, a2)));
 
@@ -485,7 +512,7 @@ namespace CrossEngineEditor
                     m_dragAxis = a1;
                     m_dragAxis2 = a2;
                     m_dragOffset = AZ::Vector3::CreateZero();
-                    m_undoBatch = AZStd::make_unique<ScopedUndoBatch>("Move Entity");
+                    BeginDrag("Move Entity");
                 });
             manipulator->InstallMouseMoveCallback(
                 [applyTranslation, this](const PlanarManipulator::Action& action)
@@ -523,7 +550,7 @@ namespace CrossEngineEditor
         for (const GizmoAxis axis : axes)
         {
             auto manipulator = LinearManipulator::MakeShared(space);
-            manipulator->AddEntityComponentIdPair(AZ::EntityComponentIdPair(entityId, AZ::InvalidComponentId));
+            manipulator->AddEntityComponentIdPair(TransformTarget(entityId));
             manipulator->SetAxis(GizmoAxisToVector(axis));
             manipulator->SetViews(MakeViews(AZStd::make_shared<BoxGizmoView>(theme, axis)));
 
@@ -536,7 +563,7 @@ namespace CrossEngineEditor
                     m_dragAxis = axis;
                     m_dragAxisIsScale = true;
                     m_dragScale = m_dragStartScale;
-                    m_undoBatch = AZStd::make_unique<ScopedUndoBatch>("Scale Entity");
+                    BeginDrag("Scale Entity");
                 });
             manipulator->InstallMouseMoveCallback(
                 [entityId, this](const LinearManipulator::Action& action)
@@ -578,7 +605,7 @@ namespace CrossEngineEditor
         for (const auto& [a1, a2] : planes)
         {
             auto manipulator = PlanarManipulator::MakeShared(space);
-            manipulator->AddEntityComponentIdPair(AZ::EntityComponentIdPair(entityId, AZ::InvalidComponentId));
+            manipulator->AddEntityComponentIdPair(TransformTarget(entityId));
             manipulator->SetAxes(GizmoAxisToVector(a1), GizmoAxisToVector(a2));
             manipulator->SetViews(MakeViews(AZStd::make_shared<PlaneGizmoView>(theme, a1, a2, /*scaleMode=*/true)));
 
@@ -591,7 +618,7 @@ namespace CrossEngineEditor
                     m_dragAxis = a1;
                     m_dragAxis2 = a2;
                     m_dragScale = m_dragStartScale;
-                    m_undoBatch = AZStd::make_unique<ScopedUndoBatch>("Scale Entity");
+                    BeginDrag("Scale Entity");
                 });
             manipulator->InstallMouseMoveCallback(
                 [entityId, this](const PlanarManipulator::Action& action)
@@ -629,7 +656,7 @@ namespace CrossEngineEditor
         for (const GizmoAxis axis : axes)
         {
             auto manipulator = AngularManipulator::MakeShared(space);
-            manipulator->AddEntityComponentIdPair(AZ::EntityComponentIdPair(entityId, AZ::InvalidComponentId));
+            manipulator->AddEntityComponentIdPair(TransformTarget(entityId));
             manipulator->SetAxis(GizmoAxisToVector(axis));
             manipulator->SetView(AZStd::make_unique<DialGizmoView>(theme, axis, m_rotateDragState));
 
@@ -647,7 +674,7 @@ namespace CrossEngineEditor
                     m_dragStartHitWorld = action.m_start.m_worldHitPosition;
                     m_rotateDragState->m_rotating = true;
                     m_rotateDragState->m_axis = axis;
-                    m_undoBatch = AZStd::make_unique<ScopedUndoBatch>("Rotate Entity");
+                    BeginDrag("Rotate Entity");
                 });
             manipulator->InstallMouseMoveCallback(
                 [entityId, axis, this](const AngularManipulator::Action& action)

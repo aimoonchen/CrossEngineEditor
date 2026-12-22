@@ -6,6 +6,7 @@
 
 #include <Viewport/EditorViewportWidget.h>
 #include <Viewport/EngineViewport.h>
+#include <Viewport/GizmoManager.h>
 #include <Application/EntityMirrorBridge.h>
 #include <BackendAPI/IEngineBackend.h>
 #include <BackendAPI/IEntityMirror.h>
@@ -556,6 +557,24 @@ namespace CrossEngineEditor
         case QEvent::KeyPress:
             {
                 auto* ke = static_cast<QKeyEvent*>(event);
+                if (ke->key() == Qt::Key_Escape)
+                {
+                    bool restored = false;
+                    GizmoControlRequestBus::BroadcastResult(restored, &GizmoControlRequests::RestoreDragStart);
+                    if (restored)
+                    {
+                        if (m_mirrorBridge)
+                        {
+                            m_mirrorBridge->RestoreDragSnapshot();
+                        }
+                        // Finish the manipulator's own mouse and undo batches.
+                        // The restored transform leaves no change to record.
+                        HandleMouseEvent(MouseEvent::Up, m_pendingMovePos.toPoint(), Qt::LeftButton,
+                            Qt::NoButton, ke->modifiers(), 0.0f);
+                        ke->accept();
+                        return;
+                    }
+                }
                 // Shortcut upstream bridge (editor_polish.md P0-2): the viewport is a bare
                 // QWindow, so Qt never runs the widget ShortcutOverride flow for its keys -
                 // registered shortcuts are deaf while it has focus (~all of the time).
