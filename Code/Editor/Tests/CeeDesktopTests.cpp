@@ -290,6 +290,18 @@ int wmain(int argc, wchar_t** argv)
         WaitForSingleObject(child.hProcess, 5000);
     }
     CloseHandle(child.hProcess);
+    if (clipboard && ok && code == 0)
+    {
+        // Read through Win32 after the editor and its QMimeData have gone.
+        // A cached Qt object alone must not satisfy the system clipboard test.
+        ok = OpenClipboard(nullptr) != FALSE;
+        if (ok)
+        {
+            ok = IsPreviousFixture();
+            CloseClipboard();
+        }
+        std::printf("Independent clipboard read after editor exit: %s\n", ok ? "exact CEE subtree" : "failed");
+    }
     CloseDesktop(desktop);
     if (!ok || code != 0)
     {
