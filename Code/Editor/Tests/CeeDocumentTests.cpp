@@ -109,6 +109,11 @@ namespace CrossEngineEditor
     // Withhold the actual window callback, keeping the native writer active.
     struct MirrorRefreshProbe
     {
+        static EntityMirrorBridge& Bridge(EditorMainWindow& window)
+        {
+            return *window.m_mirrorBridge;
+        }
+
         static void Delay(EditorMainWindow& window)
         {
             window.m_mirrorBridge->SetRefreshCallback([] {});
@@ -2247,6 +2252,37 @@ namespace CrossEngineEditor
                     window.EditHistory(false);
                     Check(!window.CanEditHistory(false) && !window.CanEditHistory(true) &&
                         window.IsSceneDirty() && nodes().size() == 2 && mirror.CaptureScene() == pending, "reject stale native replay and clear unsafe history");
+
+                    // Force a failure *after* native Load. The selected mirror still
+                    // exists in the editor while the older product lacks its key.
+                    auto& bridge = MirrorRefreshProbe::Bridge(window);
+                    const auto added = window.CreateEngineEntity();
+                    const auto addedKey = bridge.Key(added);
+                    const auto complete = mirror.CaptureScene();
+                    Check(addedKey && selected() == added && complete != pending, "partial replay fixture selects the new node");
+                    Check(mirror.RestoreScene(pending), "simulate a missing native selection before a batch");
+                    bridge.BeforeEdit("Unresolvable selection");
+                    Check(mirror.RestoreScene(complete), "restore all nodes for the end of the batch");
+                    bridge.CommitEdit(true);
+                    Check(window.CanEditHistory(false), "partial replay fixture recorded");
+                    // The user can change selection again before pressing Undo.
+                    AZ::EntityId other;
+                    for (auto* node : nodes())
+                    {
+                        if (node->GetEntityId() != added)
+                        {
+                            other = node->GetEntityId();
+                            break;
+                        }
+                    }
+                    const auto otherKey = bridge.Key(other);
+                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ other });
+                    Check(otherKey && otherKey != addedKey && selected() == other, "selection changed after the batch");
+                    window.EditHistory(false);
+                    Check(!window.CanEditHistory(false) && !window.CanEditHistory(true) && window.IsSceneDirty() &&
+                        nodes().size() == 3 && mirror.CaptureScene() == complete, "failed selection replay rolls back the native product");
+                    Check(otherKey && selected().IsValid() && selected() != other && bridge.Key(selected()) == otherKey,
+                        "failed selection replay restores selection by stable key");
                 }
             }
 

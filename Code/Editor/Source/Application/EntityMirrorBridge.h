@@ -111,7 +111,8 @@ namespace CrossEngineEditor
         bool m_changed = false;
         bool m_unsaved = false;
         bool m_replaying = false;
-        bool m_replayOk = false;
+        enum class ReplayResult { Failed, RolledBack, Applied };
+        ReplayResult m_replayResult = ReplayResult::Failed;
         AZ::u64 m_generation = 0;
 
         // EditorTransformChangeNotificationBus::Handler...

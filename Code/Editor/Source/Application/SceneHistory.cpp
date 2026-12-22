@@ -31,12 +31,25 @@ namespace CrossEngineEditor
     private:
         void Apply(const State& expected, const State& target)
         {
-            if (m_generation != m_bridge.m_generation || m_bridge.Capture().m_scene != expected.m_scene)
+            if (m_generation != m_bridge.m_generation)
             {
                 return;
             }
-            m_bridge.m_replayOk = m_bridge.Restore(target);
-            if (!m_bridge.m_replayOk && !m_bridge.Restore(expected))
+            const auto current = m_bridge.Capture();
+            if (current.m_scene != expected.m_scene)
+            {
+                return;
+            }
+            if (m_bridge.Restore(target))
+            {
+                m_bridge.m_replayResult = ReplayResult::Applied;
+            }
+            else if (m_bridge.Restore(current))
+            {
+                // Selection can change without a new history entry.
+                m_bridge.m_replayResult = ReplayResult::RolledBack;
+            }
+            else
             {
                 AZ_Warning("CrossEngineEditor", false, "Native undo rollback failed. Inspect the scene before saving.");
             }
@@ -123,19 +136,23 @@ namespace CrossEngineEditor
         {
             return false;
         }
+        const bool wasDirty = m_unsaved || !m_history.IsClean();
         m_replaying = true;
-        m_replayOk = false;
+        m_replayResult = ReplayResult::Failed;
         redo ? m_history.Redo() : m_history.Undo();
         m_replaying = false;
         // UndoStack moves its cursor even if the void callback failed. Only
         // invalidate after returning from it, when the command is no longer live.
-        if (!m_replayOk)
+        if (m_replayResult != ReplayResult::Applied)
         {
-            // The backend may have changed outside this history, or a
-            // rollback may have failed. Reconcile the mirror with what
-            // actually survived once the void UndoStack callback has returned.
-            RefreshFromEngine();
-            ResetDocument(true);
+            // A verified rollback has already rebuilt and reselected the
+            // mirrors. Refreshing again would destroy that selection.
+            const bool rolledBack = m_replayResult == ReplayResult::RolledBack;
+            if (!rolledBack)
+            {
+                RefreshFromEngine();
+            }
+            ResetDocument(!rolledBack || wasDirty);
             return false;
         }
         if (m_historyCallback)
