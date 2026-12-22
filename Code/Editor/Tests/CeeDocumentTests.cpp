@@ -6,6 +6,13 @@
 #include <Application/EditorPaths.h>
 #include <Window/CeePreferences.h>
 #include <Viewport/GizmoManager.h>
+#include <Viewport/EngineViewport.h>
+#include <AzToolsFramework/Undo/UndoSystem.h>
+#include <AzToolsFramework/ViewportSelection/EditorSelectionUtil.h>
+#include <AzToolsFramework/ViewportSelection/EditorVisibleEntityDataCache.h>
+#include <QMouseEvent>
+#include <QWindow>
+#include <cmath>
 #include <BackendAPI/IAssetSource.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
 #include <AzCore/IO/FileIO.h>
@@ -1694,6 +1701,117 @@ namespace CrossEngineEditor
                 Check(!historyUndo->isEnabled() && !historyRedo->isEnabled(), "scene cannot consume other document history");
             }
 
+            void ViewportInput(EditorMainWindow& window, AZ::EntityId root)
+            {
+                auto* viewport = window.findChild<EditorViewportWidget*>();
+                auto* container = viewport ? viewport->findChild<EngineViewport*>() : nullptr;
+                auto* surface = container ? container->SurfaceWindow() : nullptr;
+                Check(surface && surface->isExposed(), "exposed native viewport surface");
+                if (!surface)
+                {
+                    return;
+                }
+                const auto frame = []()
+                {
+                    QEventLoop loop;
+                    QTimer::singleShot(110, &loop, &QEventLoop::quit);
+                    loop.exec();
+                };
+                const auto mouse = [surface](QEvent::Type type, const QPointF& point, Qt::MouseButton button)
+                {
+                    QMouseEvent input(type, point, surface->mapToGlobal(point),
+                        type == QEvent::MouseMove ? Qt::NoButton : button,
+                        type == QEvent::MouseButtonRelease ? Qt::NoButton : button, Qt::NoModifier);
+                    QCoreApplication::sendEvent(surface, &input);
+                };
+                const auto screen = [viewport, surface](const AZ::Vector3& position)
+                {
+                    const auto pixel = viewport->ViewportWorldToScreen(position);
+                    return QPointF(pixel.m_x, pixel.m_y) / surface->devicePixelRatio();
+                };
+                const auto mode = [](GizmoMode value)
+                {
+                    GizmoControlRequestBus::Broadcast(&GizmoControlRequests::SetGizmoMode, value);
+                };
+                const auto saved = viewport->CameraTransform();
+                const bool wasDirty = window.IsSceneDirty();
+                const auto camera = AZ::Transform::CreateTranslation(AZ::Vector3(0.f, -10.f, 0.f));
+                viewport->RestoreCamera(camera);
+                mode(GizmoMode::Select);
+                ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{});
+                frame();
+                const auto center = screen(AZ::Vector3::CreateZero());
+                {
+                    EditorVisibleEntityDataCache cache;
+                    const AzFramework::ViewportInfo info{ static_cast<int>(viewport->GetViewportId()) };
+                    cache.CalculateVisibleEntityDatas(info);
+                    const EditorVisibleEntityDataCacheInterface& visible = cache;
+                    const auto bounds = CalculateEditorEntitySelectionBounds(root, info);
+                    Check(bounds.IsValid() && visible.VisibleEntityDataCount() == 1 &&
+                        visible.GetVisibleEntityId(0) == root && visible.IsVisibleEntityVisible(0) &&
+                        visible.IsVisibleEntityIndividuallySelectableInViewport(0), "native node visible in editor model");
+                }
+                mouse(QEvent::MouseButtonPress, center, Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease, center, Qt::LeftButton);
+                frame();
+                EntityIdList picked;
+                ToolsApplicationRequestBus::BroadcastResult(picked, &ToolsApplicationRequests::GetSelectedEntities);
+                Check(picked.size() == 1 && picked.front() == root, "left mouse picks native Luban root");
+
+                mode(GizmoMode::Move);
+                GizmoControlRequestBus::Broadcast(&GizmoControlRequests::SetGizmoStyle, GizmoStyle::Unreal);
+                GizmoControlRequestBus::Broadcast(&GizmoControlRequests::SetGizmoSpace, GizmoSpace::World);
+                bool grid = false;
+                GizmoControlRequestBus::BroadcastResult(grid, &GizmoControlRequests::IsSnapEnabled, &GizmoSnapSettings::m_gridSnapEnabled);
+                if (!grid)
+                {
+                    GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, &GizmoSnapSettings::m_gridSnapEnabled);
+                }
+                frame();
+                UndoSystem::UndoStack* snapshots = nullptr;
+                ToolsApplicationRequestBus::BroadcastResult(snapshots, &ToolsApplicationRequests::GetUndoStack);
+                auto* beforeDrag = snapshots ? snapshots->GetTop() : nullptr;
+                const float scale = CalculateScreenToWorldMultiplier(AZ::Vector3::CreateZero(), viewport->GetCameraState());
+                const auto axis = screen(AZ::Vector3(0.8f * scale, 0.f, 0.f));
+                const auto end = screen(AZ::Vector3(0.8f * scale + 1.23f, 0.f, 0.f));
+                mouse(QEvent::MouseButtonPress, axis, Qt::LeftButton);
+                mouse(QEvent::MouseMove, (axis + end) * 0.5, Qt::LeftButton);
+                frame();
+                mouse(QEvent::MouseMove, end, Qt::LeftButton);
+                frame();
+                mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton);
+                frame();
+                AZ::Vector3 world = AZ::Vector3::CreateZero();
+                AZ::TransformBus::EventResult(world, root, &AZ::TransformBus::Events::GetWorldTranslation);
+                qInfo("Viewport picked=%zu x=[%.1f, %.1f, %.1f] position=[%.3f, %.3f, %.3f]",
+                    picked.size(), center.x(), axis.x(), end.x(), world.GetX(), world.GetY(), world.GetZ());
+                Check(world.GetX() > 1.f && world.GetX() < 1.5f &&
+                    AZ::IsClose(world.GetX() * 10.f, std::round(world.GetX() * 10.f), 0.001f) &&
+                    AZ::IsClose(world.GetY(), 0.f, 0.001f) && AZ::IsClose(world.GetZ(), 0.f, 0.001f),
+                    "mouse drag constrained to X and snapped to grid");
+                Check(window.CanEditHistory(false) && window.IsSceneDirty(), "mouse drag committed");
+                Check(snapshots && snapshots->GetTop() == beforeDrag, "no duplicate AZ entity snapshot for a native drag");
+                window.EditHistory(false);
+                Check(!window.CanEditHistory(false) && window.CanEditHistory(true) && window.IsSceneDirty() == wasDirty,
+                    "one undo for all drag frames");
+                if (!grid)
+                {
+                    GizmoControlRequestBus::Broadcast(&GizmoControlRequests::ToggleSnap, &GizmoSnapSettings::m_gridSnapEnabled);
+                }
+                const auto prior = viewport->CameraTransform();
+                mouse(QEvent::MouseMove, center, Qt::NoButton);
+                frame();
+                mouse(QEvent::MouseButtonPress, center, Qt::MiddleButton);
+                mouse(QEvent::MouseMove, center + QPointF(15, 12), Qt::MiddleButton);
+                frame();
+                mouse(QEvent::MouseMove, center + QPointF(54, 36), Qt::MiddleButton);
+                frame();
+                mouse(QEvent::MouseButtonRelease, center + QPointF(54, 36), Qt::MiddleButton);
+                frame();
+                Check(!viewport->CameraTransform().IsClose(prior), "mouse pan changes viewport camera");
+                viewport->RestoreCamera(saved);
+            }
+
             void Luban(EditorMainWindow& window, bool readBack)
             {
                 const auto selected = []()
@@ -1993,6 +2111,11 @@ namespace CrossEngineEditor
 
                     auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
                     const auto empty = mirror.CaptureScene();
+                    if (nodes().size() == 1)
+                    {
+                        ViewportInput(window, nodes().front()->GetEntityId());
+                        Check(mirror.CaptureScene() == empty, "mouse undo restores native scene");
+                    }
                     if (nodes().empty())
                     {
                         return;

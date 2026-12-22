@@ -23,6 +23,18 @@
 
 namespace CrossEngineEditor
 {
+    namespace
+    {
+        void ReleaseMirrorIds(const AZStd::unordered_map<AZ::u64, AZ::EntityId>& nodes)
+        {
+            for (const auto& [key, id] : nodes)
+            {
+                AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
+                    &AzToolsFramework::ToolsApplicationRequests::RemoveIgnoredEntity, id);
+            }
+        }
+    }
+
     EntityMirrorBridge::EntityMirrorBridge()
     {
         AZ::EntitySystemBus::Handler::BusConnect();
@@ -32,6 +44,7 @@ namespace CrossEngineEditor
 
     EntityMirrorBridge::~EntityMirrorBridge()
     {
+        ReleaseMirrorIds(m_entities);
         AzToolsFramework::PropertyEditorEntityChangeNotificationBus::MultiHandler::BusDisconnect();
         AzToolsFramework::ToolsApplicationNotificationBus::Handler::BusDisconnect();
         AzToolsFramework::EditorTransformChangeNotificationBus::Handler::BusDisconnect();
@@ -58,6 +71,7 @@ namespace CrossEngineEditor
         // Guard the whole sync: intake + FinishSync fire the property bus per entity, and
         // echoing those writes back to the engine is pure feedback (plus SetDirty pollution).
         m_syncing = true;
+        ReleaseMirrorIds(m_entities);
         m_entities.clear();
         AZStd::vector<AZ::Entity*> mirrored;
         backend->GetEntityMirror().SyncToEditor(mirrored);
@@ -71,17 +85,11 @@ namespace CrossEngineEditor
                 continue;
             }
 
-            // Add the 9 required editor components (TransformComponent + editor bookkeeping)
-            // if the backend has not already, then bring the entity into the editor context so
-            // the Outliner shows it. Sequence verified against EditorEntityContextComponent.
+            // SetupEditorEntities initializes after the context has taken
+            // ownership. Early Init would send EntityRegistered before
+            // EditorEntityModel can recognize this as an editor entity.
             EditorEntityContextRequestBus::Broadcast(
                 &EditorEntityContextRequestBus::Events::AddRequiredComponents, *entity);
-
-            if (entity->GetState() == AZ::Entity::State::Constructed)
-            {
-                entity->Init();
-            }
-
             entities.push_back(entity);
         }
         if (!entities.empty())
@@ -96,6 +104,14 @@ namespace CrossEngineEditor
             if (const auto* component = entity->FindComponent<EngineNodeComponent>())
             {
                 m_entities.emplace(component->GetNodeHandle(), entity->GetId());
+                // BaseManipulator and the property editor add dirty AZ entities
+                // inside the same root batch that drives native scene history.
+                // A mirror is recreated on replay and must not own an AZ snapshot.
+                if (!backend->GetEntityMirror().UsesEditorPrefab())
+                {
+                    AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
+                        &AzToolsFramework::ToolsApplicationRequests::AddIgnoredEntity, entity->GetId());
+                }
             }
         }
 
