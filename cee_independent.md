@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。B2 前置实验 `3594809`。A6 依赖契约检查通过。A6 契约检查 `dbccef1`。变换和属性结果、Luban 两进程编辑与保存重读通过。A6 写回与镜像修复 `22c77a8`。A7 自动回归 Null 11/11、原生 12/12、搬迁、依赖、Luban 冒烟通过。自动报告 `8f1151c`。B1 Luban 属性、改名、变换及共用的创建删除回放自动检查通过。B1 提交 `2897e69`。B2 Luban 子树序列化、复制、换父及回放自动检查通过。B2 提交 `8581638`。B3 首选项搜索、应用和取消自动检查通过。B3 视角、速度及选择计数自动检查通过。B3 首选项 `a390fcc`，相机与状态栏 `7954ba3`。控制台、错误报告及保持活动标签测试通过。B3 控制台及报告 `282da55`。设置导入导出自动检查通过。B3 画笔设置对象及通知、Python 无运行器禁用自动检查通过。A5 工具栏焦点回归通过。B3 设置 `4fa23f7`、画笔终端 `f2f33e2`、A5 回归 `d8a0224`，控制台变量编辑自动检查通过。B3 控制台变量 `3ab2930`，反射资产创建、写盘及反序列化自动检查通过。B3 资产编辑器 `e73bb1c`，A2 资产页资源回归通过。A2 资源 `094b831`，B4 Luban 原生只读五节点清单及错误清单拒绝通过。B4 Luban 只读 `6cc2f7c`，Godot StandardMaterial3D 文档与 512×512 原生预览双进程通过。B4 Godot 材质 `e7dbe80`。Luban SDK 生成的旧场景升级、缩放和未知组件拒绝通过。B4 格式保护 `a4282cf`，A7 三档固定 DPR 的 A2/A3/A4 9/9 通过。A7 三档缩放 `140dfd4`，A6 延迟创建与 B1 过期历史拒绝通过。A6/B1 异常回放 `3911fc7`。B3 视口拾取、X 轴拖动吸附、中键平移和 B1 单次撤销通过。A6/B3 视口镜像 `6053c8a`。B4 更新注册顺序后原生 Luban、Godot、Filament 加载冒烟通过。B4 会话复测 `0253338`。B1 操作柄实际组件绑定和 Esc 取消通过。B1 取消 `6956f54`。B4 Luban 锁定原件、保留修改、重试保存及重读恢复副本通过。B4 保存保护 `15ed4b3`，Luban 浮动 Inspector 跨双屏、主窗最小化、原生表面重建、重拾取同 DPI 与混合 DPI 各 20 轮通过。B4 双屏提交 `b8dbb1d`。B1 部分回放失败时恢复原生场景和撤销前的选择，原生测试通过。 |
-| 进行中与下一步 | B4 复核部分回放修复后的两套完整回归和搬迁，未完成原版人工对照。 |
-| 验证证据与阻塞 | 见 6.3，原生 `evidence/B4/rollback-before-test.log` 复现，`rollback-test.log` 通过。 |
+| 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。最终自动回归 Null 11/11，原生 14/14。 |
+| 进行中与下一步 | A7、B4 均未全量验收。当前无未提交的代码修改。下一步用 `359c297830` 的 Qt 5.15.2 可运行样本按 6.3 对照 CEE，实际操作 Outliner、剪贴板和操作柄。独立补测磁盘写满、提交中断及回滚本身失败。各引擎限制和服务缺口见 5、6.3。 |
+| 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。当前找到的上游 Editor 配套 Qt 6.11.1，未找到 1.1 指定的 Qt 5 行为样本。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,27 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**B4 阶段回归与交接**　2026-12-22，`feature/sandbox-parity`，回归代码 `b44b8a3`。下列结果覆盖本轮早期记录中对应的待测项。A7 与 B4 仍有未验条件。
+
+| 结论 | 当前覆盖与边界 |
+| --- | --- |
+| 通过 | Null 11/11，原生 14/14。检查 8、9 个 VS 工程，`IEntityMirror` 7 个、`IMaterialSource` 8 个纯虚函数。Null 只读搬迁通过。Luban 已验证支持的变换场景、原生撤销、保存与独立读回。双屏同一缩放、Qt 混合缩放各 20 轮。Godot `StandardMaterial3D` 支持的样本完成编辑、预览及重开。 |
+| 失败 | 最后两套 CTest 无失败。旧日志保留了本轮修复前的回放丢选择、拾取、历史重复、图标和材质等失败，见各条记录。 |
+| 缺服务后置 | 第 5.1 节中的游戏与音频运行时、资产产品索引、序列、Python 执行器和具体绘制工具等。 |
+| 未验证 | 上游 `G:/o3de/build/windows/bin/profile/Editor.exe` 配套 Qt 6.11.1，未找到指定的 Qt 5.15.2 可运行样本。尚缺同尺寸原版 UI、重启与物理鼠标键盘全流程对照。Qt 事件覆盖 Move 拾取、吸附、取消、撤销和相机平移，未逐一操作旋转、缩放、Outliner 拖放与系统剪贴板。尚缺磁盘写满、提交中断、原生回滚本身失败及大场景内存测量。Luban 用完整场景快照，开销随场景与历史增长。 |
+| 其他后端 | Godot 带纹理材质、嵌套实例与 UID 场景写回，Filament 多场景和复杂 glTF 写回均未验收。rbfx 只编译了适配器，未完整链接和运行。加载冒烟仅验证样本启动和会话。 |
+
+两套 `$dir` 分别取 `build/sandbox-null`、`build/sandbox-native`。在独立项目根执行，以下文件名均相对相应目录的 `evidence/B4/`。
+
+```powershell
+cmake --build $dir --config profile --target CrossEngineEditor --parallel 1  # rollback.log
+ctest --test-dir $dir -C profile --output-on-failure --no-tests=error  # rollback-all.log
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/check_no_atom.ps1 -BuildDir $dir  # rollback-guard.log
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portable.ps1 -BuildDir build/sandbox-null  # rollback-portable.log
+```
+
+在 B1 部分回放修复前，`b8dbb1d` 的两套全量结果及搬迁、依赖见 `post-*.log`。原生 `b44b8a3` 在 VS 18 x64 下按 6.2 执行 `Scripts/cee_smoke_luban.ps1 -Bin $bin -Documents -GodotProject "$prefix/Godot" -FilamentScene "$prefix/Box with spaces.glb"`，Luban、Godot、Filament 和负例通过。样本路径及结果见 `rollback-samples.txt`、`rollback-engines.log`。三引擎分别 53、91、567 帧，启动和关闭各一次，violations=0，原始日志副本为 `rollback-{luban,godot,filament}.err`。`rollback-session.err` 单独来自 `EngineSessionTests` 的故意违规用例，按脚本第 47 行检查 7 次违规。
 
 **B1 回放中途失败与选择**　2026-12-22。沿用延迟同步和过期回放后的临时场景，将仍有三个镜像的编辑器与旧版两节点产品短暂组合，让批次开始的选择指向该产品中不存在的节点。原生恢复成功，按键恢复选择失败。原实现回滚到三节点后又刷新一次，选择消失。`evidence/B4/rollback-before-test.log` 唯一失败为 `failed selection replay restores selection by stable key`。现在按执行撤销时抓取的状态回滚，已核实回滚成功时保留选择和此前的 dirty。仅在场景不匹配或回滚本身失败时另外重建镜像并标脏。两种失败都在退出 UndoStack 回调后清理历史。测试额外在提交后改选另一个节点，检查回滚后 AZ 实体已重建、原生键仍是改选对象、产品字节一致、场景仍脏、前进和后退均不可用。在原生目录重新构建并执行 `ctest --test-dir build/sandbox-native -C profile -R '^sandbox_luban$' --output-on-failure --no-tests=error`，1/1，见 `evidence/B4/rollback{,-test,-runtime}.log`。Null 全量 11/11，依赖检查和只读搬迁通过，见 Null `evidence/B4/rollback{,-all,-guard,-portable}.log`。未模拟原生恢复与回滚同时失败。
 
