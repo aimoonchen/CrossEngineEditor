@@ -254,7 +254,7 @@ namespace CrossEngineEditor
         }
 
         m_assetBrowser = AZStd::make_unique<CeeAssetBrowserService>(m_backend->GetAssetSource());
-        m_mainWindow = new EditorMainWindow(m_mirrorBridge.get(), *m_assetBrowser);
+        m_mainWindow = new EditorMainWindow(m_mirrorBridge.get());
 
         // Wrap the main window like the native O3DE editor does (CryEdit.cpp:1537-1543). Without
         // the wrapper the window keeps the native Windows title bar: its light-theme color clashes
@@ -283,17 +283,7 @@ namespace CrossEngineEditor
         }
         AzToolsFramework::EditorWindowRequestBus::Handler::BusConnect();
 
-        // Status bar + title scene name (editor_polish.md P1-17 / P2): project path comes from
-        // the command line; the backend name is the one the factory actually resolved (the raw
-        // --backend value may be empty or name an uncompiled backend - the factory is the
-        // single source of truth for what is running).
-        {
-            const AZStd::string projectPath = ReadArgValue(arguments(), "--project");
-            m_mainWindow->SetStatusInfo(
-                QString::fromUtf8(projectPath.c_str()), QString::fromUtf8(m_backendName.c_str()));
-
-            m_mainWindow->SetSceneDocument(QString::fromUtf8(initParams.m_scenePath.c_str()));
-        }
+        m_mainWindow->InitializeViewport(*m_assetBrowser);
 
         // Install our viewport interaction handler. Unlike the engine default
         // (EditorDefaultSelection + EditorTransformComponentSelection), this keeps entity
@@ -323,6 +313,19 @@ namespace CrossEngineEditor
             m_engineSynced = true;
         }
 
+        m_mainWindow->InitializePanels();
+        // Status bar + title scene name (editor_polish.md P1-17 / P2): project path comes from
+        // the command line; the backend name is the one the factory actually resolved (the raw
+        // --backend value may be empty or name an uncompiled backend - the factory is the
+        // single source of truth for what is running).
+        {
+            const AZStd::string projectPath = ReadArgValue(arguments(), "--project");
+            m_mainWindow->SetStatusInfo(
+                QString::fromUtf8(projectPath.c_str()), QString::fromUtf8(m_backendName.c_str()));
+
+            m_mainWindow->SetSceneDocument(QString::fromUtf8(initParams.m_scenePath.c_str()));
+        }
+
         // ActionManager bootstrap (editor_polish.md P0-4): create the registration handler and
         // fire the one-shot registration broadcast, positioned like the native editor's
         // CryEdit.cpp:1669-1676 - main window built, layout restored, before show(). Framework
@@ -330,6 +333,7 @@ namespace CrossEngineEditor
         // activate here too. Later components (material panel etc.) register directly through
         // the ActionManager interfaces and never need a second trigger (A7).
         m_actionsHandler = AZStd::make_unique<CeeActionsHandler>(m_mainWindow);
+        AzToolsFramework::EditorEventsBus::Broadcast(&AzToolsFramework::EditorEvents::NotifyMainWindowInitialized, m_mainWindow);
         AzToolsFramework::ActionManagerSystemComponent::TriggerRegistrationNotifications();
 
         // Material document system bootstrap (material_migration.md §6.3).
@@ -343,6 +347,7 @@ namespace CrossEngineEditor
 
         // Register the StringFilePath property handler for texture file browsing (S5).
         AtomToolsFramework::RegisterStringBrowseEditHandler();
+        m_mainWindow->InitializeMaterialPanels();
 
         m_mainWindow->show();
     }
@@ -370,12 +375,12 @@ namespace CrossEngineEditor
         if (m_materialDocumentSystem)
         {
             m_materialDocumentSystem->CloseAllDocuments();
-            m_materialDocumentSystem.reset();
         }
 
         // Reset the wrapper, not the guest: the wrapper deletes the guest.
         m_mainWindowWrapper.reset();
         m_mainWindow = nullptr;
+        m_materialDocumentSystem.reset();
         m_assetBrowser.reset();
 
         // The bridge holds bus connections keyed off the entity context; drop it before
@@ -402,6 +407,64 @@ namespace CrossEngineEditor
     QWidget* CrossEngineEditorApplication::GetMainWindow()
     {
         return m_mainWindow;
+    }
+
+    void CrossEngineEditorApplication::RegisterViewPane(const char* name, const char* category,
+        const AzToolsFramework::ViewPaneOptions& options, const WidgetCreationFunc& factory)
+    {
+        if (m_mainWindow && name && factory)
+        {
+            m_mainWindow->GetPaneRegistry().RegisterExtension(QString::fromUtf8(name), QString::fromUtf8(category), options, factory);
+        }
+    }
+
+    void CrossEngineEditorApplication::RegisterCustomViewPane(
+        const char* name, const char* category, const AzToolsFramework::ViewPaneOptions& options)
+    {
+        if (name)
+        {
+            RegisterViewPane(name, category, options, [key = AZStd::string(name)](QWidget*) -> QWidget*
+            {
+                AZ::u64 id = 0;
+                AzToolsFramework::ViewPaneCallbackBus::EventResult(id, key, &AzToolsFramework::ViewPaneCallbacks::CreateViewPaneWidget);
+                return id ? QWidget::find(static_cast<WId>(id)) : nullptr;
+            });
+        }
+    }
+
+    void CrossEngineEditorApplication::UnregisterViewPane(const char* name)
+    {
+        if (m_mainWindow)
+        {
+            m_mainWindow->GetPaneRegistry().Unregister(QString::fromUtf8(name));
+        }
+    }
+
+    QWidget* CrossEngineEditorApplication::GetViewPaneWidget(const char* name)
+    {
+        return m_mainWindow ? m_mainWindow->DockContent(QString::fromUtf8(name)) : nullptr;
+    }
+
+    void CrossEngineEditorApplication::OpenViewPane(const char* name)
+    {
+        if (m_mainWindow)
+        {
+            m_mainWindow->OpenViewPane(QString::fromUtf8(name));
+        }
+    }
+
+    void CrossEngineEditorApplication::CloseViewPane(const char* name)
+    {
+        if (m_mainWindow)
+        {
+            m_mainWindow->GetPaneRegistry().Close(QString::fromUtf8(name));
+        }
+    }
+
+    QDockWidget* CrossEngineEditorApplication::InstanceViewPane(const char* name)
+    {
+        qWarning("InstanceViewPane(%s) requires QDockWidget. Use ViewPaneRegistry::Open with an ADS instance key.", name);
+        return nullptr;
     }
 
     AZStd::unique_ptr<IEngineBackend> CrossEngineEditorApplication::CreateBackendFromCommandLine()

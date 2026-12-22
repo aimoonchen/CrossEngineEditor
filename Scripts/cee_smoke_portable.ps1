@@ -53,7 +53,9 @@ try {
     if ($LASTEXITCODE) { throw "Resource checks failed. See $stage\sandbox_A2.log" }
     & $cmake "-DPROBE=$probe" "-DBIN=$bin" -DSTAGE=A3 -P $runner
     if ($LASTEXITCODE) { throw "Picker checks failed. See $stage\sandbox_A3.log" }
-    Write-Host "PASS relocated Null host, documents, resources and asset picker in $bin"
+    & $cmake "-DPROBE=$probe" "-DBIN=$bin" -DSTAGE=A4 -P $runner
+    if ($LASTEXITCODE) { throw "Pane checks failed. See $stage/sandbox_A4.log" }
+    Write-Host "PASS relocated Null host, documents, resources, asset picker and panes in $bin"
 } finally {
     Pop-Location
     $env:Path = $oldPath

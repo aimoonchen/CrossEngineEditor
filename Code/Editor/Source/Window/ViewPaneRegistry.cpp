@@ -6,23 +6,62 @@
 
 #include <Window/ViewPaneRegistry.h>
 
+#include <AzToolsFramework/API/ToolsApplicationAPI.h>
+#include <DockAreaWidget.h>
+#include <DockManager.h>
+#include <DockWidget.h>
+#include <FloatingDockContainer.h>
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QPointer>
+#include <AzCore/std/algorithm.h>
+
 namespace CrossEngineEditor
 {
-    void ViewPaneRegistry::RegisterPane(ViewPaneEntry entry)
+    namespace
     {
-        // Stable names are the whole point of the registry (ADS restoreState + menu ids key off
-        // them), so a duplicate registration is a programming error worth failing loudly.
-        if (const ViewPaneEntry* existing = Find(entry.m_name); existing != nullptr)
+        constexpr auto InstanceSeparator = "::instance::";
+
+        ads::DockWidgetArea DockArea(Qt::DockWidgetArea area)
         {
-            AZ_Assert(false, "ViewPane '%s' is already registered.", entry.m_name.toUtf8().constData());
-            return;
+            switch (area)
+            {
+            case Qt::LeftDockWidgetArea:   return ads::LeftDockWidgetArea;
+            case Qt::RightDockWidgetArea:  return ads::RightDockWidgetArea;
+            case Qt::TopDockWidgetArea:    return ads::TopDockWidgetArea;
+            case Qt::BottomDockWidgetArea: return ads::BottomDockWidgetArea;
+            default:                       return ads::RightDockWidgetArea;
+            }
         }
-        m_entries.push_back(AZStd::move(entry));
+
+        // A close event asks the content for permission without hiding it, which
+        // also lets us check all instances before committing an unregister.
+        bool AcceptsClose(ads::CDockWidget* dock)
+        {
+            if (!dock->isClosed() && dock->widget())
+            {
+                QCloseEvent event;
+                QCoreApplication::sendEvent(dock->widget(), &event);
+                return event.isAccepted();
+            }
+            return true;
+        }
+    }
+
+    QString ViewPaneEntry::DockName(const QString& instance) const
+    {
+        const QString& key = m_options.saveKeyName.isEmpty() ? m_name : m_options.saveKeyName;
+        return instance.isEmpty() ? key : key + InstanceSeparator + instance;
+    }
+
+    void ViewPaneRegistry::SetManager(ads::CDockManager* manager)
+    {
+        m_manager = manager;
     }
 
     const ViewPaneEntry* ViewPaneRegistry::Find(const QString& name) const
     {
-        for (const ViewPaneEntry& entry : m_entries)
+        for (const auto& entry : m_entries)
         {
             if (entry.m_name == name)
             {
@@ -30,5 +69,214 @@ namespace CrossEngineEditor
             }
         }
         return nullptr;
+    }
+
+    bool ViewPaneRegistry::RegisterPane(ViewPaneEntry entry)
+    {
+        const QString key = entry.DockName();
+        if (entry.m_name.trimmed().isEmpty() || !entry.m_factory || Find(entry.m_name) ||
+            key == "ViewportDock" || key.contains(InstanceSeparator) ||
+            AZStd::any_of(m_entries.begin(), m_entries.end(), [&key](const auto& other) { return other.DockName() == key; }))
+        {
+            qWarning("Invalid or duplicate view pane '%s' (ADS key '%s')", qPrintable(entry.m_name), qPrintable(key));
+            return false;
+        }
+        m_entries.push_back(AZStd::move(entry));
+        if (m_initialized)
+        {
+            CreateDock(m_entries.back(), {});
+        }
+        return true;
+    }
+
+    bool ViewPaneRegistry::RegisterExtension(const QString& name, const QString& category,
+        const AzToolsFramework::ViewPaneOptions& options, const AZStd::function<QWidget*(QWidget*)>& factory)
+    {
+        return RegisterPane({ name, name, category, options.preferedDockingArea, 1000,
+            [factory] { return factory(nullptr); }, false, {}, true, options });
+    }
+
+    ads::CDockWidget* ViewPaneRegistry::Dock(const QString& name, const QString& instance) const
+    {
+        const auto* entry = Find(name);
+        return entry && m_manager ? m_manager->findDockWidget(entry->DockName(instance)) : nullptr;
+    }
+
+    ads::CDockWidget* ViewPaneRegistry::CreateDock(const ViewPaneEntry& entry, const QString& instance)
+    {
+        const QString key = entry.DockName(instance);
+        if (auto* existing = m_manager->findDockWidget(key))
+        {
+            return existing;
+        }
+
+        auto* dock = new ads::CDockWidget(m_manager, entry.m_title, m_manager);
+        dock->setObjectName(key);
+        dock->setProperty("ceePane", entry.m_name);
+        dock->setProperty("ceeInstance", instance);
+        if (entry.m_extension)
+        {
+            dock->setFeature(ads::CDockWidget::CustomCloseHandling, true);
+            connect(dock, &ads::CDockWidget::closeRequested, this, [this, name = entry.m_name, instance]
+            {
+                Close(name, instance);
+            });
+        }
+
+        if (!entry.m_options.isDockable || entry.m_area == Qt::NoDockWidgetArea)
+        {
+            if (!entry.m_options.isDockable)
+            {
+                dock->setFeature(ads::CDockWidget::DockWidgetMovable, false);
+                dock->setFeature(ads::CDockWidget::DockWidgetPinnable, false);
+            }
+            auto* floating = m_manager->addDockWidgetFloating(dock);
+            floating->setGeometry(entry.m_options.paneRect);
+        }
+        else if (auto* sibling = Dock(entry.m_tabWith); sibling && sibling->dockAreaWidget())
+        {
+            m_manager->addDockWidgetTabToArea(dock, sibling->dockAreaWidget());
+            sibling->setAsCurrentTab();
+        }
+        else
+        {
+            m_manager->addDockWidget(DockArea(entry.m_area), dock);
+        }
+        if (!entry.m_openByDefault || !instance.isEmpty())
+        {
+            dock->toggleView(false);
+        }
+        return dock;
+    }
+
+    void ViewPaneRegistry::CreateDefaultDocks()
+    {
+        // ADS requires the central widget to be the first registration. Leave
+        // optional contents unconstructed until opened or restored.
+        m_initialized = true;
+        QStringList visible;
+        for (const auto& entry : m_entries)
+        {
+            CreateDock(entry, {});
+            if (entry.m_openByDefault)
+            {
+                visible.append(entry.m_name);
+            }
+        }
+        for (const auto& name : visible)
+        {
+            EnsureContent(name);
+        }
+    }
+
+    QWidget* ViewPaneRegistry::EnsureContent(const QString& name, const QString& instance)
+    {
+        const auto* entry = Find(name);
+        if (!m_initialized || !entry || (!instance.isEmpty() && !entry->m_options.canHaveMultipleInstances))
+        {
+            return nullptr;
+        }
+        QPointer<ads::CDockWidget> dock = CreateDock(*entry, instance);
+        if (!dock->widget() && !dock->property("ceeCreating").toBool())
+        {
+            // A plugin can register another pane while constructing its widget.
+            const auto factory = entry->m_factory;
+            dock->setProperty("ceeCreating", true);
+            QWidget* content = factory();
+            if (!dock || dock != Dock(name, instance))
+            {
+                delete content;
+                return nullptr;
+            }
+            dock->setProperty("ceeCreating", false);
+            if (!content)
+            {
+                qWarning("No widget returned by view pane '%s'", qPrintable(name));
+                return nullptr;
+            }
+            dock->setWidget(content);
+        }
+        return dock->widget();
+    }
+
+    QWidget* ViewPaneRegistry::Open(const QString& name, const QString& instance)
+    {
+        QPointer<QWidget> content = EnsureContent(name, instance);
+        if (content)
+        {
+            auto* dock = Dock(name, instance);
+            const bool wasClosed = dock->isClosed();
+            dock->toggleView(true);
+            dock->raise();
+            content->setFocus(Qt::OtherFocusReason);
+            if (wasClosed)
+            {
+                AzToolsFramework::EditorEventsBus::Broadcast(&AzToolsFramework::EditorEvents::OnViewPaneOpened, name.toUtf8().constData());
+            }
+        }
+        return content;
+    }
+
+    bool ViewPaneRegistry::Close(const QString& name, const QString& instance)
+    {
+        auto* dock = Dock(name, instance);
+        if (!dock || dock->isClosed())
+        {
+            return true;
+        }
+        if (!AcceptsClose(dock))
+        {
+            return false;
+        }
+        const auto* entry = Find(name);
+        const bool remove = entry->m_extension && entry->m_options.isDeletable;
+        dock->toggleView(false);
+        if (remove && dock->widget())
+        {
+            dock->takeWidget()->deleteLater();
+        }
+        AzToolsFramework::EditorEventsBus::Broadcast(&AzToolsFramework::EditorEvents::OnViewPaneClosed, name.toUtf8().constData());
+        return true;
+    }
+
+    bool ViewPaneRegistry::CanCloseAll() const
+    {
+        for (auto* dock : m_manager->dockWidgetsMap())
+        {
+            const auto* entry = Find(dock->property("ceePane").toString());
+            if (entry && entry->m_extension && !AcceptsClose(dock))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool ViewPaneRegistry::Unregister(const QString& name)
+    {
+        const auto* entry = Find(name);
+        if (!entry || !entry->m_extension)
+        {
+            return false;
+        }
+        QList<ads::CDockWidget*> docks;
+        for (auto* dock : m_manager->dockWidgetsMap())
+        {
+            if (dock->property("ceePane").toString() == name)
+            {
+                if (!AcceptsClose(dock))
+                {
+                    return false;
+                }
+                docks.append(dock);
+            }
+        }
+        AZStd::erase_if(m_entries, [&name](const ViewPaneEntry& pane) { return pane.m_name == name; });
+        for (auto* dock : docks)
+        {
+            dock->toggleView(false);
+            dock->deleteDockWidget();
+        }
+        return true;
     }
 } // namespace CrossEngineEditor

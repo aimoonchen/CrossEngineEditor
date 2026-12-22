@@ -132,7 +132,7 @@ namespace CrossEngineEditor
     // Material document type id for the document system (material_migration.md §6.3).
     // NOTE: The canonical definition lives in CrossEngineEditorApplication.h as k_ceeMaterialToolId.
 
-    EditorMainWindow::EditorMainWindow(EntityMirrorBridge* mirrorBridge, CeeAssetBrowserService& assets, QWidget* parent)
+    EditorMainWindow::EditorMainWindow(EntityMirrorBridge* mirrorBridge, QWidget* parent)
         : AzQtComponents::DockMainWindow(parent)
         , m_mirrorBridge(mirrorBridge)
     {
@@ -161,8 +161,13 @@ namespace CrossEngineEditor
         m_preferences->Load();
         AzToolsFramework::SetHelpersVisible(m_preferences->m_showViewportHelpers);
 
-        BuildDockPanels(assets);
-        EnsureMaterialPreviewPanel();
+        m_paneRegistry.SetManager(m_dockManager);
+    }
+
+    void EditorMainWindow::InitializePanels()
+    {
+        m_paneRegistry.CreateDefaultDocks();
+        RestoreSessionLayout();
 
         // Connect to document notifications so the inspector knows which document is active.
         AtomToolsFramework::AtomToolsDocumentNotificationBus::Handler::BusConnect(
@@ -178,11 +183,6 @@ namespace CrossEngineEditor
         m_autosaveTimer->setObjectName(QStringLiteral("SceneAutosave"));
         connect(m_autosaveTimer, &QTimer::timeout, this, &EditorMainWindow::OnAutosaveTimeout);
         ApplyAutosaveSettings();
-
-        // Session-slot auto-restore (editor_polish.md P0-10 / A5): bring back the layout the
-        // user closed with, before the window is shown. Runs after every panel exists so the
-        // docking system can resolve them all.
-        RestoreSessionLayout();
 
         // Engine edits (property writes, gizmo drags) arrive through the mirror bridge; let it
         // mark the scene dirty here (P2 dirty tracking).
@@ -210,21 +210,8 @@ namespace CrossEngineEditor
 
     // ------------------------------------------------------------------ panels
 
-    void EditorMainWindow::BuildDockPanels(CeeAssetBrowserService& assets)
+    void EditorMainWindow::RegisterBuiltInPanes(CeeAssetBrowserService& assets)
     {
-        // Engine-agnostic viewport surface (Plan §B2). Since P1-18 the gizmo controls live in a
-        // header bar strip attached to the viewport instead of a main-window toolbar.
-        auto* viewport = new EditorViewportWidget(k_viewportId, m_mirrorBridge, this);
-        m_viewport = viewport;
-        // Shortcut upstream bridge (editor_polish.md P0-2): the viewport is a bare QWindow, so
-        // while it has focus no registered shortcut fires; key presses are re-dispatched here.
-        viewport->SetShortcutBridgeTarget(this);
-        IEngineBackend* backend = AZ::Interface<IEngineBackend>::Get();
-        if (backend)
-        {
-            viewport->SetSceneRenderer(&backend->GetSceneRenderer());
-        }
-
         // Console (rbfx_migration.md §3.4): the official trace log panel. A fresh panel has no
         // tabs (editor_polish.md F1) - seed it like the official host does (AssetProcessor
         // MainWindow.cpp:518,1851): stable settings id, load the persisted layout, else two
@@ -271,7 +258,7 @@ namespace CrossEngineEditor
                                       } });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockConsole), QStringLiteral("Console"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 500,
-                                      consoleFactory });
+                                      consoleFactory, true, QString::fromLatin1(k_dockAssetBrowser) });
 
         // Material Inspector dock (material_migration.md §6.5).
         auto materialInspectorFactory = [this] -> QWidget*
@@ -392,18 +379,37 @@ namespace CrossEngineEditor
         // Material Preview dock (material_migration.md §6.4).
         auto materialPreviewFactory = [this] -> QWidget*
         {
-            auto* panel = new CeeMaterialPreviewPanel(this);
-            return panel;
+            m_materialPreviewPanel = new CeeMaterialPreviewPanel(this);
+            return m_materialPreviewPanel;
         };
 
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockMaterialInspector),
                                       QStringLiteral("Material Inspector"),
                                       QStringLiteral("Material"), Qt::RightDockWidgetArea, 600,
-                                      materialInspectorFactory });
+                                      materialInspectorFactory, false });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockMaterialPreview),
                                       QStringLiteral("Material Preview"),
                                       QStringLiteral("Material"), Qt::RightDockWidgetArea, 610,
-                                      materialPreviewFactory });
+                                      materialPreviewFactory, false });
+    }
+
+    void EditorMainWindow::InitializeViewport(CeeAssetBrowserService& assets)
+    {
+        RegisterBuiltInPanes(assets);
+        AzToolsFramework::EditorEventsBus::Broadcast(&AzToolsFramework::EditorEvents::NotifyRegisterViews);
+
+        // Engine-agnostic viewport surface (Plan §B2). Since P1-18 the gizmo controls live in a
+        // header bar strip attached to the viewport instead of a main-window toolbar.
+        auto* viewport = new EditorViewportWidget(k_viewportId, m_mirrorBridge, this);
+        m_viewport = viewport;
+        // Shortcut upstream bridge (editor_polish.md P0-2): the viewport is a bare QWindow, so
+        // while it has focus no registered shortcut fires; key presses are re-dispatched here.
+        viewport->SetShortcutBridgeTarget(this);
+        IEngineBackend* backend = AZ::Interface<IEngineBackend>::Get();
+        if (backend)
+        {
+            viewport->SetSceneRenderer(&backend->GetSceneRenderer());
+        }
 
         // Viewport header bar + surface stacked vertically in the central dock.
         auto* viewportColumn = new QWidget(this);
@@ -417,22 +423,8 @@ namespace CrossEngineEditor
         auto* viewportDock = new ads::CDockWidget(m_dockManager, QStringLiteral("Viewport"), this);
         viewportDock->setObjectName(QStringLiteral("ViewportDock"));
         viewportDock->setWidget(viewportColumn);
-        viewportDock->setFeature(ads::CDockWidget::DockWidgetClosable, false);
-        viewportDock->setFeature(ads::CDockWidget::DockWidgetMovable, false);
-        viewportDock->setFeature(ads::CDockWidget::DockWidgetFloatable, false);
-        ads::CDockAreaWidget* centralArea = m_dockManager->setCentralWidget(viewportDock);
-        (void)centralArea;
-
-        for (const ViewPaneEntry& pane : m_paneRegistry.Entries())
-        {
-            QWidget* content = pane.m_factory();
-            AddPanel(pane.m_name, pane.m_title, content, pane.m_area);
-
-            if (pane.m_name == QLatin1String(k_dockMaterialPreview))
-            {
-                m_materialPreviewPanel = qobject_cast<CeeMaterialPreviewPanel*>(content);
-            }
-        }
+        m_dockManager->setCentralWidget(viewportDock);
+        AzToolsFramework::EditorEventsBus::Broadcast(&AzToolsFramework::EditorEvents::NotifyCentralWidgetInitialized);
     }
 
     QWidget* EditorMainWindow::BuildViewportHeaderBar()
@@ -570,14 +562,7 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OpenViewPane(const QString& paneName)
     {
-        // Registry key == dock object name, so "open" is a docking-system lookup + raise.
-        const ViewPaneEntry* entry = m_paneRegistry.Find(paneName);
-        const QString dockName = entry ? entry->m_name : paneName;
-        if (ads::CDockWidget* dock = m_dockManager->findDockWidget(dockName))
-        {
-            dock->toggleView(true);
-            dock->setAsCurrentTab();
-        }
+        m_paneRegistry.Open(paneName);
     }
 
     void EditorMainWindow::ShowAssetBrowser()
@@ -587,21 +572,25 @@ namespace CrossEngineEditor
 
     bool EditorMainWindow::IsPanelOpen(const QString& dockName) const
     {
-        const ads::CDockWidget* dock = m_dockManager ? m_dockManager->findDockWidget(dockName) : nullptr;
-        return dock && !dock->isClosed(); // floating counts as open
+        auto* dock = m_paneRegistry.Dock(dockName);
+        return dock && !dock->isClosed();
     }
 
     void EditorMainWindow::SetPanelOpen(const QString& dockName, bool open)
     {
-        if (ads::CDockWidget* dock = m_dockManager ? m_dockManager->findDockWidget(dockName) : nullptr)
+        if (open)
         {
-            dock->toggleView(open);
+            OpenViewPane(dockName);
+        }
+        else
+        {
+            m_paneRegistry.Close(dockName);
         }
     }
 
     QWidget* EditorMainWindow::DockContent(const QString& dockName) const
     {
-        const ads::CDockWidget* dock = m_dockManager ? m_dockManager->findDockWidget(dockName) : nullptr;
+        auto* dock = m_paneRegistry.Dock(dockName);
         return dock ? dock->widget() : nullptr;
     }
 
@@ -1060,14 +1049,30 @@ namespace CrossEngineEditor
         return nullptr;
     }
 
-    void EditorMainWindow::EnsureMaterialPreviewPanel()
+    void EditorMainWindow::InitializeMaterialPanels()
     {
+        // The service and property handlers are now available. A restored visible
+        // dock must receive its content even if no document has been opened yet.
+        for (const char* name : { k_dockMaterialInspector, k_dockMaterialPreview })
+        {
+            if (IsPanelOpen(name))
+            {
+                m_paneRegistry.EnsureContent(name);
+            }
+        }
         m_materialPreviewPanel = FindMaterialPreviewPanel();
+        if (!m_activeDocumentId.IsNull())
+        {
+            OnDocumentOpened(m_activeDocumentId);
+        }
     }
 
     void EditorMainWindow::OnDocumentOpened(const AZ::Uuid& documentId)
     {
         m_activeDocumentId = documentId;
+        OpenViewPane(k_dockMaterialInspector);
+        OpenViewPane(k_dockMaterialPreview);
+        m_materialPreviewPanel = FindMaterialPreviewPanel();
 
         if (m_materialInspector)
         {
@@ -1705,7 +1710,7 @@ namespace CrossEngineEditor
     void EditorMainWindow::closeEvent(QCloseEvent* event)
     {
         // A scene veto must leave every material open, including inactive documents.
-        if (!ConfirmSceneReplacement())
+        if (!m_paneRegistry.CanCloseAll() || !ConfirmSceneReplacement())
         {
             event->ignore();
             return;
@@ -1721,8 +1726,9 @@ namespace CrossEngineEditor
 
         // Session-slot auto-save (editor_polish.md P0-10): persist the layout the user is
         // leaving with, regardless of the save/discard choice - layout is UI state, not scene
-        // content. Restored by the constructor on the next launch.
+        // content. Restored after registering the panels on the next launch.
         SaveSessionLayout();
+        m_autosaveTimer->stop();
         event->accept();
     }
 
@@ -1779,27 +1785,6 @@ namespace CrossEngineEditor
         }
         restoreGeometry(geometry.toByteArray());
         return m_dockManager->restoreState(state.toByteArray());
-    }
-
-    void EditorMainWindow::AddPanel(
-        const QString& objectName, const QString& title, QWidget* content, Qt::DockWidgetArea area)
-    {
-        // Wrap the content in an ADS dock widget and add it to the manager (ADS owns the
-        // widget). ADS uses its own DockWidgetArea enum; map the classic Qt areas to it.
-        auto* dock = new ads::CDockWidget(m_dockManager, title, this);
-        dock->setObjectName(objectName);
-        dock->setWidget(content);
-
-        ads::DockWidgetArea adsArea = ads::CenterDockWidgetArea;
-        switch (area)
-        {
-        case Qt::LeftDockWidgetArea:   adsArea = ads::LeftDockWidgetArea;   break;
-        case Qt::RightDockWidgetArea:  adsArea = ads::RightDockWidgetArea;  break;
-        case Qt::TopDockWidgetArea:    adsArea = ads::TopDockWidgetArea;    break;
-        case Qt::BottomDockWidgetArea: adsArea = ads::BottomDockWidgetArea; break;
-        default:                       adsArea = ads::CenterDockWidgetArea; break;
-        }
-        m_dockManager->addDockWidget(adsArea, dock);
     }
 
     QList<QAction*> EditorMainWindow::CollectCommands() const

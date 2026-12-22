@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查。第 6.1 节通过，常规 CTest 6/6 |
-| 进行中与下一步 | A4 初始化顺序。先在 `C/Application/CrossEngineEditorApplication.cpp` 和 `C/Window/EditorMainWindow.*` 将面板创建和布局恢复移到主窗赋值后，接通三次通知与 `ViewPaneRegistry`。测试面板通过后做 A3 第 4 步和 A2 的 ADS 交互验收。A4–A6 反例仍保留 |
-| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A3/` 和 `build/sandbox-native/evidence/A1/` 至 `A3/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化、默认标签组与面板生命周期。第 6.1 节通过，常规 CTest 7/7 |
+| 进行中与下一步 | A4 在 `C/Window/CeeActionsHandler.*` 接通面板的菜单、工具栏、快捷键和重注册。再在主窗和注册表补布局尺寸、工作区回退、跨进程实例与固定 Inspector，随后做 A3 第 4 步和 A2 交互对照。A5、A6 反例保留 |
+| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A4/` 和 `build/sandbox-native/evidence/A1/` 至 `A4/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,11 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A4 启动与面板生命周期**　2026-12-22，`feature/sandbox-parity`。按 6.1 配置、构建和测试，增加常规 `sandbox_A4` 及只读搬迁用例。日志在 `build/sandbox-null/evidence/A4/`。用 6.3 的 `RunDocuments.cmake`（`-DSTAGE=A4`）复现 6 个失败，见 `before.log`。`first.log`、`extended.log`、`core-ctest.log`（7/7）、`core-A4.log`、`core-guard.log` 和 `core-portable.log` 通过。原生配置按 A1 的 MSBuild 命令分别编译 `CrossEngineEditorApplication.cpp`、`ViewPaneRegistry.cpp`、`EditorMainWindow.cpp`，见 `build/sandbox-native/evidence/A4/first-*.log`，9 工程依赖检查通过。
+
+- 应用发布主窗后按 `RCW` 顺序各通知一次。实测中央 Dock 先于工具 Dock，主窗通知时 CEE Gizmo 总线已有处理器。ADS 下方为资产和 Console 标签组。材质两个 Dock 默认关闭，打开文档时创建内容并绑定预览，文档取消和保存回归通过。
+- 覆盖普通工厂、按 WId 的回调、重复打开、销毁重建、隐藏、关闭拒绝、注销、重复名与存储键、两个实例及旧接口无副作用。`core-window.png` 中 DPR 1.5 的主标题可读，但底部仅约 63 逻辑像素，下一批按上游 `QtViewPaneManager::RestoreDefaultLayout` 的 25%、20%、15% 调整。尚未验证鼠标实际拾取、动态动作、跨进程恢复和固定 Inspector。
 
 **A3 共享模型与选择器**　2026-12-22 按 6.1 增量构建。应用在创建主窗前注册唯一的 `C/Application/CeeAssetBrowserService`，保留一个根条目和模型。面板、选择器和属性自动补全共用后端文件树。原版选择器使用路径到文件条目的两张缓存表，编号只在本轮刷新中有效。收藏以规范工作项目和后端分组，按路径重建。未启用 AssetDatabase 或伪造产品 ID。
 

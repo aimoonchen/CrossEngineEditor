@@ -79,8 +79,13 @@ namespace CrossEngineEditor
     public:
         //! The mirror bridge is the shell's engine <-> editor object sync (used by the
         //! create/delete UI to trigger full re-mirroring after engine-side object changes).
-        explicit EditorMainWindow(EntityMirrorBridge* mirrorBridge, CeeAssetBrowserService& assets, QWidget* parent = nullptr);
+        explicit EditorMainWindow(EntityMirrorBridge* mirrorBridge, QWidget* parent = nullptr);
         ~EditorMainWindow() override;
+
+        //! Called after the application has published this window on both request buses.
+        void InitializeViewport(CeeAssetBrowserService& assets);
+        void InitializePanels();
+        void InitializeMaterialPanels();
 
         //! Bring the requested tool pane to the front.
         void OpenViewPane(const QString& paneName);
@@ -173,7 +178,7 @@ namespace CrossEngineEditor
         void OnActionManagerReady();
 
         //! Registry read by CeeActionsHandler when it registers pane/tool actions.
-        [[nodiscard]] const ViewPaneRegistry& GetPaneRegistry() const
+        ViewPaneRegistry& GetPaneRegistry()
         {
             return m_paneRegistry;
         }
@@ -201,7 +206,7 @@ namespace CrossEngineEditor
         void OnTransformModeCombined();
 
     private:
-        void BuildDockPanels(CeeAssetBrowserService& assets);
+        void RegisterBuiltInPanes(CeeAssetBrowserService& assets);
         void BuildStatusBar();
 
         //! Gizmo control cluster attached to the viewport (editor_polish.md P1-18 / S1): a
@@ -241,7 +246,6 @@ namespace CrossEngineEditor
         void ApplyAutosaveSettings();
 
         //! Resolve the docked material preview panel widget once from the ADS layout.
-        void EnsureMaterialPreviewPanel();
 
         //! Capture the Outliner's expansion state before a full re-mirror and restore it after
         //! (editor_polish.md P2, clears rbfx_migration.md §3.6 v2 backlog with the stock
@@ -252,10 +256,6 @@ namespace CrossEngineEditor
         //! Persist / restore the current dock layout to QSettings under a workspace name.
         void SaveWorkspaceLayout(const QString& name);
         bool RestoreWorkspaceLayout(const QString& name);
-
-        //! Register a dock panel in the given area: wraps the content in an ads::CDockWidget
-        //! and adds it to the dock manager (ADS owns the widget).
-        void AddPanel(const QString& objectName, const QString& title, QWidget* content, Qt::DockWidgetArea area);
 
         //! Collect every QAction reachable from the generated menu bar AND the registered
         //! context menus (data source for the command palette, editor_polish.md P1-15).
@@ -273,7 +273,7 @@ namespace CrossEngineEditor
         //! The viewport controller (owned by the dock hierarchy). FocusSelection frames it.
         EditorViewportWidget* m_viewport = nullptr;
 
-        //! ViewPane registry (P1-14): populated once in the ctor, before registration runs.
+        //! Built-ins and extensions share one registry and one ADS manager.
         ViewPaneRegistry m_paneRegistry;
 
         //! Editor preferences (P2): reflected, SettingsRegistry-backed, shared with the dialog.

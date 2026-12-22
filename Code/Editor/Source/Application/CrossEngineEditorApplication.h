@@ -79,6 +79,14 @@ namespace CrossEngineEditor
         void CreateEditorRepresentation(AZ::Entity* entity) override;
         void BrowseForAssets(AzToolsFramework::AssetBrowser::AssetSelectionModel& selection) override;
         QWidget* GetMainWindow() override;
+        void RegisterViewPane(const char* name, const char* category,
+            const AzToolsFramework::ViewPaneOptions& options, const WidgetCreationFunc& factory) override;
+        void RegisterCustomViewPane(const char* name, const char* category, const AzToolsFramework::ViewPaneOptions& options) override;
+        void UnregisterViewPane(const char* name) override;
+        QWidget* GetViewPaneWidget(const char* name) override;
+        void OpenViewPane(const char* name) override;
+        void CloseViewPane(const char* name) override;
+        QDockWidget* InstanceViewPane(const char* name) override;
 
         // ----- EditorRequests host contract (editor_polish.md P0-3 / A4) -------------------
         // The precise set of methods with live framework consumers; each delegates to the

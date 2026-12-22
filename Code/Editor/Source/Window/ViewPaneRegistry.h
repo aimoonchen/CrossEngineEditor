@@ -6,55 +6,61 @@
 
 #pragma once
 
-//! ViewPane thin registry (editor_polish.md P1-14 / D6).
-//!
-//! Deliberately NOT a port of the native QtViewPaneManager (1500 lines + Cry resource ids +
-//! XmlNodeRef serialization - D1): this is exactly "name -> factory -> dock". Its real job is
-//! giving every panel a STABLE name - ADS restoreState resolves docks by name
-//! (DockManager.cpp:427 findDockWidget), and the Tools menu / View toggles enumerate from here.
-//! Layout serialization stays with ADS saveState (single source of truth).
-
-#if !defined(Q_MOC_RUN)
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/functional.h>
-#endif
+#include <AzToolsFramework/API/ViewPaneOptions.h>
 
+#include <QObject>
 #include <QString>
 
 class QWidget;
+namespace ads
+{
+    class CDockManager;
+    class CDockWidget;
+}
 
 namespace CrossEngineEditor
 {
-    //! One registered dockable tool pane.
     struct ViewPaneEntry
     {
-        //! Stable dock object name (the ADS lookup key) - never rename for an existing pane.
-        QString m_name;
-        //! User-facing title shown on the dock tab.
+        QString m_name; // EditorRequests key
         QString m_title;
-        //! Tools-menu group.
         QString m_category;
-        //! Initial dock area for a first launch (afterwards the persisted layout wins).
-        Qt::DockWidgetArea m_area = Qt::LeftDockWidgetArea;
-        //! Tools / View menu ordering.
-        int m_sortKey = 0;
-        //! Creates the pane content widget (parented by the caller).
+        Qt::DockWidgetArea m_area;
+        int m_sortKey;
         AZStd::function<QWidget*()> m_factory;
+        bool m_openByDefault = true;
+        QString m_tabWith;
+        bool m_extension = false;
+        AzToolsFramework::ViewPaneOptions m_options;
+
+        QString DockName(const QString& instance = {}) const;
     };
 
-    //! Ordered registry of tool panes. Populated once at startup, before ActionManager
-    //! registration runs (pane actions are registered from it, editor_polish.md P1-12).
-    class ViewPaneRegistry final
+    //! ADS owns the containers. Factories live only as long as their registration.
+    class ViewPaneRegistry final : public QObject
     {
     public:
-        void RegisterPane(ViewPaneEntry entry);
-        [[nodiscard]] const AZStd::vector<ViewPaneEntry>& Entries() const
-        {
-            return m_entries;
-        }
+        void SetManager(ads::CDockManager* manager);
+        bool RegisterPane(ViewPaneEntry entry);
+        bool RegisterExtension(const QString& name, const QString& category,
+            const AzToolsFramework::ViewPaneOptions& options, const AZStd::function<QWidget*(QWidget*)>& factory);
+        bool Unregister(const QString& name);
+        void CreateDefaultDocks();
+
+        [[nodiscard]] const AZStd::vector<ViewPaneEntry>& Entries() const { return m_entries; }
         [[nodiscard]] const ViewPaneEntry* Find(const QString& name) const;
+        [[nodiscard]] ads::CDockWidget* Dock(const QString& name, const QString& instance = {}) const;
+        QWidget* EnsureContent(const QString& name, const QString& instance = {});
+        QWidget* Open(const QString& name, const QString& instance = {});
+        bool Close(const QString& name, const QString& instance = {});
+        bool CanCloseAll() const;
 
     private:
+        ads::CDockWidget* CreateDock(const ViewPaneEntry& entry, const QString& instance);
+        ads::CDockManager* m_manager = nullptr;
         AZStd::vector<ViewPaneEntry> m_entries;
+        bool m_initialized = false;
     };
 } // namespace CrossEngineEditor

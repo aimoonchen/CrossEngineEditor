@@ -3,6 +3,7 @@
 #include <Application/PrefabLevelIO.h>
 #include <Application/EditorPaths.h>
 #include <Window/CeePreferences.h>
+#include <Viewport/GizmoManager.h>
 #include <BackendAPI/IAssetSource.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
 #include <AzCore/IO/FileIO.h>
@@ -186,6 +187,8 @@ namespace CrossEngineEditor
                 }
             }
             CEE_CHECK(window);
+            CEE_CHECK(window->IsPanelOpen("MaterialInspectorDock") && window->IsPanelOpen("MaterialPreviewDock"));
+            CEE_CHECK(window->FindMaterialPreviewPanel());
             auto* toolbar = window->findChild<CeeMaterialToolbar*>();
             CEE_CHECK(toolbar && toolbar->CurrentDocumentId() == b);
             answers = { QMessageBox::Cancel };
@@ -351,6 +354,24 @@ namespace CrossEngineEditor
         using namespace AzToolsFramework::AssetBrowser;
         constexpr const char* ProbePane = "CEE Sandbox Test Pane";
 
+        struct VetoPane final : QWidget
+        {
+            bool refuse = true;
+            void closeEvent(QCloseEvent* event) override { event->setAccepted(!refuse); }
+        };
+
+        struct CustomPane final : ViewPaneCallbackBus::Handler
+        {
+            CustomPane() { BusConnect("Custom Pane"); }
+            ~CustomPane() override { BusDisconnect(); }
+            AZ::u64 CreateViewPaneWidget() override
+            {
+                widget = new QWidget;
+                return widget->winId();
+            }
+            QPointer<QWidget> widget;
+        };
+
         struct StartupEvents final
             : EditorEventsBus::Handler
             , AssetBrowserComponentNotificationBus::Handler
@@ -384,11 +405,19 @@ namespace CrossEngineEditor
                     return content.data();
                 });
             }
-            void NotifyCentralWidgetInitialized() override { order += 'C'; }
+            void NotifyCentralWidgetInitialized() override
+            {
+                order += 'C';
+                auto* manager = atRegistration ? atRegistration->findChild<ads::CDockManager*>() : nullptr;
+                centralFirst = manager && manager->centralWidget() && manager->dockWidgetsMap().size() == 1;
+            }
             void NotifyMainWindowInitialized(QMainWindow* window) override
             {
                 order += 'W';
                 atInitialization = window;
+                selectionReady = GizmoControlRequestBus::HasHandlers();
+                auto* manager = window->findChild<ads::CDockManager*>();
+                panelsReady = manager && manager->findDockWidget("InspectorDock") && manager->findDockWidget(ProbePane);
             }
             void OnAssetBrowserComponentReady() override { ++ready; }
 
@@ -396,6 +425,9 @@ namespace CrossEngineEditor
             QMainWindow* atInitialization = nullptr;
             QPointer<QWidget> content;
             QByteArray order;
+            bool centralFirst = false;
+            bool selectionReady = false;
+            bool panelsReady = false;
             int factories = 0;
             int ready = 0;
         };
@@ -702,6 +734,9 @@ namespace CrossEngineEditor
                     Check(result != nullptr, key);
                     return result;
                 };
+                Check(events.centralFirst && events.panelsReady, "central dock first, pane shells before main notification");
+                Check(events.selectionReady && GizmoControlRequestBus::HasHandlers(), "CEE viewport selection installed after central notification");
+                Check(!events.factories && !GetViewPaneWidget<QWidget>(ProbePane), "factory deferred until first open");
                 auto* viewport = dock("ViewportDock");
                 Check(docks && docks->centralWidget() == viewport, "central ViewportDock");
                 auto* assets = dock("AssetBrowserDock");
@@ -724,8 +759,52 @@ namespace CrossEngineEditor
                 Check(events.factories == 1 && events.content && GetViewPaneWidget<QWidget>(ProbePane) == events.content,
                     "OpenViewPane twice and GetViewPaneWidget");
                 CloseViewPane(ProbePane);
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                Check(!events.content && !GetViewPaneWidget<QWidget>(ProbePane), "deletable pane destroyed on close");
+                OpenViewPane(ProbePane);
+                Check(events.factories == 2 && events.content, "factory invoked again on reopen");
                 UnregisterViewPane(ProbePane);
                 Check(!GetViewPaneWidget<QWidget>(ProbePane), "UnregisterViewPane");
+
+                auto& registry = window.GetPaneRegistry();
+                ViewPaneOptions options;
+                options.preferedDockingArea = Qt::LeftDockWidgetArea;
+                options.saveKeyName = "StableName";
+                options.isDeletable = false;
+                options.canHaveMultipleInstances = true;
+                const auto factory = [](QWidget*) { return new VetoPane; };
+                RegisterViewPane<QWidget>("Late", "Tests", options, factory);
+                Check(!registry.RegisterExtension("Late", "Tests", {}, factory) &&
+                    !registry.RegisterExtension("Other", "Tests", options, factory), "reject duplicate name and duplicate ADS key");
+                Check(!InstanceViewPane("Late") && !GetViewPaneWidget<QWidget>("Late"), "legacy InstanceViewPane has no side effects");
+                OpenViewPane("Late");
+                auto* first = static_cast<VetoPane*>(GetViewPaneWidget<QWidget>("Late"));
+                auto* second = static_cast<VetoPane*>(registry.Open("Late", "two"));
+                Check(first && second && first != second && registry.Open("Late", "two") == second &&
+                    dock("StableName") && registry.Dock("Late")->widget() == first && registry.Dock("Late", "two")->widget() == second, "two stable instances");
+                if (first && second)
+                {
+                    CloseViewPane("Late");
+                    registry.Dock("Late")->requestCloseDockWidget();
+                    UnregisterViewPane("Late");
+                    QCloseEvent rejected;
+                    QApplication::sendEvent(&window, &rejected);
+                    Check(!rejected.isAccepted() && window.IsPanelOpen("Late") && first->isVisible(), "veto API, ADS, unregister and window close");
+                    first->refuse = false;
+                    second->refuse = false;
+                    CloseViewPane("Late");
+                    Check(!window.IsPanelOpen("Late") && GetViewPaneWidget<QWidget>("Late") == first &&
+                        registry.Open("Late") == first, "non-deletable pane retains content");
+                }
+                UnregisterViewPane("Late");
+                Check(!registry.Find("Late") && !docks->findDockWidget("StableName"), "unregister drops all instances");
+                CustomPane custom;
+                EditorRequests::Bus::Broadcast(&EditorRequests::RegisterCustomViewPane, "Custom Pane", "Tests", options);
+                OpenViewPane("Custom Pane");
+                Check(custom.widget && custom.widget == GetViewPaneWidget<QWidget>("Custom Pane"), "callback bus returns QWidget by WId");
+                UnregisterViewPane("Custom Pane");
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                Check(!custom.widget && events.order == "RCW", "unregister releases content without repeating initialization");
             }
 
             void Actions(EditorMainWindow& window)
