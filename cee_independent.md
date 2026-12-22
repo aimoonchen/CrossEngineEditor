@@ -29,8 +29,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。 |
-| 进行中与下一步 | 继续 A6 原生属性和变换回读、Luban 进程间验证，A7、B 阶段待验。 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。 |
+| 进行中与下一步 | A6 变换、属性写回与新增 sandbox_luban 双进程测试在编译，B1/B2 尚未接入编辑器。 |
 | 验证证据与阻塞 | 见 6.3 及三个隔离目录的 evidence/A6。原生完整构建尚未完成。 |
 
 ### 0.2 首次实施先保存现状
@@ -351,6 +351,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**B2 原生前置实验**　2026-12-22。A6 完整原生构建已经产出 CeeLubanRuntime.dll。按 Scripts/cee_smoke_luban.ps1 的 cl 参数，使用 VS 18 x64 开发环境，`cl.exe /nologo /std:c++latest /EHsc /MD /utf-8 /ICode/Editor/Source Code/Editor/Tests/LubanRuntimeTests.cpp`，输出到 `build/sandbox-native/evidence/B2-runtime/`，PATH 前置同配置 bin/profile，运行 `LubanRuntimeTests.exe scene.lbp`，compile.log 与 test.log 通过。在临时内存场景创建同名兄弟，按完整原生 Bake 和 Load 恢复删除前后两份场景，检查子树键、父键、顺序、标记及逐字节相等，拒绝使用已删除的父键。此项不代表编辑器回放通过。
 
 **A6 创建和删除结果**　2026-12-22。IEntityMirror 保留七个纯虚函数。创建返回原生键、状态、镜像 ID 和诊断。桥接层按当前镜像解父键，拒绝不刷新，原生成功只创建一次，刷新后重定位并选择，待镜像时可从 Edit 重试。按 O/Plugins/ComponentEntityEditorPlugin/SandboxIntegration.cpp:429–455、551 处理显式父级局部坐标，视口投放用根级世界坐标。删除对选中父子去重，返回实际成功数量。Godot 按本地 node.cpp:2303 和 packed_scene.cpp:880 设置 owner。Filament 暂拒绝有父级的创建。
 

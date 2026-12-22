@@ -47,6 +47,26 @@ int wmain(int argc, wchar_t** argv)
     CHECK(nodes[0].m_id == root && nodes[1].m_id == child && nodes[2].m_id == leaf);
     CHECK(nodes[1].m_disabled && std::strcmp(nodes[1].m_name, "Parent") == 0);
     CHECK(nodes[2].m_local.m_position[2] == -3 && nodes[1].m_local.m_scale == 2);
+    // Prove a native snapshot can restore a deleted subtree with its original keys,
+    // ordering and same-named siblings before allowing structural replay in the editor.
+    CHECK(!runtime->Create(gap, {}));
+    const auto sibling = runtime->Create(root, pose);
+    CHECK(sibling && sibling != child && sibling != leaf);
+    runtime->SetProperties(sibling, "Parent", false);
+    const auto beforeDelete = runtime->Bake();
+    std::vector<char> intact(beforeDelete.begin(), beforeDelete.end());
+    runtime->Destroy(child);
+    CHECK(runtime->Nodes().size() == 2);
+    const auto removed = runtime->Bake();
+    std::vector<char> afterDelete(removed.begin(), removed.end());
+    CHECK(runtime->Load(intact));
+    const auto restored = runtime->Nodes();
+    CHECK(restored.size() == 4 && restored[3].m_id == leaf && restored[3].m_parent == child);
+    CHECK(std::strcmp(restored[1].m_name, "Parent") == 0 && std::strcmp(restored[2].m_name, "Parent") == 0);
+    const auto rebaked = runtime->Bake();
+    CHECK(rebaked.size() == intact.size() && std::memcmp(rebaked.data(), intact.data(), intact.size()) == 0);
+    CHECK(runtime->Load(afterDelete) && runtime->Nodes().size() == 2 && runtime->Nodes()[1].m_id == sibling);
+    CHECK(runtime->Load(original));
     const auto roundTrip = runtime->Bake();
     CHECK(roundTrip.size() == original.size() && std::memcmp(roundTrip.data(), original.data(), original.size()) == 0);
     CHECK(!runtime->Load(roundTrip.first(roundTrip.size() - 1)));
