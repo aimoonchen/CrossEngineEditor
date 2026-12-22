@@ -1240,7 +1240,17 @@ namespace CrossEngineEditor
         }
         if (m_editTarget == EditTarget::Text)
         {
-            QMetaObject::invokeMethod(m_textTarget.data(), redo ? "redo" : "undo", Qt::DirectConnection);
+            // Disabling the last undo/redo action moves keyboard focus off its
+            // tool button. Give it back to the editor before the action changes.
+            QPointer<QWidget> target = m_textTarget;
+            if (auto* focus = QApplication::focusWidget(); focus && m_mainToolBar && m_mainToolBar->isAncestorOf(focus))
+            {
+                target->setFocus(Qt::ShortcutFocusReason);
+            }
+            if (target)
+            {
+                QMetaObject::invokeMethod(target.data(), redo ? "redo" : "undo", Qt::DirectConnection);
+            }
         }
         else if (m_editTarget == EditTarget::Material)
         {
