@@ -7,6 +7,7 @@
 #include <DockSplitter.h>
 #include <DockWidget.h>
 #include <FloatingDockContainer.h>
+#include <QDataStream>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSettings>
@@ -83,9 +84,63 @@ namespace CrossEngineEditor
         };
         using SavedPanes = QMap<QString, SavedPane>;
 
+        // QWidget::restoreGeometry rejects an otherwise valid saved window if
+        // the display's logical width has changed by more than a factor of 1.25.
+        // Recover only the complete Qt 5.12 / Qt 6 v3 record in that case. Let
+        // Qt check placement, title clearance and maximization again afterwards.
+        bool PrepareGeometry(QByteArray& bytes)
+        {
+            QWidget probe;
+            if (probe.restoreGeometry(bytes))
+            {
+                return true;
+            }
+            QDataStream input(bytes);
+            input.setVersion(QDataStream::Qt_4_0);
+            quint32 magic{};
+            quint16 major{}, minor{};
+            QRect frame, normal, client;
+            qint32 index{}, width{};
+            quint8 maximized{}, fullScreen{};
+            input >> magic >> major >> minor >> frame >> normal >> index >> maximized >> fullScreen >> width >> client;
+            if (input.status() != QDataStream::Ok || !input.atEnd() || magic != 0x1d9d0cb || major != 3 || minor ||
+                index < 0 || width <= 0 || !frame.isValid() || !client.isValid() ||
+                (maximized && maximized != Qt::WindowMaximized) || (fullScreen && fullScreen != Qt::WindowFullScreen))
+            {
+                return false;
+            }
+            auto* screen = QGuiApplication::screens().value(index, QGuiApplication::primaryScreen());
+            if (!screen || screen->geometry().width() <= 0)
+            {
+                return false;
+            }
+            const int currentWidth = screen->geometry().width();
+            const qreal ratio = qreal(width) / currentWidth;
+            if (ratio >= 0.8 && ratio <= 1.25)
+            {
+                return false;
+            }
+            // Retain the logical size. Old origins can now belong to a
+            // different monitor or to a gap between the two screen rectangles.
+            const auto center = screen->availableGeometry().center();
+            frame.moveCenter(center);
+            client.moveCenter(center);
+            if (normal.isValid())
+            {
+                normal.moveCenter(center);
+            }
+            QDataStream output(&bytes, QIODevice::WriteOnly);
+            output.setVersion(QDataStream::Qt_4_0);
+            output << magic << major << minor << frame << normal << qint32(QGuiApplication::screens().indexOf(screen))
+                   << maximized << fullScreen << qint32(currentWidth) << client;
+            qInfo("Recovering session on %s after logical width changed from %d to %d",
+                qPrintable(screen->name()), width, currentWidth);
+            return output.status() == QDataStream::Ok && probe.restoreGeometry(bytes);
+        }
+
         // ADS deliberately skips unknown dock names. Check its uncompressed XML
         // before restoring anything, then compare with the resulting widgets.
-        bool ReadPanes(const QByteArray& state, SavedPanes& panes)
+        bool ReadPanes(const QByteArray& state, SavedPanes& panes, QByteArray* adjusted = nullptr)
         {
             QXmlStreamReader xml(state);
             if (!xml.readNextStartElement() || xml.name() != u"QtAdvancedDockingSystem" ||
@@ -117,10 +172,24 @@ namespace CrossEngineEditor
                 else if (xml.name() == u"Geometry")
                 {
                     // ADS ignores the bool returned by restoreGeometry for floats.
-                    QWidget probe;
-                    if (!probe.restoreGeometry(QByteArray::fromHex(xml.readElementText().toLatin1())))
+                    const auto hex = xml.readElementText().toLatin1();
+                    const auto original = QByteArray::fromHex(hex);
+                    auto geometry = original;
+                    if (!PrepareGeometry(geometry))
                     {
                         return false;
+                    }
+                    if (geometry != original)
+                    {
+                        // Different closed panes can have identical frames.
+                        // Update just the corresponding Geometry element.
+                        const auto element = "<Geometry>" + hex + "</Geometry>";
+                        const auto position = adjusted ? adjusted->indexOf(element) : -1;
+                        if (position < 0)
+                        {
+                            return false;
+                        }
+                        adjusted->replace(position, element.size(), "<Geometry>" + geometry.toHex(' ') + "</Geometry>");
                     }
                 }
                 else if (xml.name() == u"Area" || xml.name() == u"SideBar")
@@ -253,7 +322,8 @@ namespace CrossEngineEditor
     bool PaneLayout::Apply(const Snapshot& next, bool rollback)
     {
         SavedPanes expected;
-        if ((next.version != 0 && next.version != 1) || !ReadPanes(next.state, expected) ||
+        auto state = next.state;
+        if ((next.version != 0 && next.version != 1) || !ReadPanes(next.state, expected, &state) ||
             (next.version == 1 && next.instances.size() + 1 != expected.size()))
         {
             return false;
@@ -326,7 +396,7 @@ namespace CrossEngineEditor
                     return false;
                 }
             }
-            if (!m_manager.restoreState(next.state) || !Matches(m_manager, expected))
+            if (!m_manager.restoreState(state) || !Matches(m_manager, expected))
             {
                 return false;
             }
@@ -361,7 +431,7 @@ namespace CrossEngineEditor
         next.instances = settings.value("instances").toMap();
         const bool legacy = !settings.contains("version") && !settings.contains("instances");
         next.version = legacy ? 0 : settings.value("version").toInt();
-        if ((legacy || next.version == 1) && Apply(next))
+        if ((legacy || next.version == 1) && PrepareGeometry(next.geometry) && Apply(next))
         {
             if (group == "Session" && !m_manager.window()->isMaximized() && !m_manager.window()->isFullScreen())
             {

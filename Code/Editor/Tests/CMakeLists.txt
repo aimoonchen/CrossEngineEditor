@@ -36,6 +36,11 @@ add_test(NAME sandbox_layout COMMAND "${CMAKE_COMMAND}"
     "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLayouts.cmake")
 set_tests_properties(sandbox_layout PROPERTIES TIMEOUT 180 LABELS sandbox)
+add_test(NAME sandbox_scale_restart COMMAND "${CMAKE_COMMAND}"
+    "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/RunScaleChange.cmake")
+set_tests_properties(sandbox_scale_restart PROPERTIES TIMEOUT 100 LABELS sandbox RESOURCE_LOCK sandbox_A2_log)
+set_tests_properties(sandbox_A2 PROPERTIES RESOURCE_LOCK sandbox_A2_log)
 add_test(NAME invalid_paths COMMAND "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/InvalidPaths.cmake")
 set_tests_properties(invalid_paths PROPERTIES TIMEOUT 80)
