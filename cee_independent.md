@@ -29,7 +29,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。历史路由 `145351f`，A6 创建与删除契约、Null 拒绝自动检查通过。A6 创建删除 `2321f01`。B2 仅 Luban 原生快照可逆性前置实验通过。B2 前置实验 `3594809`。A6 依赖契约检查通过。 |
 | 进行中与下一步 | A6 变换、属性写回与新增 sandbox_luban 双进程测试在编译，B1/B2 尚未接入编辑器。 |
 | 验证证据与阻塞 | 见 6.3 及三个隔离目录的 evidence/A6。原生完整构建尚未完成。 |
 
@@ -351,6 +351,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A6 依赖检查**　2026-12-22。`Scripts/check_no_atom.ps1` 旧匹配把 CreateResult 的普通字段初值 `m_key = 0;` 计成第八个纯虚函数，见 `build/sandbox-null/evidence/A6/guard.log`。改为匹配纯虚声明，除原有总数 7 外逐个按大小写检查全部七个方法名。对 sandbox-null、sandbox-native、sandbox-engines 执行 6.1 依赖检查分别 8、9、9 个工程通过，见各自 `evidence/A6/guard2.log`。
 
 **B2 原生前置实验**　2026-12-22。A6 完整原生构建已经产出 CeeLubanRuntime.dll。按 Scripts/cee_smoke_luban.ps1 的 cl 参数，使用 VS 18 x64 开发环境，`cl.exe /nologo /std:c++latest /EHsc /MD /utf-8 /ICode/Editor/Source Code/Editor/Tests/LubanRuntimeTests.cpp`，输出到 `build/sandbox-native/evidence/B2-runtime/`，PATH 前置同配置 bin/profile，运行 `LubanRuntimeTests.exe scene.lbp`，compile.log 与 test.log 通过。在临时内存场景创建同名兄弟，按完整原生 Bake 和 Load 恢复删除前后两份场景，检查子树键、父键、顺序、标记及逐字节相等，拒绝使用已删除的父键。此项不代表编辑器回放通过。
 

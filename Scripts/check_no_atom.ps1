@@ -107,9 +107,15 @@ else {
 # RaycastScene. Engine-extension operations live on IEngineBackend::InvokeCustom.
 $entityMirrorFile = Join-Path $root "Code/Editor/Source/BackendAPI/IEntityMirror.h"
 if (Test-Path $entityMirrorFile) {
-    $virtualCount = (Select-String -Path $entityMirrorFile -Pattern '= 0;' | Measure-Object).Count
-    if ($virtualCount -ne 7) {
-        Write-Error "IEntityMirror has $virtualCount pure virtuals (expected 7 after E2 slimming)"
+    # Only count pure virtual declarations. Result fields also have zero initializers.
+    $source = [IO.File]::ReadAllText($entityMirrorFile) -replace '(?m)//.*$', ''
+    $signatures = [regex]::Matches($source, '\bvirtual\s+[^;{}()]+?\s+(\w+)\s*\([^;{}]*\)\s*(?:const\s*)?=\s*0\s*;')
+    $virtualCount = $signatures.Count
+    $required = @('SyncToEditor', 'EnumerateObjectTypes', 'OnEditorTransformChanged', 'OnEditorPropertyChanged',
+        'CreateObject', 'DestroyObject', 'RaycastScene')
+    $actual = @($signatures | ForEach-Object { $_.Groups[1].Value })
+    if ($virtualCount -ne 7 -or (Compare-Object -CaseSensitive $required $actual)) {
+        Write-Error "IEntityMirror has $virtualCount pure virtuals ($actual), expected 7 ($required)"
         $exitCode = 1
     }
     else {
