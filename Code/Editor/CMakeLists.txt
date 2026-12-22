@@ -166,7 +166,8 @@ set_source_files_properties(Source/Application/CrossEngineEditorApplication.cpp
 option(CEE_ENABLE_DOCUMENT_TESTS "Include the opt-in null backend document smoke test" OFF)
 if(CEE_ENABLE_DOCUMENT_TESTS)
     add_subdirectory(Tests)
-    target_sources(CrossEngineEditor PRIVATE Tests/CeeDocumentTests.cpp)
+    target_sources(CrossEngineEditor PRIVATE Tests/CeeDocumentTests.cpp Tests/SandboxFixtures.qrc)
+    set_property(SOURCE Source/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS CEE_ENABLE_DOCUMENT_TESTS)
     set_source_files_properties(Tests/CeeDocumentTests.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif()
 

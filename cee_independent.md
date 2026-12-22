@@ -28,10 +28,10 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
-| 最近核对 | 2026-12-22，仅核对独立树与方案。`main` 尚无提交，未建立标签和实施分支 |
-| 已验收任务 | 无。附录中的旧版构建与观测供回归对照 |
-| 进行中与下一步 | 首次实施从 0.2 建立基线开始，随后执行 A0 和第 6.1 节 |
-| 验证证据与阻塞 | 尚无本轮迁移验收结果。已知差距见上方基线摘要 |
+| 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
+| 已验收任务 | 0.2、A0。第 6.1 节在全新 `build/sandbox-null` 通过，新增反例与常规测试分开运行 |
+| 进行中与下一步 | A1。先处理独立框架的用户根、Null 的项目枚举、Qt 设置和恢复副本，再验证只读部署 |
+| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/`。环境在 `env.txt`，构建与回归见 `build.log`、`ctest.log`、`guard.log`、`portable.log`，反例见 `probes.log`。复现方法见 6.3 |
 
 ### 0.2 首次实施先保存现状
 
@@ -352,7 +352,28 @@ Write-Output "Luban 测试副本 $testProject"
 
 ### 6.3 新增断言与人工对照
 
-下表为要实现的测试。当前 `E/Tests/CMakeLists.txt` 只有 `session` 与 `documents`，不要将计划中的测试当成现有通过项。
+**A0 基线和缺口复现**　2026-12-22 用 6.1 的工具链和新目录构建。Windows SDK 10.0.26100.0，Qt 6.11.1，MSVC 19.52，Qt 隔离桌面实测 DPR 1.50（PowerShell 的 GetDpiForSystem 返回 96），所有可选后端与 Tracy 关闭。原始 CSV 保持不变，清单复核与运行验证分开。下表列出本批范围和后续验收项。
+
+| 任务 | 上游来源与依赖 | CEE 落点与测试 | 本批状态 |
+| --- | --- | --- | --- |
+| A2 | `Style/resources.qrc`、`MainWindow.qrc`、`CryEdit.cpp` 和 StyleManager | `E/Style`、`E/MainWindow.qrc`、应用与主窗，`sandbox_A2` | 首批 0/172，历史清单 0/291 |
+| A3 | `AzAssetBrowser`、AssetSelectionModel、AssetPickerDialog | `C/Application` 共享模型与 `E/AzAssetBrowser`，`sandbox_A3` | 缺请求处理器、就绪通知和选择结果 |
+| A4 | `MainWindow::RegisterStdViewClasses`、ComponentEntityEditorPlugin、EditorEvents | `C/Application`、`C/Window/ViewPaneRegistry`、ADS，`sandbox_A4` | 通知与测试面板工厂未触发，默认布局待改 |
+| A5 | `Core/EditorActionsHandler.cpp` 和 ActionManager | `C/Window/CeeActionsHandler`、首选项，`sandbox_A5` | 原 ID 0/44，五个旧 ID 仍注册 |
+| A6 | SandboxIntegration、EditorRequests 和 IEntityMirror | 应用、主窗、镜像与后端，`sandbox_A6` | Null 拒绝创建后 clean 变 dirty |
+| B3 与后续 | 其余标准窗口、插件与条件服务依第 4、5 节 | 按窗口迁入原路径并补交互测试 | 尚未验收 |
+
+在独立项目根使用以下命令复核。审计脚本只读取上游，输出 `files.csv`、`resources.csv`、`actions.csv`、`registrations.csv`。1,208 个跟踪路径、44 个字面动作的菜单和行号、原表 292 个资源条目与上游一致。另计 `ReflectedPropertyCtrl.qrc` 的 2 个 URL、EditorAssetImporter 的 7 个、ProjectSettingsTool 的 4 个，共 304 个不同 URL。另计项跟随所属窗口，不计入原表的 291 个。注册报告含十个标准入口、插件、总线实现和通知位置，行数不代表独立面板数。
+
+```powershell
+python Scripts/audit_sandbox.py G:/o3de build/sandbox-null/evidence/A0
+cmake --preset windows -B build/sandbox-null -DCEE_ENABLE_DOCUMENT_TESTS=ON "-DCEE_SANDBOX_PROBES=A2;A3;A4;A5;A6"
+cmake --build build/sandbox-null --config profile --target CrossEngineEditor --parallel 1
+ctest --test-dir build/sandbox-null -C profile -R '^sandbox_A[2-6]$' --output-on-failure --no-tests=error
+cmake --preset windows -B build/sandbox-null "-DCEE_SANDBOX_PROBES="
+```
+
+未实现的反例应返回失败。各次运行在 `build/sandbox-null/Code/Editor/Tests` 下创建独立目录，本轮 A2 截图已另存 `evidence/A0/window.png`，A3 测试项目在 `sandbox_A3-rcuw3cTNe2rR/Picker project`。新增测试按结果逐项转入常规 CTest。以下完整验收清单仍适用。
 
 | 测试位置 | 应执行的检查 |
 | --- | --- |

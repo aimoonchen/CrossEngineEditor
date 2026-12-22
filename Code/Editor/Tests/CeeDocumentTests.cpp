@@ -3,6 +3,26 @@
 #include <Application/PrefabLevelIO.h>
 #include <AzCore/Debug/TraceMessageBus.h>
 #include <AzCore/Utils/Utils.h>
+#include <AzQtComponents/Components/StyledBusyLabel.h>
+#include <AzToolsFramework/API/ViewPaneOptions.h>
+#include <AzToolsFramework/ActionManager/Action/ActionManagerInterface.h>
+#include <AzToolsFramework/ActionManager/Action/ActionManagerInternalInterface.h>
+#include <AzToolsFramework/AssetBrowser/AssetBrowserBus.h>
+#include <AzToolsFramework/AssetBrowser/AssetBrowserModel.h>
+#include <AzToolsFramework/AssetBrowser/AssetSelectionModel.h>
+#include <AzToolsFramework/AssetBrowser/AssetPicker/AssetPickerDialog.h>
+#include <AzToolsFramework/AssetBrowser/Entries/RootAssetBrowserEntry.h>
+#include <DockAreaWidget.h>
+#include <DockManager.h>
+#include <DockWidget.h>
+#include <QDialogButtonBox>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QPointer>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QSettings>
+#include <memory>
 #include <QFile>
 #include <Window/EditorMainWindow.h>
 #include <MaterialEditor/CeeMaterialToolbar.h>
@@ -179,19 +199,338 @@ namespace CrossEngineEditor
 
 #undef CEE_CHECK
 
-        void ScheduleDocumentTests()
+        using namespace AzToolsFramework;
+        using namespace AzToolsFramework::AssetBrowser;
+        constexpr const char* ProbePane = "CEE Sandbox Test Pane";
+
+        struct StartupEvents final
+            : EditorEventsBus::Handler
+            , AssetBrowserComponentNotificationBus::Handler
         {
-            if (qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS"))
+            explicit StartupEvents(const QByteArray& stage)
             {
-                QTimer::singleShot(1000, []()
+                if (stage == "A4")
                 {
-                    if (QCoreApplication::arguments().contains(QStringLiteral("--engine=null")) && TestDocuments())
-                    {
-                        qInfo("CEE document tests passed");
-                    }
+                    EditorEventsBus::Handler::BusConnect();
+                }
+                if (stage == "A3")
+                {
+                    AssetBrowserComponentNotificationBus::Handler::BusConnect();
+                }
+            }
+
+            ~StartupEvents() override
+            {
+                AssetBrowserComponentNotificationBus::Handler::BusDisconnect();
+                EditorEventsBus::Handler::BusDisconnect();
+            }
+
+            void NotifyRegisterViews() override
+            {
+                order += 'R';
+                EditorRequests::Bus::BroadcastResult(atRegistration, &EditorRequests::GetMainWindow);
+                RegisterViewPane<QWidget>(ProbePane, "Tests", ViewPaneOptions{}, [this](QWidget* parent)
+                {
+                    ++factories;
+                    content = new QWidget(parent);
+                    return content.data();
                 });
             }
+            void NotifyCentralWidgetInitialized() override { order += 'C'; }
+            void NotifyMainWindowInitialized(QMainWindow* window) override
+            {
+                order += 'W';
+                atInitialization = window;
+            }
+            void OnAssetBrowserComponentReady() override { ++ready; }
+
+            QWidget* atRegistration = nullptr;
+            QMainWindow* atInitialization = nullptr;
+            QPointer<QWidget> content;
+            QByteArray order;
+            int factories = 0;
+            int ready = 0;
+        };
+
+        // Report independent gaps in one launch. A failed assertion must never be
+        // confused with a desktop timeout or a successful shutdown.
+        struct SandboxChecks
+        {
+            void Check(bool ok, const char* subject)
+            {
+                if (!ok)
+                {
+                    qCritical("Sandbox failure: %s", subject);
+                    ++failures;
+                }
+            }
+
+            void Resources(EditorMainWindow& window)
+            {
+                QFile manifest(":/CeeTests/resources.csv");
+                Check(manifest.open(QFile::ReadOnly), "resource manifest");
+                QSet<QByteArray> urls;
+                int required = 0;
+                int available = 0;
+                manifest.readLine();
+                while (!manifest.atEnd())
+                {
+                    // The frozen CSV has unquoted, comma-free fields.
+                    const auto row = manifest.readLine().trimmed().split(',');
+                    Check(row.size() == 5, "resource manifest columns");
+                    const auto path = row.value(2);
+                    const bool exists = QFile::exists(QString::fromUtf8(path));
+                    if (!urls.contains(path))
+                    {
+                        urls.insert(path);
+                        qInfo("Resource %d %s (%s)", exists, path.constData(), row.value(1).constData());
+                    }
+                    if (row.value(1) == "Style/resources.qrc" || row.value(1) == "MainWindow.qrc")
+                    {
+                        ++required;
+                        available += exists;
+                        Check(exists, path.constData());
+                    }
+                }
+                qInfo("Sandbox URLs %lld, first batch %d/%d", qlonglong(urls.size()), available, required);
+                Check(urls.size() == 291 && required == 172, "frozen resource inventory");
+                QFile style(":/Assets/Editor/Style/Editor.qss");
+                Check(style.open(QFile::ReadOnly) && !style.readAll().trimmed().isEmpty(), "read Editor.qss");
+                Check(!window.styleSheet().isEmpty(), "main window style");
+                for (const auto* path : { ":/Application/res/o3de_editor.ico", ":/Icons/Eye.svg" })
+                {
+                    QIcon icon(QString::fromUtf8(path));
+                    for (const auto mode : { QIcon::Normal, QIcon::Disabled })
+                    {
+                        for (qreal dpr : { 1.0, 1.5, 2.0 })
+                        {
+                            Check(!icon.pixmap(QSize(16, 16), dpr, mode).isNull(), path);
+                        }
+                    }
+                }
+            }
+
+            void Picker(EditorMainWindow& window, const StartupEvents& events)
+            {
+                auto* provider = AssetBrowserComponentRequestBus::FindFirstHandler();
+                auto* model = provider ? provider->GetAssetBrowserModel() : nullptr;
+                auto* busy = provider ? provider->GetStyledBusyLabel() : nullptr;
+                Check(model && model->GetRootEntry(), "GetAssetBrowserModel root");
+                Check(provider && provider->AreEntriesReady() && events.ready == 1, "AreEntriesReady / OnAssetBrowserComponentReady");
+                Check(busy && busy->GetIsBusy(), "GetStyledBusyLabel");
+                const QString path = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("Picker project/sample.json");
+                auto selection = AssetSelectionModel::SourceAssetTypeSelection(QRegularExpression(QStringLiteral(R"(\.json$)")));
+                selection.SetSelectedFilePath(path.toUtf8().constData());
+                for (const bool accept : { true, false })
+                {
+                    bool shown = false;
+                    QTimer responder;
+                    QObject::connect(&responder, &QTimer::timeout, [&]()
+                    {
+                        for (auto* widget : QApplication::allWidgets())
+                        {
+                            auto* dialog = qobject_cast<AssetPickerDialog*>(widget);
+                            if (!dialog || !dialog->isVisible())
+                            {
+                                continue;
+                            }
+                            shown = true;
+                            auto* box = dialog->findChild<QDialogButtonBox*>();
+                            auto* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+                            if (accept && ok && ok->isEnabled())
+                            {
+                                ok->click();
+                            }
+                            else
+                            {
+                                dialog->close();
+                            }
+                            return;
+                        }
+                    });
+                    responder.start(100);
+                    if (accept && provider)
+                    {
+                        provider->PickAssets(selection, &window);
+                    }
+                    else
+                    {
+                        EditorRequests::Bus::Broadcast(&EditorRequests::BrowseForAssets, selection);
+                    }
+                    Check(shown, accept ? "PickAssets dialog" : "BrowseForAssets dialog");
+                    if (accept)
+                    {
+                        const auto* entry = selection.GetResult();
+                        Check(selection.GetResults().size() == 1 && entry &&
+                            QFileInfo(QString::fromUtf8(entry->GetFullPath().c_str())) == QFileInfo(path), "picker returned sample.json");
+                    }
+                    else
+                    {
+                        Check(selection.GetResults().empty(), "cancel clears prior selection");
+                    }
+                }
+            }
+
+            void Panes(EditorMainWindow& window, const StartupEvents& events)
+            {
+                qInfo("Startup notifications '%s' (register, central, main)", events.order.constData());
+                Check(events.order == "RCW", "NotifyRegisterViews -> NotifyCentralWidgetInitialized -> NotifyMainWindowInitialized");
+                Check(events.atRegistration == &window && events.atInitialization == &window, "published main window during startup");
+                auto* docks = window.findChild<ads::CDockManager*>();
+                auto dock = [this, docks](const char* key)
+                {
+                    auto* result = docks ? docks->findDockWidget(QString::fromUtf8(key)) : nullptr;
+                    Check(result != nullptr, key);
+                    return result;
+                };
+                auto* viewport = dock("ViewportDock");
+                Check(docks && docks->centralWidget() == viewport, "central ViewportDock");
+                auto* assets = dock("AssetBrowserDock");
+                auto* console = dock("ConsoleDock");
+                Check(assets && console && assets->dockAreaWidget() && assets->dockAreaWidget() == console->dockAreaWidget()
+                    && assets->dockAreaWidget()->currentDockWidget() == assets, "Asset Browser active in Console tab group");
+                for (const auto* key : { "OutlinerDock", "InspectorDock" })
+                {
+                    auto* pane = dock(key);
+                    Check(pane && !pane->isClosed(), key);
+                }
+                for (const auto* key : { "MaterialInspectorDock", "MaterialPreviewDock" })
+                {
+                    auto* pane = dock(key);
+                    Check(pane && pane->isClosed(), key);
+                }
+                OpenViewPane(ProbePane);
+                OpenViewPane(ProbePane);
+                qInfo("Test pane factory calls %d", events.factories);
+                Check(events.factories == 1 && events.content && GetViewPaneWidget<QWidget>(ProbePane) == events.content,
+                    "OpenViewPane twice and GetViewPaneWidget");
+                CloseViewPane(ProbePane);
+                UnregisterViewPane(ProbePane);
+                Check(!GetViewPaneWidget<QWidget>(ProbePane), "UnregisterViewPane");
+            }
+
+            void Actions(EditorMainWindow& window)
+            {
+                auto* manager = AZ::Interface<ActionManagerInterface>::Get();
+                auto* internal = AZ::Interface<ActionManagerInternalInterface>::Get();
+                Check(manager && internal, "ActionManager");
+                if (!manager || !internal)
+                {
+                    return;
+                }
+                QFile manifest(":/CeeTests/actions.csv");
+                Check(manifest.open(QFile::ReadOnly), "action manifest");
+                manifest.readLine();
+                int count = 0;
+                int found = 0;
+                while (!manifest.atEnd())
+                {
+                    const auto id = manifest.readLine().split(',').first();
+                    const bool registered = manager->IsActionRegistered(id.constData());
+                    qInfo("Action %d %s", registered, id.constData());
+                    found += registered;
+                    ++count;
+                }
+                qInfo("Sandbox action IDs %d/%d", found, count);
+                Check(count == 44, "frozen menu inventory");
+                struct Binding { const char* id; const char* oldId; const char* key; };
+                const Binding bindings[] = {
+                    { "o3de.action.file.new", "cee.action.file.newLevel", "Ctrl+N" },
+                    { "o3de.action.file.open", "cee.action.file.openLevel", "Ctrl+O" },
+                    { "o3de.action.file.save", "cee.action.file.saveLevel", "Ctrl+S" },
+                    { "o3de.action.edit.undo", "cee.action.edit.undo", "Ctrl+Z" },
+                    { "o3de.action.edit.redo", "cee.action.edit.redo", "Ctrl+Shift+Z" },
+                };
+                for (const auto& binding : bindings)
+                {
+                    auto* action = manager->IsActionRegistered(binding.id) ? internal->GetAction(binding.id) : nullptr;
+                    Check(action && action->shortcut() == QKeySequence(QString::fromLatin1(binding.key)), binding.id);
+                    Check(!manager->IsActionRegistered(binding.oldId), binding.oldId);
+                }
+                QLineEdit input(&window);
+                input.show();
+                input.setFocus();
+                input.insert("edit");
+                QKeyEvent undo(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+                QApplication::sendEvent(&input, &undo);
+                Check(input.text().isEmpty() && input.isRedoAvailable(), "local text undo");
+            }
+
+            void Rejection(EditorMainWindow& window)
+            {
+                Check(!window.IsSceneDirty(), "new scene starts clean");
+                for (bool dirty : { false, true })
+                {
+                    if (dirty)
+                    {
+                        window.MarkSceneDirty();
+                    }
+                    const auto title = window.windowTitle();
+                    AZ::EntityId entity;
+                    EditorRequests::Bus::BroadcastResult(entity, &EditorRequests::CreateNewEntity, AZ::EntityId{});
+                    qInfo("Null create valid=%d dirty=%d -> %d", entity.IsValid(), dirty, window.IsSceneDirty());
+                    Check(!entity.IsValid(), "Null rejects entity creation");
+                    Check(window.IsSceneDirty() == dirty && title == window.windowTitle(), "rejected creation preserves dirty and title");
+                }
+                window.ClearSceneDirty(); // Allow the external close even on the broken baseline.
+            }
+
+            int failures = 0;
+        };
+    }
+
+    void ScheduleEditorTests()
+    {
+        const QByteArray stage = qgetenv("CEE_SANDBOX_STAGE");
+        if ((!qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS") && stage.isEmpty()) ||
+            !QCoreApplication::arguments().contains(QStringLiteral("--engine=null")))
+        {
+            return;
         }
-        Q_COREAPP_STARTUP_FUNCTION(ScheduleDocumentTests)
+        if (qEnvironmentVariableIsSet("CEE_USER_ROOT"))
+        {
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, qEnvironmentVariable("CEE_USER_ROOT"));
+        }
+        if (stage.isEmpty())
+        {
+            QTimer::singleShot(1000, []()
+            {
+                if (TestDocuments())
+                {
+                    qInfo("CEE document tests passed");
+                }
+            });
+            return;
+        }
+        QTimer::singleShot(1000, [stage, events = std::make_shared<StartupEvents>(stage)]()
+        {
+            SandboxChecks checks;
+            QWidget* main = nullptr;
+            EditorRequests::Bus::BroadcastResult(main, &EditorRequests::GetMainWindow);
+            auto* window = qobject_cast<EditorMainWindow*>(main);
+            checks.Check(window && window->isVisible(), "visible EditorRequests::GetMainWindow");
+            if (window)
+            {
+                qInfo("Qt %s, DPR %.2f, settings %s", qVersion(), window->devicePixelRatioF(), qPrintable(QSettings().fileName()));
+                if (stage == "A2")
+                {
+                    const auto output = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("window.png");
+                    checks.Check(window->window()->grab().save(output), "window screenshot");
+                    qInfo("Screenshot %s", qPrintable(output));
+                    checks.Resources(*window);
+                }
+                else if (stage == "A3") { checks.Picker(*window, *events); }
+                else if (stage == "A4") { checks.Panes(*window, *events); }
+                else if (stage == "A5") { checks.Actions(*window); }
+                else if (stage == "A6") { checks.Rejection(*window); }
+                else { checks.Check(false, "unknown stage"); }
+            }
+            if (checks.failures == 0)
+            {
+                qInfo("CEE Sandbox %s passed", stage.constData());
+            }
+            qInfo("CEE Sandbox %s finished (%d failures)", stage.constData(), checks.failures);
+        });
     }
 }
