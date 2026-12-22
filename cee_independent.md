@@ -29,8 +29,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。 |
-| 进行中与下一步 | A5 清单注册 43/44，见 actions-cee.csv。接下来统一文本、材质、场景历史路由。A6 保留拒绝标脏反例。 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10。A5 首批提交为 `9e43f6c`，菜单层次、吸附与 Play Controls 自动检查通过。菜单提交 `ff04e5b`。A5 文本和双材质文档的历史路由自动检查通过。 |
+| 进行中与下一步 | 开始 A6，IEntityMirror 与后端创建和删除契约正在修改，继续统一各入口，补 A6 拒绝及原生测试。 |
 | 验证证据与阻塞 | 见 6.3。原生配置按 6.2 完整构建中，尚未验收。实际拖靠、混合 DPI 及原生流程未验。 |
 
 ### 0.2 首次实施先保存现状
@@ -351,6 +351,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A5 焦点与文档历史**　2026-12-22。移除材质面板两份 QShortcut，主菜单与工具栏动作共用焦点和历史可用性判断。焦点在输入框时只用本地历史，材质操作查活动 UUID，另一份文档的通知只更新自己的修改标记。场景暂禁用。按 6.1 增量构建并运行 `ctest --test-dir build/sandbox-null -C profile -R '^documents$|^sandbox_A5$' --output-on-failure --no-tests=error`。首轮 focus-test.log 的隔离桌面没有激活主窗口，保留三条失败，测试增加激活和焦点断言。最终 `build/sandbox-null/evidence/A5-menu/active.log`、active-test.log、active-documents.log、active-A5.log 通过 2/2，日志只对 b.json 各执行一次撤销、重做。浮动面板和原生材质未验证。
 
 **A5 菜单与工具栏**　2026-12-22，`feature/sandbox-parity`。对照 O/Core/EditorActionsHandler.cpp:1803–2042 与 O/CryEdit.cpp:1909–1944。保留原 CSV，新增 [逐项记录](Docs/SandboxReview/actions-cee.csv)。bound 表示已绑定，未逐个打开外部网页。GameLift 仅有上游菜单引用。Show Log 打开实时日志，Welcome 和 About 使用独立宿主信息。单独保留 CEE 默认工作区命令。原生没有场景过滤器时限制新建、打开和另存。切换网格、角度与缩放吸附分别复用同一 QAction。键位迁移版本 2 追加定位、首选项及文档链接。
 

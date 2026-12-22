@@ -10,8 +10,8 @@ o3de.action.project.new,disabled,No project manager is connected.
 o3de.action.project.open,disabled,Select a working project at startup with --project.
 o3de.action.file.showLog,bound,Opens the live trace log
 o3de.action.editor.exit,bound,
-o3de.action.edit.undo,pending,Focus routing and native history
-o3de.action.edit.redo,pending,Focus routing and native history
+o3de.action.edit.undo,bound,Focused text or active material only. Scene history pending.
+o3de.action.edit.redo,bound,Focused text or active material only. Scene history pending.
 o3de.action.edit.snap.toggleGridSnapping,bound,
 o3de.action.edit.snap.toggleAngleSnapping,bound,
 o3de.action.edit.globalPreferences,bound,

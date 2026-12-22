@@ -8,6 +8,7 @@
 
 #if !defined(Q_MOC_RUN)
 #include <Window/ViewPaneRegistry.h>
+#include <QPointer>
 
 #include <MaterialEditor/Vendor/AtomToolsFramework/Document/AtomToolsDocumentInspector.h>
 #include <MaterialEditor/Vendor/AtomToolsFramework/Document/AtomToolsDocumentNotificationBus.h>
@@ -144,6 +145,9 @@ namespace CrossEngineEditor
         void SaveNamedLayout();
         void RefreshLayoutActions();
         void ShowWelcome();
+        bool CanEditHistory(bool redo) const;
+        void EditHistory(bool redo);
+        void OnDocumentUndoStateChanged(const AZ::Uuid& documentId) override;
         void ShowCommandPalette();
         void ShowPreferences();
         void SaveWorkspace();
@@ -306,6 +310,14 @@ namespace CrossEngineEditor
         QString m_documentPath;
         QString m_untitledId;
         QString m_nativeSavePath; // first manual save of an untitled native scene
+        void SetEditTarget(QWidget* widget);
+        void RefreshHistoryActions();
+        enum class EditTarget { Scene, Material, Text };
+        EditTarget m_editTarget = EditTarget::Scene;
+        QPointer<QWidget> m_textTarget;
+        QMetaObject::Connection m_textChanged;
+        QMetaObject::Connection m_textDestroyed;
+        bool m_historyReady = false;
         bool m_sceneDirty = false;
 
         //! Docked material preview panel resolved once from ADS on first use.

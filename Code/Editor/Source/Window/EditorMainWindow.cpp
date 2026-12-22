@@ -100,7 +100,11 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QResizeEvent>
 #include <QSet>
 #include <QSettings>
-#include <QShortcut>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
+#include <QMenuBar>
+#include <QTextDocument>
 #include <QShowEvent>
 #include <QStatusBar>
 #include <QTimer>
@@ -214,6 +218,9 @@ namespace CrossEngineEditor
 
     EditorMainWindow::~EditorMainWindow()
     {
+        m_historyReady = false;
+        disconnect(m_textChanged);
+        disconnect(m_textDestroyed);
         AtomToolsFramework::AtomToolsDocumentNotificationBus::Handler::BusDisconnect();
 
         // The mirror bridge (application-owned) OUTLIVES this window; drop the dirty callback
@@ -370,41 +377,13 @@ namespace CrossEngineEditor
                 }
             });
 
-            // Undo / Redo
-            connect(toolbar, &CeeMaterialToolbar::UndoRequested, this, [this]()
+            auto editHistory = [this, host](bool redo)
             {
-                if (m_materialInspector)
-                {
-                    const AZ::Uuid docId = m_materialInspector->GetDocumentId();
-                    AtomToolsFramework::AtomToolsDocumentRequestBus::Event(
-                        docId, &AtomToolsFramework::AtomToolsDocumentRequests::Undo);
-                }
-            });
-
-            connect(toolbar, &CeeMaterialToolbar::RedoRequested, this, [this]()
-            {
-                if (m_materialInspector)
-                {
-                    const AZ::Uuid docId = m_materialInspector->GetDocumentId();
-                    AtomToolsFramework::AtomToolsDocumentRequestBus::Event(
-                        docId, &AtomToolsFramework::AtomToolsDocumentRequests::Redo);
-                }
-            });
-
-            // Ctrl+Z / Ctrl+Shift+Z reach the material document while the material panel owns
-            // the focus (editor_polish.md §12.8): the scene-level placeholder actions holding
-            // those keys are disabled, and a disabled shortcut never enters Qt's candidate set
-            // (qshortcutmap.cpp), so this stays unambiguous. When scene undo ships (rbfx v1.5),
-            // revisit this split. Undo()/Redo() self-guard on CanUndo/CanRedo, so firing while
-            // the buttons are disabled is a no-op.
-            auto addDocShortcut = [host, toolbar](const QString& key, void (CeeMaterialToolbar::*signal)())
-            {
-                auto* shortcut = new QShortcut(QKeySequence(key), host);
-                shortcut->setContext(Qt::WidgetWithChildrenShortcut);
-                connect(shortcut, &QShortcut::activated, toolbar, signal);
+                SetEditTarget(host);
+                EditHistory(redo);
             };
-            addDocShortcut(QStringLiteral("Ctrl+Z"), &CeeMaterialToolbar::UndoRequested);
-            addDocShortcut(QStringLiteral("Ctrl+Shift+Z"), &CeeMaterialToolbar::RedoRequested);
+            connect(toolbar, &CeeMaterialToolbar::UndoRequested, this, [editHistory] { editHistory(false); });
+            connect(toolbar, &CeeMaterialToolbar::RedoRequested, this, [editHistory] { editHistory(true); });
 
             // Store toolbar pointer so OnDocumentOpened/OnDocumentCleared can refresh it.
             m_materialToolbar = toolbar;
@@ -1042,6 +1021,125 @@ namespace CrossEngineEditor
         return true;
     }
 
+    void EditorMainWindow::SetEditTarget(QWidget* widget)
+    {
+        if (!widget)
+        {
+            return;
+        }
+        // Menus, tool buttons and the command palette must not steal the previous edit target.
+        for (auto* parent = widget; parent; parent = parent->parentWidget())
+        {
+            if (qobject_cast<QMenu*>(parent) || qobject_cast<QMenuBar*>(parent) ||
+                qobject_cast<QToolBar*>(parent) || qobject_cast<QDialog*>(parent))
+            {
+                return;
+            }
+            if (parent == this)
+            {
+                break;
+            }
+        }
+        disconnect(m_textChanged);
+        disconnect(m_textDestroyed);
+        m_textTarget.clear();
+        auto* line = qobject_cast<QLineEdit*>(widget);
+        auto* plain = qobject_cast<QPlainTextEdit*>(widget);
+        auto* rich = qobject_cast<QTextEdit*>(widget);
+        if (line || plain || rich)
+        {
+            m_editTarget = EditTarget::Text;
+            m_textTarget = widget;
+            m_textDestroyed = connect(widget, &QObject::destroyed, this, &EditorMainWindow::RefreshHistoryActions);
+            if (line)
+            {
+                m_textChanged = connect(line, &QLineEdit::textChanged, this, &EditorMainWindow::RefreshHistoryActions);
+            }
+            else
+            {
+                auto* doc = plain ? plain->document() : rich->document();
+                m_textChanged = connect(doc, &QTextDocument::contentsChanged, this, &EditorMainWindow::RefreshHistoryActions);
+            }
+        }
+        else
+        {
+            m_editTarget = EditTarget::Scene;
+            for (const char* name : { k_dockMaterialInspector, k_dockMaterialPreview })
+            {
+                auto* content = DockContent(name);
+                if (content && (content == widget || content->isAncestorOf(widget)))
+                {
+                    m_editTarget = EditTarget::Material;
+                    break;
+                }
+            }
+        }
+        RefreshHistoryActions();
+    }
+
+    bool EditorMainWindow::CanEditHistory(bool redo) const
+    {
+        if (m_editTarget == EditTarget::Text)
+        {
+            if (auto* line = qobject_cast<QLineEdit*>(m_textTarget.data()))
+            {
+                return !line->isReadOnly() && (redo ? line->isRedoAvailable() : line->isUndoAvailable());
+            }
+            auto* plain = qobject_cast<QPlainTextEdit*>(m_textTarget.data());
+            auto* rich = qobject_cast<QTextEdit*>(m_textTarget.data());
+            auto* doc = plain && !plain->isReadOnly() ? plain->document() :
+                rich && !rich->isReadOnly() ? rich->document() : nullptr;
+            return doc && (redo ? doc->isRedoAvailable() : doc->isUndoAvailable());
+        }
+        if (m_editTarget == EditTarget::Material && !m_activeDocumentId.IsNull())
+        {
+            const auto* document = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(m_activeDocumentId);
+            return document && (redo ? document->CanRedo() : document->CanUndo());
+        }
+        return false;
+    }
+
+    void EditorMainWindow::EditHistory(bool redo)
+    {
+        if (!CanEditHistory(redo))
+        {
+            return;
+        }
+        if (m_editTarget == EditTarget::Text)
+        {
+            QMetaObject::invokeMethod(m_textTarget.data(), redo ? "redo" : "undo", Qt::DirectConnection);
+        }
+        else if (m_editTarget == EditTarget::Material)
+        {
+            auto* document = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(m_activeDocumentId);
+            redo ? document->Redo() : document->Undo();
+        }
+        RefreshHistoryActions();
+    }
+
+    void EditorMainWindow::RefreshHistoryActions()
+    {
+        if (m_historyReady)
+        {
+            auto* manager = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get();
+            manager->UpdateAction(AZStd::string(CeeActions::EditUndo));
+            manager->UpdateAction(AZStd::string(CeeActions::EditRedo));
+        }
+    }
+
+    void EditorMainWindow::OnDocumentUndoStateChanged(const AZ::Uuid& documentId)
+    {
+        if (documentId == m_activeDocumentId)
+        {
+            RefreshHistoryActions();
+            if (auto* doc = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(documentId);
+                doc && m_materialToolbar)
+            {
+                m_materialToolbar->UpdateUndoRedoState(doc->CanUndo(), doc->CanRedo());
+            }
+        }
+    }
+
     void EditorMainWindow::ShowCommandPalette()
     {
         CommandPalette::Show(this, CollectCommands());
@@ -1153,6 +1251,7 @@ namespace CrossEngineEditor
     void EditorMainWindow::OnDocumentOpened(const AZ::Uuid& documentId)
     {
         m_activeDocumentId = documentId;
+        RefreshHistoryActions();
         OpenViewPane(k_dockMaterialInspector);
         OpenViewPane(k_dockMaterialPreview);
         m_materialPreviewPanel = FindMaterialPreviewPanel();
@@ -1215,6 +1314,7 @@ namespace CrossEngineEditor
             return;
         }
         m_activeDocumentId = AZ::Uuid::CreateNull();
+        RefreshHistoryActions();
         if (m_materialInspector)
         {
             m_materialInspector->Reset();
@@ -1250,6 +1350,12 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OnDocumentModified(const AZ::Uuid& documentId)
     {
+        if (m_activeDocumentId != documentId)
+        {
+            UpdateMaterialDocModifiedMarker(documentId);
+            return;
+        }
+        RefreshHistoryActions();
         // Update undo/redo button state whenever a document is modified.
         bool canUndo = false;
         bool canRedo = false;
@@ -1453,6 +1559,9 @@ namespace CrossEngineEditor
         menuManagerInternal->RefreshMenus();
         menuManagerInternal->RefreshMenuBars();
         HotKeys::Restore(CollectCommands());
+        m_historyReady = true;
+        connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* current) { SetEditTarget(current); });
+        SetEditTarget(QApplication::focusWidget());
     }
 
     void EditorMainWindow::PopulateCreateMenu()

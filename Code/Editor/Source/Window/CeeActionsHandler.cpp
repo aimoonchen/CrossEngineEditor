@@ -60,12 +60,6 @@ namespace CrossEngineEditor
         constexpr AZStd::string_view k_helpApi = "cee.action.help.api";
         constexpr AZStd::string_view k_helpGithub = "cee.action.help.github";
 
-        //! Why Undo/Redo are registered but disabled (R1-A): the undo stack is alive but the
-        //! engine backends are not command-ified - a re-mirror rebuilds mirror entities and
-        //! orphans the history. Until rbfx v1.5 lands: visible, greyed, honest tooltip.
-        constexpr const char* k_undoDisabledTooltip =
-            "Undo is disabled until engine-side edits become undo commands (rbfx v1.5).";
-
         AZStd::string ViewPanelActionId(AZStd::string_view dockName)
         {
             return AZStd::string::format("cee.action.view.panel.%.*s",
@@ -279,35 +273,16 @@ namespace CrossEngineEditor
         const AZStd::string context(EditorIdentifiers::MainWindowActionContextIdentifier);
         EditorMainWindow* mainWindow = m_mainWindow;
 
-        // --- Undo / Redo placeholders (P0-7 / R1-A): registered + hotkeyed + driven through the
-        // framework's undo entry points, but held disabled with an honest tooltip until rbfx
-        // v1.5. AlwaysShow keeps them visible while disabled.
-        struct UndoEntry
+        for (bool redo : { false, true })
         {
-            AZStd::string_view m_id;
-            const char* m_name;
-            const char* m_hotkey;
-            void (AzToolsFramework::ToolsApplicationRequests::*m_request)();
-        };
-        for (const UndoEntry& entry :
-             { UndoEntry{ CeeActions::EditUndo, "Undo", "Ctrl+Z", &AzToolsFramework::ToolsApplicationRequests::UndoPressed },
-               UndoEntry{ CeeActions::EditRedo, "Redo", "Ctrl+Shift+Z",
-                          &AzToolsFramework::ToolsApplicationRequests::RedoPressed } })
-        {
-            AzToolsFramework::ActionProperties properties;
-            properties.m_name = entry.m_name;
-            properties.m_description = k_undoDisabledTooltip;
-            properties.m_category = "Edit";
-            properties.m_menuVisibility = AzToolsFramework::ActionVisibility::AlwaysShow;
-
-            m_actionManagerInterface->RegisterAction(
-                context, AZStd::string(entry.m_id), properties,
-                [request = entry.m_request]
-                {
-                    AzToolsFramework::ToolsApplicationRequestBus::Broadcast(request);
-                });
-            m_actionManagerInterface->InstallEnabledStateCallback(AZStd::string(entry.m_id), [] { return false; });
-            m_hotKeyManagerInterface->SetActionHotKey(AZStd::string(entry.m_id), entry.m_hotkey);
+            const AZStd::string id(redo ? CeeActions::EditRedo : CeeActions::EditUndo);
+            RegisterMainWindowAction(id.c_str(), redo ? "&Redo" : "&Undo",
+                "Use the focused text or document history. Scene history requires native replay support.",
+                [mainWindow, redo] { mainWindow->EditHistory(redo); }, redo ? "Ctrl+Shift+Z" : "Ctrl+Z");
+            m_actionManagerInterface->InstallEnabledStateCallback(id, [mainWindow, redo]
+            {
+                return mainWindow->CanEditHistory(redo);
+            });
         }
 
         // --- File (P1-12: same operations the handwritten menu drove, hotkeys via HotKeyManager).

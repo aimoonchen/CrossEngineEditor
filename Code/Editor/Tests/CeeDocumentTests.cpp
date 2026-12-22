@@ -204,6 +204,18 @@ namespace CrossEngineEditor
             CEE_CHECK(window->FindMaterialPreviewPanel());
             auto* toolbar = window->findChild<CeeMaterialToolbar*>();
             CEE_CHECK(toolbar && toolbar->CurrentDocumentId() == b);
+            auto* actions = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get();
+            auto* undo = actions->GetAction("o3de.action.edit.undo");
+            auto* redo = actions->GetAction("o3de.action.edit.redo");
+            auto* docA = AtomToolsDocumentRequestBus::FindFirstHandler(a);
+            auto* docB = AtomToolsDocumentRequestBus::FindFirstHandler(b);
+            CEE_CHECK(docA && docB && docA->CanUndo() && docB->CanUndo());
+            toolbar->UndoRequested();
+            CEE_CHECK(docA->CanUndo() && docB->CanRedo() && !undo->isEnabled() && redo->isEnabled());
+            undo->trigger();
+            CEE_CHECK(docA->CanUndo() && !docA->CanRedo() && docB->CanRedo());
+            redo->trigger();
+            CEE_CHECK(docB->CanUndo() && !docB->CanRedo() && undo->isEnabled());
             answers = { QMessageBox::Cancel };
             toolbar->CloseRequested();
             CEE_CHECK(answers.isEmpty() && docs->GetDocumentCount() == 2);
@@ -1385,11 +1397,28 @@ namespace CrossEngineEditor
                 }
                 QLineEdit input(&window);
                 input.show();
+                // The isolated desktop has no foreground window until activated in Qt.
+                QApplication::setActiveWindow(window.window());
                 input.setFocus();
+                Check(QApplication::focusWidget() == &input, "isolated editor owns text focus");
                 input.insert("edit");
                 QKeyEvent undo(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
                 QApplication::sendEvent(&input, &undo);
                 Check(input.text().isEmpty() && input.isRedoAvailable(), "local text undo");
+                auto* historyUndo = internal->GetAction("o3de.action.edit.undo");
+                auto* historyRedo = internal->GetAction("o3de.action.edit.redo");
+                Check(historyRedo->isEnabled() && !historyUndo->isEnabled(), "text history drives shared actions");
+                historyRedo->trigger();
+                Check(input.text() == "edit" && historyUndo->isEnabled(), "shared redo edits focused input");
+                if (auto* button = toolbar ? toolbar->widgetForAction(historyUndo) : nullptr)
+                {
+                    button->setFocus();
+                    historyUndo->trigger();
+                    Check(input.text().isEmpty() && historyRedo->isEnabled(), "toolbar retains text target");
+                }
+                window.setFocus();
+                Check(QApplication::focusWidget() == &window, "return focus to the scene");
+                Check(!historyUndo->isEnabled() && !historyRedo->isEnabled(), "scene cannot consume other document history");
             }
 
             void Rejection(EditorMainWindow& window)
