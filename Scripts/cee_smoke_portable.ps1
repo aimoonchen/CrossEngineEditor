@@ -29,8 +29,21 @@ foreach ($item in @('iconengines','imageformats','styles','generic','qt.conf')) 
 $oldPath = $env:Path
 $oldPlugins = $env:QT_PLUGIN_PATH
 $oldPlatforms = $env:QT_QPA_PLATFORM_PLUGIN_PATH
+# Deny writes only in this newly staged copy. Check the guard, since file
+# attributes alone do not make Windows directories read-only.
+$acl = [IO.Directory]::GetAccessControl($bin, 'Access')
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$deny = [Security.AccessControl.FileSystemAccessRule]::new($account, 'Write', 'ContainerInherit,ObjectInherit', 'None', 'Deny')
+$acl.AddAccessRule($deny)
 Push-Location -LiteralPath $stage
 try {
+    [IO.Directory]::SetAccessControl($bin, $acl)
+    try {
+        [IO.File]::WriteAllText((Join-Path $bin 'write-probe.txt'), 'unexpected')
+        throw "Write guard ineffective in $bin"
+    } catch [System.UnauthorizedAccessException] {
+        Write-Host "Confirmed read-only deployment in $bin"
+    }
     $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:QT_PLUGIN_PATH = $bin
     $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $bin 'platforms'
@@ -42,4 +55,6 @@ try {
     $env:Path = $oldPath
     $env:QT_PLUGIN_PATH = $oldPlugins
     $env:QT_QPA_PLATFORM_PLUGIN_PATH = $oldPlatforms
+    $acl.RemoveAccessRuleSpecific($deny)
+    [IO.Directory]::SetAccessControl($bin, $acl)
 }

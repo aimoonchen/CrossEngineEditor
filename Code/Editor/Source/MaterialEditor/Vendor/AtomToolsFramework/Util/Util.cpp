@@ -12,6 +12,7 @@
 // Modifications: removed Atom-specific includes, added Atom-free path resolution.
 
 #include <MaterialEditor/Vendor/AtomToolsFramework/Util/Util.h>
+#include <Application/EditorPaths.h>
 #include <AzCore/IO/ByteContainerStream.h>
 #include <AzCore/IO/SystemFile.h>
 #include <AzCore/Settings/SettingsRegistry.h>
@@ -396,7 +397,8 @@ namespace AtomToolsFramework
 
     AZStd::string GetUniqueUntitledFilePath(const AZStd::string& extension)
     {
-        return GetUniqueFilePath(AZStd::string::format("%s/Assets/untitled.%s", AZ::Utils::GetProjectPath().c_str(), extension.c_str()));
+        return GetUniqueFilePath(AZStd::string::format("%s/untitled.%s",
+            CrossEngineEditor::EditorPaths::MaterialDirectory().toUtf8().constData(), extension.c_str()));
     }
 
     bool ValidateDocumentPath(AZStd::string& path)
@@ -843,7 +845,11 @@ namespace AtomToolsFramework
                     return visitorFn(fullPath);
                 }
 
-                VisitFilesInFolder(fullPath, visitorFn, recurse);
+                const QFileInfo child(QString::fromUtf8(fullPath.c_str()));
+                if (recurse && !child.isJunction() && !child.isSymbolicLink())
+                {
+                    VisitFilesInFolder(fullPath, visitorFn, true);
+                }
                 return true;
             });
     }
@@ -913,20 +919,8 @@ namespace AtomToolsFramework
 
     AZStd::vector<AZStd::string> GetSupportedSourceFolders()
     {
-        // CEE: return project root + engine root instead of broadcasting
-        // AssetSystemRequestBus (no AssetProcessor in CEE).
-        AZStd::vector<AZStd::string> scanFolders;
-        AZ::IO::FixedMaxPath projectRoot = AZ::Utils::GetProjectPath();
-        if (!projectRoot.empty())
-        {
-            scanFolders.push_back(projectRoot.c_str());
-        }
-        AZ::IO::FixedMaxPath engineRoot = AZ::Utils::GetEnginePath();
-        if (!engineRoot.empty())
-        {
-            scanFolders.push_back(engineRoot.c_str());
-        }
-        return scanFolders;
+        // Framework ProjectPath and EngineRoot both identify the read-only installation.
+        return { CrossEngineEditor::EditorPaths::MaterialDirectory().toUtf8().constData() };
     }
 
     void AddRegisteredScriptToMenu(QMenu* menu, const AZStd::string& registryKey, const AZStd::vector<AZStd::string>& arguments)

@@ -7,6 +7,7 @@
 #include <BackendAPI/EngineSession.h>
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
+#include <Application/EditorPaths.h>
 #include <BackendAPI/IEntityMirror.h>
 #include <Application/EntityMirrorBridge.h>
 #include <Framework/EngineNodeComponent.h>
@@ -193,6 +194,14 @@ namespace CrossEngineEditor
         BackendInitParams initParams;
         initParams.m_projectPath = ReadArgValue(startupArgs, "--project");
         initParams.m_scenePath = ReadArgValue(startupArgs, "--scene");
+        if (initParams.m_projectPath.empty() &&
+            (startupArgs.contains("--project") || startupArgs.contains("--project=")))
+        {
+            qCritical("An explicit --project requires a directory.");
+            m_backend.reset();
+            EngineSession::Finish();
+            return;
+        }
         if (auto result = m_backend->Initialize(initParams); !result)
         {
             qCritical("Cannot initialize engine '%s' (error %d).", m_backendName.c_str(), static_cast<int>(result.error()));
@@ -202,6 +211,7 @@ namespace CrossEngineEditor
             return;
         }
         AZ::Interface<IEngineBackend>::Register(m_backend.get());
+        EditorPaths::SetWorkingProject(QString::fromUtf8(initParams.m_projectPath.c_str()));
         qInfo("CrossEngineEditor engine=%s", m_backendName.c_str());
 
         // Bridge editor edits back to the engine object model and pull engine objects in
@@ -258,11 +268,7 @@ namespace CrossEngineEditor
             m_mainWindow->SetStatusInfo(
                 QString::fromUtf8(projectPath.c_str()), QString::fromUtf8(m_backendName.c_str()));
 
-            const AZStd::string scenePath = ReadArgValue(arguments(), "--scene");
-            if (!scenePath.empty())
-            {
-                m_mainWindow->SetSceneDisplayName(QString::fromUtf8(scenePath.c_str()));
-            }
+            m_mainWindow->SetSceneDocument(QString::fromUtf8(initParams.m_scenePath.c_str()));
         }
 
         // Install our viewport interaction handler. Unlike the engine default

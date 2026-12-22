@@ -96,6 +96,10 @@ namespace CrossEngineEditor
         virtual bool OpenScene(const AZStd::string& /*path*/) { return false; } // empty = new
         virtual bool SaveScene(const AZStd::string& path) { (void)path; return false; }
 
+        //! Opt in only when SaveScene(explicitPath) writes a recovery copy without
+        //! retargeting the live document or its save point. Suffix for untitled scenes.
+        virtual const char* GetRecoveryExtension() const { return nullptr; }
+
         // ----- Migration batch 1 (rbfx_migration.md §3.1) ----------------------------
         // CreatePrefabFromNodes / AssignMaterial / AssignAnimation / SerializeNodes /
         // PasteNodes were slimmed off this surface (E2, filament_migration.md §7.1): they are

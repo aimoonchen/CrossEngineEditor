@@ -19,6 +19,9 @@
 #include <AzCore/Settings/ConfigParser.h>
 #include <AzCore/Settings/SettingsRegistryImpl.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
+#if defined(CEE_STANDALONE)
+#include <AzCore/Settings/StandaloneUserRoot.h>
+#endif
 #include <AzCore/Settings/SettingsRegistryVisitorUtils.h>
 #include <AzCore/std/string/conversions.h>
 #include <AzCore/Utils/Utils.h>
@@ -1011,8 +1014,13 @@ namespace AZ::SettingsRegistryMergeUtils
         registry.Set(FilePathKey_BinaryFolder, exePath.LexicallyNormal().Native());
 
 #if defined(CEE_STANDALONE)
-        // Keep even optional tooling lookups out of the user's registered O3DE installation.
-        registry.Set(FilePathKey_O3deManifestRootFolder, (exePath / "user").Native());
+        // The host validates this before constructing ToolsApplication. Keep the
+        // normal alias and platform-cache derivation below on every registry merge.
+        const auto userRoot = StandaloneUserRoot();
+        registry.Set(FilePathKey_O3deManifestRootFolder, userRoot.Native());
+        registry.Set(FixedValueString(BootstrapSettingsRootKey) + "/project_user_path", userRoot.Native());
+        registry.Set(FixedValueString(BootstrapSettingsRootKey) + "/project_cache_path", (userRoot / "Cache").Native());
+        registry.Set(FixedValueString(BootstrapSettingsRootKey) + "/project_log_path", (userRoot / "log").Native());
 #else
         // O3de manifest folder
         if (AZ::IO::FixedMaxPath o3deManifestPath = FindO3deManifestCachePath(registry);

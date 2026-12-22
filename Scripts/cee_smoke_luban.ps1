@@ -38,6 +38,16 @@ $desktop = Join-Path $work 'CeeDesktopTests.exe'
 if ($LASTEXITCODE) { throw "Could not compile the isolated desktop test" }
 
 function Test-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [string]$Marker) {
+    $oldRoot = $env:CEE_USER_ROOT
+    try {
+        $env:CEE_USER_ROOT = Join-Path $work ("user-$Name-" + [guid]::NewGuid())
+        Invoke-CeeLaunch $Name $Options $ExpectedCode $Marker
+    } finally {
+        $env:CEE_USER_ROOT = $oldRoot
+    }
+}
+
+function Invoke-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [string]$Marker) {
     $err = Join-Path $work "$Name.err"
     $out = Join-Path $work "$Name.out"
     if ($ExpectedCode -eq 0) {
@@ -83,6 +93,7 @@ function Test-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [st
 
 Test-CeeLaunch 'luban' "--engine=luban --project ""$work"" --scene scene.lbp" 0 'CEE D3D12 first present completed.'
 Test-CeeLaunch 'invalid' '--engine=unknown' 2 ''
+Test-CeeLaunch 'o3de' '--engine=o3de' 2 ''
 Test-CeeLaunch 'duplicate' '--engine=luban --engine=luban' 2 ''
 Test-CeeLaunch 'conflict' '--engine=luban --backend null' 2 ''
 Test-CeeLaunch 'missing' '--engine=' 2 ''

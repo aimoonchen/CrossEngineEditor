@@ -140,8 +140,8 @@ namespace CrossEngineEditor
 
         //! Two-cell status bar contents (editor_polish.md P1-17): project path / backend name.
         void SetStatusInfo(const QString& projectPath, const QString& backendName);
-        //! Display name of the open scene (title bar + dialogs); empty = untitled.
-        void SetSceneDisplayName(const QString& sceneName);
+        //! A new untitled scene gets its own recovery key even if its title is reused.
+        void SetSceneDocument(const QString& path, const QString& untitledName = {});
         [[nodiscard]] bool IsSceneDirty() const
         {
             return m_sceneDirty;
@@ -233,7 +233,7 @@ namespace CrossEngineEditor
         //! Title bar = editor - scene [*dirty].
         void UpdateWindowTitle();
 
-        //! Autosave timer slot: save the engine scene to <scene>.autosave when dirty.
+        //! Autosave never advances the manual save point.
         void OnAutosaveTimeout();
 
         //! (Re)start the autosave timer from the current preferences.
@@ -294,6 +294,10 @@ namespace CrossEngineEditor
         //! Autosave (P2): periodic save of the engine scene while dirty.
         QTimer* m_autosaveTimer = nullptr;
         QString m_sceneDisplayName;
+        QString m_projectPath;
+        QString m_backendName;
+        QString m_documentPath;
+        QString m_untitledId;
         QString m_nativeSavePath; // first manual save of an untitled native scene
         bool m_sceneDirty = false;
 

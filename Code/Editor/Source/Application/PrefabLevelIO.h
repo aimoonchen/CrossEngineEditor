@@ -28,6 +28,19 @@ namespace CrossEngineEditor::PrefabLevelIO
             loader->SaveTemplateToString(owner->GetRootPrefabTemplateId(), bytes) && !bytes.empty();
     }
 
+    inline bool WriteSnapshot(const QString& path, const AZStd::string& bytes)
+    {
+        QSaveFile file(path);
+        const auto size = static_cast<qint64>(bytes.size());
+        return file.open(QIODevice::WriteOnly) && file.write(bytes.data(), size) == size && file.commit();
+    }
+
+    inline bool SaveCopy(const QString& path)
+    {
+        AZStd::string bytes;
+        return Snapshot(bytes) && WriteSnapshot(path, bytes);
+    }
+
     inline bool Save(const QString& path)
     {
         auto* owner = AZ::Interface<Ownership>::Get();
@@ -48,9 +61,7 @@ namespace CrossEngineEditor::PrefabLevelIO
         }
 
         // Ownership::SaveToStream changes the live path before the first write.
-        QSaveFile file(path);
-        const auto size = static_cast<qint64>(bytes.size());
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes.data(), size) != size || !file.commit())
+        if (!WriteSnapshot(path, bytes))
         {
             return false;
         }

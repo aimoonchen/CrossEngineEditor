@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0。第 6.1 节在全新 `build/sandbox-null` 通过，新增反例与常规测试分开运行 |
-| 进行中与下一步 | A1。先处理独立框架的用户根、Null 的项目枚举、Qt 设置和恢复副本，再验证只读部署 |
-| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/`。环境在 `env.txt`，构建与回归见 `build.log`、`ctest.log`、`guard.log`、`portable.log`，反例见 `probes.log`。复现方法见 6.3 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径。第 6.1 节通过，常规 CTest 4/4 |
+| 进行中与下一步 | A2。预检缺 169 个文件，执行第 2 节的复制、编入、样式与图标验证。A3–A6 反例仍保留 |
+| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/`、`A1/` 和 `build/sandbox-native/evidence/A1/`，详见 6.3。原生适配器只做了选定源文件编译，未链接或运行原生编辑器 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,12 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A1 路径与回归**　2026-12-22 按 6.1 在原隔离目录增量构建，清空 `CEE_SANDBOX_PROBES`。常规测试包含 `session`、`documents`、`sandbox_A1`、`invalid_paths`。日志在 `build/sandbox-null/evidence/A1/`，见 `material-rebuild.log`、`ctest.log`、`sandbox_A1.log`、`guard.log`、`portable.log` 和 `profile.log`。早期 `*-before-material-fix.log` 记录了材质只允许安装目录的旧限制。修复后中文项目、循环目录联接、空项目、拒绝无效路径、别名、设置迁移和恢复副本均通过。故意用同名目录阻挡恢复写入会报告一次警告。便携测试临时拒绝当前用户写入新复制的安装目录，从其他目录启动，退出后解除该限制。
+
+- 默认用户根为 `%LOCALAPPDATA%/CrossEngineEditor`。首次从 HKCU、程序旁的 `cee_preferences.setreg` 及 `user/UserSettings.xml` 导入，备份在 `Legacy`，已有新值优先。用临时 LOCALAPPDATA 连续启动两次，备份与旧注册表未变。独立覆盖 `CEE_USER_ROOT` 必须是可写绝对路径，不从真实用户导入。材质使用显式工作项目，无项目用用户根的 `Materials`，Null 资产树仍为空。
+- `Recovery` 下按后端、规范项目与文档分开。编辑器 Prefab 走快照。Luban 和 Godot 声明可向显式路径保存副本，原生读回待验。rbfx 的 `Scene::FinishSaving` 会改变文件名和校验值，Filament 外部资源相对路径缺少重定位保证，这两个后端暂时停用自动保存并提示。
+- `cmake --preset windows-native -B build/sandbox-native` 后构建 `cee_filamat_resources`，再以 `MSBuild.exe /t:ClCompile /p:Configuration=profile /p:Platform=x64 /p:BuildProjectReferences=false /p:SelectedFiles=<绝对源路径>` 分别编译 Luban、Godot、Filament 适配器和应用源文件。依赖检查 9 个工程通过。SDK 快照不再向上查找 CEE 的 Git 标签。核对 `Engine.h` 与 `Scene.h` 分别匹配附录的 d15885c49 和 cd2ed21，仅证明该头文件一致。
 
 **A0 基线和缺口复现**　2026-12-22 用 6.1 的工具链和新目录构建。Windows SDK 10.0.26100.0，Qt 6.11.1，MSVC 19.52，Qt 隔离桌面实测 DPR 1.50（PowerShell 的 GetDpiForSystem 返回 96），所有可选后端与 Tracy 关闭。原始 CSV 保持不变，清单复核与运行验证分开。下表列出本批范围和后续验收项。
 

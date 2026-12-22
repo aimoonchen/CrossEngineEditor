@@ -5,6 +5,8 @@
  */
 
 #include <Application/CrossEngineEditorApplication.h>
+#include <Application/EditorPaths.h>
+#include <QMessageBox>
 
 #include <AzCore/Debug/Trace.h>
 #include <AzQtComponents/Application/AzQtApplication.h>
@@ -20,6 +22,17 @@ int main(int argc, char** argv)
 {
     const AZ::Debug::Trace tracer;
     AzQtComponents::AzQtApplication::InitializeDpiScaling();
+
+    if (const QString error = CrossEngineEditor::EditorPaths::PrepareUserStorage(); !error.isEmpty())
+    {
+        qCritical("CrossEngineEditor: %s", qPrintable(error));
+        if (!qEnvironmentVariableIsSet("CEE_TEST_OUTPUT"))
+        {
+            QApplication errorApp(argc, argv);
+            QMessageBox::critical(nullptr, QStringLiteral("CrossEngineEditor"), error);
+        }
+        return 2;
+    }
 
     CrossEngineEditor::CrossEngineEditorApplication app(&argc, &argv);
 #if defined(CEE_ENABLE_DOCUMENT_TESTS)

@@ -15,6 +15,8 @@
 #include <Viewport/EditorViewportWidget.h>
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
+#include <Application/EditorPaths.h>
+#include <QUuid>
 #include <QFile>
 #include <Application/EntityMirrorBridge.h>
 #include <BackendAPI/IEngineBackend.h>
@@ -167,6 +169,7 @@ namespace CrossEngineEditor
 
         // Autosave (P2): periodic save of the engine scene while dirty.
         m_autosaveTimer = new QTimer(this);
+        m_autosaveTimer->setObjectName(QStringLiteral("SceneAutosave"));
         connect(m_autosaveTimer, &QTimer::timeout, this, &EditorMainWindow::OnAutosaveTimeout);
         ApplyAutosaveSettings();
 
@@ -878,7 +881,7 @@ namespace CrossEngineEditor
             {
                 RefreshFromEngineKeepingState();
                 m_nativeSavePath.clear();
-                SetSceneDisplayName({});
+                SetSceneDocument({});
                 MarkSceneDirty();
             }
             return;
@@ -896,7 +899,7 @@ namespace CrossEngineEditor
             QMessageBox::warning(this, tr("New Level"), tr("Could not initialize a new level. Check the console for details."));
             return;
         }
-        SetSceneDisplayName(QStringLiteral("NewLevel.prefab"));
+        SetSceneDocument({}, QStringLiteral("NewLevel.prefab"));
         ClearSceneDirty();
     }
 
@@ -940,7 +943,7 @@ namespace CrossEngineEditor
             if (firstSave)
             {
                 m_nativeSavePath = target;
-                SetSceneDisplayName(QFileInfo(target).fileName());
+                SetSceneDocument(target);
                 RecordRecentFile(target);
             }
             ClearSceneDirty();
@@ -962,7 +965,7 @@ namespace CrossEngineEditor
             return false;
         }
         RecordRecentFile(QDir::toNativeSeparators(path));
-        SetSceneDisplayName(QFileInfo(path).fileName());
+        SetSceneDocument(path);
         ClearSceneDirty();
         return true;
     }
@@ -1001,6 +1004,8 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::SetStatusInfo(const QString& projectPath, const QString& backendName)
     {
+        m_projectPath = projectPath;
+        m_backendName = backendName;
         if (m_statusProject)
         {
             m_statusProject->setText(projectPath.isEmpty() ? QStringLiteral("-") : projectPath);
@@ -1012,9 +1017,11 @@ namespace CrossEngineEditor
         }
     }
 
-    void EditorMainWindow::SetSceneDisplayName(const QString& sceneName)
+    void EditorMainWindow::SetSceneDocument(const QString& path, const QString& untitledName)
     {
-        m_sceneDisplayName = sceneName;
+        m_documentPath = path;
+        m_sceneDisplayName = path.isEmpty() ? untitledName : QFileInfo(path).fileName();
+        m_untitledId = path.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : QString{};
         UpdateWindowTitle();
     }
 
@@ -1472,7 +1479,7 @@ namespace CrossEngineEditor
                 }
                 RefreshFromEngineKeepingState();
                 m_nativeSavePath.clear();
-                SetSceneDisplayName(QFileInfo(path).fileName());
+                SetSceneDocument(path);
                 RecordRecentFile(path);
                 ClearSceneDirty();
             }
@@ -1512,7 +1519,7 @@ namespace CrossEngineEditor
             return;
         }
         RecordRecentFile(QDir::toNativeSeparators(path));
-        SetSceneDisplayName(QFileInfo(path).fileName());
+        SetSceneDocument(path);
         ClearSceneDirty();
     }
 
@@ -1603,10 +1610,6 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OnAutosaveTimeout()
     {
-        // Autosave (editor_polish.md P2 / M2): while the scene is dirty, periodically write it
-        // to <exe>/autosave/<scene> through the backend's SaveScene(path). A separate file, so
-        // the .bak chain of a manual save stays untouched; recovery is manual (open the file
-        // via --scene) because v1 has no runtime scene-loading contract.
         if (!m_sceneDirty)
         {
             return;
@@ -1617,23 +1620,22 @@ namespace CrossEngineEditor
             return;
         }
 
-        QDir autosaveDir(QCoreApplication::applicationDirPath() + QStringLiteral("/autosave"));
-        const QString fileName = (m_sceneDisplayName.isEmpty() ? QStringLiteral("Untitled") : m_sceneDisplayName)
-                                     .replace(QLatin1Char('/'), QLatin1Char('_'))
-                                     .replace(QLatin1Char('\\'), QLatin1Char('_'));
-        const QString autosavePath = autosaveDir.filePath(fileName);
-        if (!autosaveDir.exists() && !autosaveDir.mkpath(QStringLiteral(".")))
+        auto& mirror = backend->GetEntityMirror();
+        const char* suffix = mirror.UsesEditorPrefab() ? "prefab" : mirror.GetRecoveryExtension();
+        if (!suffix)
         {
-            AZ_Warning("CrossEngineEditor", false, "Autosave: could not create %s.",
-                autosaveDir.absolutePath().toUtf8().constData());
             return;
         }
-
-        if (backend->GetEntityMirror().SaveScene(AZStd::string(autosavePath.toUtf8().constData())))
+        const QString path = EditorPaths::RecoveryFile(
+            m_backendName, m_projectPath, m_documentPath, m_untitledId, QString::fromLatin1(suffix));
+        const bool saved = !path.isEmpty() && QDir().mkpath(QFileInfo(path).absolutePath()) &&
+            (mirror.UsesEditorPrefab() ? PrefabLevelIO::SaveCopy(path) : mirror.SaveScene(path.toUtf8().constData()));
+        if (!saved)
         {
-            ShowToast(AzQtComponents::ToastType::Information, QStringLiteral("Autosaved"),
-                QStringLiteral("Scene saved to ") + QDir::toNativeSeparators(autosavePath));
+            AZ_Warning("CrossEngineEditor", false, "Recovery copy failed: %s", qPrintable(path));
         }
+        ShowToast(saved ? AzQtComponents::ToastType::Information : AzQtComponents::ToastType::Error,
+            saved ? tr("Recovery copy saved") : tr("Could not write recovery copy"), QDir::toNativeSeparators(path));
     }
 
     void EditorMainWindow::ApplyAutosaveSettings()
@@ -1644,6 +1646,18 @@ namespace CrossEngineEditor
         }
         if (m_preferences && m_preferences->m_autosaveEnabled)
         {
+            auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+            if (!mirror.UsesEditorPrefab() && !mirror.GetRecoveryExtension())
+            {
+                m_autosaveTimer->stop();
+                const QString reason = tr("This engine cannot save an independent recovery copy. Save changes manually.");
+                AZ_Warning("CrossEngineEditor", false, "%s", qPrintable(reason));
+                QTimer::singleShot(0, this, [this, reason]()
+                {
+                    ShowToast(AzQtComponents::ToastType::Warning, tr("Autosave unavailable"), reason);
+                });
+                return;
+            }
             m_autosaveTimer->start(
                 AZStd::max(1, m_preferences->m_autosaveIntervalMinutes) * 60 * 1000);
         }

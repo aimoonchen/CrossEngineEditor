@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
+#include <Application/EditorPaths.h>
+#include <Window/CeePreferences.h>
+#include <BackendAPI/IAssetSource.h>
+#include <AzCore/Settings/SettingsRegistryMergeUtils.h>
+#include <AzCore/IO/FileIO.h>
 #include <AzCore/Debug/TraceMessageBus.h>
 #include <AzCore/Utils/Utils.h>
 #include <AzQtComponents/Components/StyledBusyLabel.h>
@@ -30,6 +35,7 @@
 #include <BackendAPI/IEngineBackend.h>
 #include <BackendAPI/IMaterialSource.h>
 #include <MaterialEditor/CeeMaterialDocument.h>
+#include <MaterialEditor/Vendor/AtomToolsFramework/Util/Util.h>
 #include <MaterialEditor/Vendor/AtomToolsFramework/Document/AtomToolsDocumentSystemRequestBus.h>
 #include <MaterialEditor/Vendor/AtomToolsFramework/Document/AtomToolsDocumentNotificationBus.h>
 #include <QDir>
@@ -37,6 +43,7 @@
 #include <QApplication>
 #include <QMessageBox>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QTimer>
 
 namespace CrossEngineEditor
@@ -84,7 +91,11 @@ namespace CrossEngineEditor
             CEE_CHECK(QFile::exists(":/CrossEngineEditor/MaterialTypes/filament/LitOpaque.json"));
             CEE_CHECK(QFile::exists(":/CrossEngineEditor/MaterialTypes/rbfx/StandardPBR.json"));
             CEE_CHECK(!qApp->styleSheet().isEmpty());
-            QTemporaryDir dir(QCoreApplication::applicationDirPath() + QStringLiteral("/cee-docs-XXXXXX"));
+            AZStd::vector<AssetEntryInfo> noProject;
+            AZ::Interface<IEngineBackend>::Get()->GetAssetSource().EnumerateRoot(noProject);
+            CEE_CHECK(noProject.empty());
+            CEE_CHECK(QDir(EditorPaths::MaterialDirectory()) == QDir(QDir(EditorPaths::UserRoot()).filePath("Materials")));
+            QTemporaryDir dir(QDir(EditorPaths::MaterialDirectory()).filePath("cee-docs-XXXXXX"));
             CEE_CHECK(dir.isValid());
             const auto level = dir.filePath(QStringLiteral("level.prefab"));
             auto* owner = AZ::Interface<PrefabLevelIO::Ownership>::Get();
@@ -194,6 +205,131 @@ namespace CrossEngineEditor
             auto* loaded = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(reopened));
             CEE_CHECK(loaded && loaded->GetCurrentValues().at("metallic") == MaterialPropertyValue(0.75f));
             CEE_CHECK(docs->CloseDocument(reopened));
+            return true;
+        }
+
+        bool TestPaths(EditorMainWindow& window)
+        {
+            using namespace AZ::SettingsRegistryMergeUtils;
+            const QDir user(qEnvironmentVariable("CEE_USER_ROOT"));
+            const QDir bin(QCoreApplication::applicationDirPath());
+            qInfo("Paths: bin=%s cwd=%s user=%s", qPrintable(bin.path()), qPrintable(QDir::currentPath()), qPrintable(user.path()));
+            CEE_CHECK(bin != QDir::current() && bin != user);
+            CEE_CHECK(QDir(QString::fromUtf8(AZ::Utils::GetEnginePath().c_str())) == bin);
+            CEE_CHECK(QDir(QString::fromUtf8(AZ::Utils::GetProjectPath().c_str())) == bin);
+            auto* registry = AZ::SettingsRegistry::Get();
+            auto* io = AZ::IO::FileIOBase::GetInstance();
+            CEE_CHECK(registry && io);
+            for (const auto* key : { FilePathKey_O3deManifestRootFolder, FilePathKey_ProjectUserPath,
+                    FilePathKey_ProjectLogPath, FilePathKey_CacheProjectRootFolder, FilePathKey_CacheRootFolder, FilePathKey_DevWriteStorage })
+            {
+                AZ::IO::FixedMaxPath path;
+                CEE_CHECK(registry->Get(path.Native(), key));
+                const QString value = QDir::fromNativeSeparators(QString::fromUtf8(path.c_str()));
+                qInfo("%s=%s", key, qPrintable(value));
+                CEE_CHECK(value == user.path() || value.startsWith(user.path() + "/"));
+                CEE_CHECK(QDir().mkpath(value));
+                QTemporaryFile probe(QDir(value).filePath("test-XXXXXX"));
+                CEE_CHECK(probe.open() && probe.write("OK") == 2 && probe.flush());
+            }
+            for (const auto* alias : { "@user@", "@usercache@", "@log@", "@products@" })
+            {
+                CEE_CHECK(io->GetAlias(alias));
+                const auto path = QDir::fromNativeSeparators(QString::fromUtf8(io->GetAlias(alias)));
+                qInfo("%s=%s", alias, qPrintable(path));
+                CEE_CHECK(path == user.path() || path.startsWith(user.path() + "/"));
+            }
+            QSettings settings;
+            CEE_CHECK(settings.fileName().startsWith(user.path() + "/"));
+            settings.setValue("Probe/Unicode", QStringLiteral("用户"));
+            settings.sync();
+            CEE_CHECK(settings.status() == QSettings::NoError && QSettings().value("Probe/Unicode").toString() == QStringLiteral("用户"));
+            CeePreferences preferences;
+            preferences.m_autosaveIntervalMinutes = 13;
+            preferences.Save();
+            CEE_CHECK(user.exists("cee_preferences.setreg"));
+            CeePreferences loaded;
+            loaded.Load();
+            CEE_CHECK(loaded.m_autosaveIntervalMinutes == 13);
+
+            auto& source = AZ::Interface<IEngineBackend>::Get()->GetAssetSource();
+            AZStd::vector<AssetEntryInfo> entries;
+            source.EnumerateRoot(entries);
+            CEE_CHECK(entries.size() == 2 && entries[0].m_isFolder && entries[0].m_displayName == "folder");
+            CEE_CHECK(!entries[1].m_isFolder && entries[1].m_displayName == "中文 file.json");
+            AZStd::vector<AssetEntryInfo> children;
+            source.EnumerateChildren(entries[0], children);
+            CEE_CHECK(children.size() == 1 && children[0].m_displayName == "child.txt");
+            children.clear();
+            source.EnumerateChildren({ bin.path().toUtf8().constData(), "unrelated", true }, children);
+            CEE_CHECK(children.empty());
+
+            // Never point the migration test at real registry values.
+            QTemporaryDir profile(user.filePath("migration-XXXXXX"));
+            CEE_CHECK(profile.isValid());
+            QSettings old(profile.filePath("old.ini"), QSettings::IniFormat);
+            QSettings current(profile.filePath("new.ini"), QSettings::IniFormat);
+            old.setValue("Session/geometry", QByteArray("abc"));
+            old.setValue("Workspaces/Default/state", QByteArray("xyz"));
+            old.setValue("HotKeys/cee.action.edit.undo", "Ctrl+U");
+            current.setValue("HotKeys/cee.action.edit.undo", "Ctrl+K");
+            CEE_CHECK(user.mkpath("user"));
+            QFile xml(user.filePath("user/UserSettings.xml"));
+            CEE_CHECK(xml.open(QFile::WriteOnly) && xml.write("old") == 3);
+            xml.close();
+            CEE_CHECK(EditorPaths::MigrateSettings(old, current, user.path(), profile.path()));
+            CEE_CHECK(current.value("Session/geometry").toByteArray() == "abc");
+            CEE_CHECK(current.value("Workspaces/Default/state").toByteArray() == "xyz");
+            CEE_CHECK(current.value("HotKeys/cee.action.edit.undo").toString() == "Ctrl+K");
+            QSettings backup(profile.filePath("Legacy/settings.ini"), QSettings::IniFormat);
+            CEE_CHECK(backup.value("HotKeys/cee.action.edit.undo").toString() == "Ctrl+U");
+            CEE_CHECK(QFileInfo::exists(profile.filePath("Legacy/cee_preferences.setreg")));
+            CEE_CHECK(QFileInfo::exists(profile.filePath("cee_preferences.setreg")));
+            current.remove("Session");
+            old.setValue("Session/geometry", "changed");
+            CEE_CHECK(EditorPaths::MigrateSettings(old, current, user.path(), profile.path()));
+            CEE_CHECK(!current.contains("Session/geometry") && backup.value("Session/geometry").toByteArray() == "abc");
+            CEE_CHECK(QFileInfo(profile.filePath("Legacy/UserSettings.xml")).size() == 3);
+            CEE_CHECK(QFileInfo(profile.filePath("UserSettings.xml")).size() == 3);
+
+            const QString project = QDir::current().filePath(QStringLiteral("工作 project"));
+            CEE_CHECK(QDir(EditorPaths::MaterialDirectory()) == QDir(project));
+            AZStd::string material = QDir(project).filePath(QStringLiteral("中文 file.json")).toUtf8().constData();
+            CEE_CHECK(ValidateDocumentPath(material));
+            AZStd::string installed = bin.filePath("test.json").toUtf8().constData();
+            CEE_CHECK(!ValidateDocumentPath(installed));
+            CEE_CHECK(GetPathsInSourceFoldersMatchingFilter([](const AZStd::string&) { return true; }).size() == 2);
+            const QString name = QStringLiteral("中文 file.prefab");
+            const QString copy = EditorPaths::RecoveryFile("null", project, name, {}, "prefab");
+            CEE_CHECK(copy.startsWith(user.filePath("Recovery/null/")) && copy.endsWith(".prefab"));
+            CEE_CHECK(copy == EditorPaths::RecoveryFile("null", project + "/.", QDir(project).filePath(name), {}, "prefab"));
+            CEE_CHECK(copy != EditorPaths::RecoveryFile("null", project + "2", name, {}, "prefab"));
+            CEE_CHECK(copy != EditorPaths::RecoveryFile("null", project, "folder/" + name, {}, "prefab"));
+            CEE_CHECK(copy != EditorPaths::RecoveryFile("other", project, name, {}, "prefab"));
+            CEE_CHECK(EditorPaths::RecoveryFile("null", project, {}, "one", "prefab") !=
+                EditorPaths::RecoveryFile("null", project, {}, "two", "prefab"));
+            CEE_CHECK(EditorPaths::RecoveryFile("godot", project, "res://test.scn", {}, "tscn").endsWith(".scn"));
+            auto* owner = AZ::Interface<PrefabLevelIO::Ownership>::Get();
+            auto* system = AZ::Interface<PrefabLevelIO::Prefab::PrefabSystemComponentInterface>::Get();
+            auto* timer = window.findChild<QTimer*>("SceneAutosave");
+            CEE_CHECK(owner && system && timer && timer->isActive());
+            const auto id = owner->GetRootPrefabTemplateId();
+            const auto before = owner->GetRootPrefabInstance()->get().GetTemplateSourcePath();
+            window.SetSceneDocument(name);
+            window.MarkSceneDirty();
+            system->SetTemplateDirtyFlag(id, true);
+            const auto title = window.windowTitle();
+            CEE_CHECK(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+            QFile saved(copy);
+            CEE_CHECK(saved.open(QFile::ReadOnly) && QJsonDocument::fromJson(saved.readAll()).object().contains("ContainerEntity"));
+            saved.close();
+            CEE_CHECK(window.IsSceneDirty() && system->IsTemplateDirty(id) && window.windowTitle() == title);
+            CEE_CHECK(owner->GetRootPrefabInstance()->get().GetTemplateSourcePath() == before);
+            CEE_CHECK(QFile::remove(copy) && QDir().mkdir(copy));
+            CEE_CHECK(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+            CEE_CHECK(QFileInfo(copy).isDir() && window.IsSceneDirty() && system->IsTemplateDirty(id));
+            CEE_CHECK(owner->GetRootPrefabInstance()->get().GetTemplateSourcePath() == before);
+            system->SetTemplateDirtyFlag(id, false);
             return true;
         }
 
@@ -487,11 +623,6 @@ namespace CrossEngineEditor
         {
             return;
         }
-        if (qEnvironmentVariableIsSet("CEE_USER_ROOT"))
-        {
-            QSettings::setDefaultFormat(QSettings::IniFormat);
-            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, qEnvironmentVariable("CEE_USER_ROOT"));
-        }
         if (stage.isEmpty())
         {
             QTimer::singleShot(1000, []()
@@ -513,7 +644,12 @@ namespace CrossEngineEditor
             if (window)
             {
                 qInfo("Qt %s, DPR %.2f, settings %s", qVersion(), window->devicePixelRatioF(), qPrintable(QSettings().fileName()));
-                if (stage == "A2")
+                if (stage == "A1")
+                {
+                    checks.Check(TestPaths(*window), "A1 user, project and recovery paths");
+                    window->ClearSceneDirty();
+                }
+                else if (stage == "A2")
                 {
                     const auto output = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("window.png");
                     checks.Check(window->window()->grab().save(output), "window screenshot");

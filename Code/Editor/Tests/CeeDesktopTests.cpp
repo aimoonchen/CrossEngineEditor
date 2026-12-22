@@ -45,6 +45,8 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
         return false;
     }
     unsigned localFrameworks = 0;
+    bool qtCore = false;
+    bool qtWindows = false;
     unsigned luban = 0;
     unsigned godot = 0;
     MODULEENTRY32W entry{ sizeof(entry) };
@@ -52,6 +54,19 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
     while (valid)
     {
         const wchar_t* name = entry.szModule;
+        if (!_wcsnicmp(name, L"Qt6", 3) || !_wcsicmp(name, L"qwindows.dll") || !_wcsicmp(name, L"qwindowsd.dll") ||
+            !_wcsicmp(name, L"qsvgicon.dll") || !_wcsicmp(name, L"qico.dll") || !_wcsicmp(name, L"qsvg.dll"))
+        {
+            const auto prefix = bin + L"\\";
+            if (_wcsnicmp(entry.szExePath, prefix.c_str(), prefix.size()) != 0)
+            {
+                std::fwprintf(stderr, L"External Qt library: %ls\n", entry.szExePath);
+                valid = false;
+                break;
+            }
+            qtCore |= !_wcsicmp(name, L"Qt6Core.dll") || !_wcsicmp(name, L"Qt6Cored.dll");
+            qtWindows |= !_wcsicmp(name, L"qwindows.dll") || !_wcsicmp(name, L"qwindowsd.dll");
+        }
         for (const auto* dll : { L"AzCore.dll", L"AzFramework.dll", L"AzFramework.NativeUI.dll",
                  L"AzQtComponents.dll", L"AzToolsFramework.dll" })
         {
@@ -86,12 +101,13 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
         }
     }
     CloseHandle(snapshot);
-    return valid && localFrameworks == 5 && luban == (engine == L"luban" ? 1u : 0u) && godot == (engine == L"godot" ? 1u : 0u);
+    return valid && qtCore && qtWindows && localFrameworks == 5 &&
+        luban == (engine == L"luban" ? 1u : 0u) && godot == (engine == L"godot" ? 1u : 0u);
 }
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc != 6)
+    if (argc != 6 && argc != 7)
     {
         return 1;
     }
@@ -108,7 +124,7 @@ int wmain(int argc, wchar_t** argv)
     startup.hStdInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, nullptr);
     PROCESS_INFORMATION child{};
     if (!desktop || log == INVALID_HANDLE_VALUE || startup.hStdInput == INVALID_HANDLE_VALUE ||
-        !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE, 0, nullptr, argv[1], &startup, &child))
+        !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE, 0, nullptr, argc == 7 ? argv[6] : argv[1], &startup, &child))
     {
         std::fprintf(stderr, "Cannot start isolated editor (%lu)\n", GetLastError());
         if (startup.hStdInput != INVALID_HANDLE_VALUE) { CloseHandle(startup.hStdInput); }

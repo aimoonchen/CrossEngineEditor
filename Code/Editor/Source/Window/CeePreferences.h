@@ -9,8 +9,8 @@
 //! Editor preferences model + SettingsRegistry persistence (editor_polish.md P2 / D9).
 //!
 //! "SettingsRegistry persistence first": values live under /CEE/Preferences in the settings
-//! registry (queryable like any O3DE setting) and round-trip through a JSON file next to the
-//! executable (cee_preferences.setreg). The Preferences dialog edits this object through a
+//! registry (queryable like any O3DE setting) and round-trip through a per-user JSON file
+//! (cee_preferences.setreg). The Preferences dialog edits this object through a
 //! ReflectedPropertyEditor, so no bespoke settings framework exists - only the reflected
 //! struct. Every field has a live consumer (zero dead entries): autosave drives the timer, helpers
 //! visibility feeds AzToolsFramework::SetHelpersVisible (read per frame by EditorHelpers),
@@ -43,7 +43,7 @@ namespace CrossEngineEditor
 
         static void Reflect(AZ::ReflectContext* context);
 
-        //! Absolute path of the persisted settings file (next to the executable).
+        //! Absolute path of the per-user settings file.
         static AZStd::string SettingsFilePath();
 
         //! Load from the settings registry (merging the file first when present). Missing

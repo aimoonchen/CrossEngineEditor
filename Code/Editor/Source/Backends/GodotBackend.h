@@ -158,6 +158,7 @@ namespace CrossEngineEditor
             AZ::EntityId CreateObject(const ObjectSpec& spec) override;
             void DestroyObject(AZ::EntityId entityId) override;
             bool SaveScene(const AZStd::string& path) override;
+            const char* GetRecoveryExtension() const override { return "tscn"; }
             AZ::Aabb GetWorldBounds(AZ::EntityId entityId) const override;
             bool RaycastScene(
                 const AZ::Vector3& rayOrigin,

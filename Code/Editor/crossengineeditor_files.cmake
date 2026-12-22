@@ -7,6 +7,8 @@
 set(FILES
     Source/main.cpp
     Source/Application/PrefabLevelIO.h
+    Source/Application/EditorPaths.h
+    Source/Application/EditorPaths.cpp
     Source/BackendAPI/EngineSession.h
     Source/MaterialEditor/MaterialSchemas.qrc
     Source/Profiling/CrossEngineProfiler.h

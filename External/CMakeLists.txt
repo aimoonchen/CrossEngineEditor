@@ -102,11 +102,21 @@ endif()
 # Path to the rbfx source checkout. Override with -DCEE_RBFX_ROOT=<path> if needed.
 set(CEE_RBFX_ROOT "$ENV{CEE_RBFX_ROOT}" CACHE PATH "Path to the rbfx (Urho3D) source checkout")
 
+# A header snapshot under 3rdParty belongs to the parent CEE worktree.
+# Asking git to search upwards would report the host revision as the SDK.
+function(cee_describe_checkout root result)
+    set(revision "")
+    if(EXISTS "${root}/.git")
+        execute_process(COMMAND git -C "${root}" describe --tags --always --dirty
+            OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    set(${result} "${revision}" PARENT_SCOPE)
+endfunction()
+
 if(CEE_ENABLE_RBFX AND EXISTS ${CEE_RBFX_ROOT}/CMakeLists.txt)
     # Build-log provenance: the checkout is a plain path (not a pinned source), so record
     # which revision this configure actually builds.
-    execute_process(COMMAND git -C ${CEE_RBFX_ROOT} describe --tags --always --dirty
-        OUTPUT_VARIABLE _cee_rbfx_desc OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    cee_describe_checkout("${CEE_RBFX_ROOT}" _cee_rbfx_desc)
     if(_cee_rbfx_desc)
         message(STATUS "CrossEngineEditor: rbfx backend = ${_cee_rbfx_desc} (${CEE_RBFX_ROOT})")
     else()
@@ -200,8 +210,7 @@ set(CEE_FILAMENT_CONFIG_OPT "RelWithDebInfo" CACHE STRING "Filament config paire
 
 if(CEE_ENABLE_FILAMENT AND EXISTS ${CEE_FILAMENT_ROOT}/filament/include/filament/Engine.h AND EXISTS ${CEE_FILAMENT_PREBUILT})
     # Build-log provenance (same pattern as rbfx).
-    execute_process(COMMAND git -C ${CEE_FILAMENT_ROOT} describe --tags --always --dirty
-        OUTPUT_VARIABLE _cee_filament_desc OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    cee_describe_checkout("${CEE_FILAMENT_ROOT}" _cee_filament_desc)
     if(_cee_filament_desc)
         message(STATUS "CrossEngineEditor: filament backend = ${_cee_filament_desc} (${CEE_FILAMENT_ROOT}, prebuilt ${CEE_FILAMENT_PREBUILT} ${CEE_FILAMENT_CONFIG_OPT})")
     else()

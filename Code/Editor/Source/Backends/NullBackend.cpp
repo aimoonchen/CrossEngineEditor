@@ -6,22 +6,32 @@
 
 #include <Backends/NullBackend.h>
 
-#include <AzCore/IO/Path/Path.h>
-#include <AzCore/IO/SystemFile.h>
-#include <AzCore/Settings/SettingsRegistry.h>
-#include <AzCore/Settings/SettingsRegistryMergeUtils.h>
 #include <AzCore/std/algorithm.h>
-#include <AzCore/std/sort.h>
+#include <QDir>
+#include <QFileInfo>
 
 namespace CrossEngineEditor
 {
-    std::expected<void, BackendError> NullBackend::Initialize(const BackendInitParams& /*params*/)
+    std::expected<void, BackendError> NullBackend::Initialize(const BackendInitParams& params)
     {
+        m_assetSource.m_projectRoot.clear();
+        if (!params.m_projectPath.empty())
+        {
+            const QFileInfo project(QString::fromUtf8(params.m_projectPath.c_str()));
+            const QString root = project.canonicalFilePath();
+            if (!project.isDir() || !project.isReadable() || root.isEmpty())
+            {
+                qCritical("Invalid Null project directory: %s", qPrintable(project.filePath()));
+                return std::unexpected(BackendError::InvalidProject);
+            }
+            m_assetSource.m_projectRoot = root;
+        }
         return {};
     }
 
     void NullBackend::Shutdown()
     {
+        m_assetSource.m_projectRoot.clear();
     }
 
     void NullBackend::Tick(float /*deltaSeconds*/)
@@ -112,74 +122,48 @@ namespace CrossEngineEditor
 
     // --- NullAssetSource ---
     //
-    // With no engine attached the "asset source" simply exposes the editor project's
-    // folder tree on disk, so the reused AssetBrowser panel has real content to browse.
-    // A real backend overrides EnumerateRoot/Children with its own catalog.
+    // Only an explicit project supplies assets. The framework's ProjectPath
+    // points at the deployment and is never a fallback for browsing.
 
     namespace
     {
-        AZ::IO::FixedMaxPath ProjectRootPath()
+        void EnumerateFolder(const QString& path, AZStd::vector<AssetEntryInfo>& out)
         {
-            AZ::IO::FixedMaxPath projectRoot;
-            if (auto* registry = AZ::SettingsRegistry::Get())
+            const QDir folder(path);
+            const auto entries = folder.entryInfoList(
+                QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+            for (const auto& item : entries)
             {
-                registry->Get(projectRoot.Native(), AZ::SettingsRegistryMergeUtils::FilePathKey_ProjectPath);
+                if (!item.isJunction() && !item.isSymbolicLink())
+                {
+                    out.push_back({ item.absoluteFilePath().toUtf8().constData(), item.fileName().toUtf8().constData(), item.isDir() });
+                }
             }
-            return projectRoot;
-        }
-
-        void EnumerateFolder(AZStd::string_view folderPath, AZStd::vector<AssetEntryInfo>& out)
-        {
-            AZ::IO::FixedMaxPath filter{ folderPath };
-            filter /= "*";
-            AZ::IO::SystemFile::FindFiles(
-                filter.c_str(),
-                [&out, folderPath](const char* name, bool isFile) -> bool
-                {
-                    if (azstricmp(name, ".") == 0 || azstricmp(name, "..") == 0)
-                    {
-                        return true;
-                    }
-                    AZ::IO::FixedMaxPath childPath{ folderPath };
-                    childPath /= name;
-
-                    AssetEntryInfo entry;
-                    entry.m_path = childPath.String();
-                    entry.m_displayName = name;
-                    entry.m_isFolder = !isFile;
-                    out.push_back(AZStd::move(entry));
-                    return true;
-                });
-
-            AZStd::sort(
-                out.begin(), out.end(),
-                [](const AssetEntryInfo& lhs, const AssetEntryInfo& rhs)
-                {
-                    if (lhs.m_isFolder != rhs.m_isFolder)
-                    {
-                        return lhs.m_isFolder; // folders first
-                    }
-                    return azstricmp(lhs.m_displayName.c_str(), rhs.m_displayName.c_str()) < 0;
-                });
         }
     } // namespace
 
     void NullBackend::NullAssetSource::EnumerateRoot(AZStd::vector<AssetEntryInfo>& out)
     {
-        const AZ::IO::FixedMaxPath projectRoot = ProjectRootPath();
-        if (projectRoot.empty())
+        if (!m_projectRoot.isEmpty())
         {
-            return;
+            EnumerateFolder(m_projectRoot, out);
         }
-        EnumerateFolder(projectRoot.Native(), out);
     }
 
     void NullBackend::NullAssetSource::EnumerateChildren(const AssetEntryInfo& parent, AZStd::vector<AssetEntryInfo>& out)
     {
-        if (!parent.m_isFolder)
+        if (!parent.m_isFolder || m_projectRoot.isEmpty() || parent.m_path.empty())
         {
             return;
         }
-        EnumerateFolder(parent.m_path, out);
+        const QFileInfo folder(QString::fromUtf8(parent.m_path.c_str()));
+        const QString path = folder.canonicalFilePath();
+        const QString relative = QDir(m_projectRoot).relativeFilePath(path);
+        if (!path.isEmpty() && folder.isDir() && !folder.isSymbolicLink() && !folder.isJunction() &&
+            QDir::isRelativePath(relative) && relative != "." && relative != ".." && !relative.startsWith("../"))
+        {
+            EnumerateFolder(path, out);
+        }
     }
 } // namespace CrossEngineEditor

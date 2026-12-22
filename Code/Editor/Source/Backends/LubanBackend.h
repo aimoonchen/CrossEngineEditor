@@ -45,6 +45,7 @@ namespace CrossEngineEditor
         const char* GetSceneFileFilter() const override { return "Luban scene (*.lbp)"; }
         bool OpenScene(const AZStd::string& path) override;
         bool SaveScene(const AZStd::string& path) override;
+        const char* GetRecoveryExtension() const override { return "lbp"; }
         bool RaycastScene(const AZ::Vector3&, const AZ::Vector3&, AZ::Vector3&, AZ::Vector3&) const override { return false; }
 
         void EnumerateRoot(AZStd::vector<AssetEntryInfo>& out) override;

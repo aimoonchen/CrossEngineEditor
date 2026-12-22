@@ -19,6 +19,7 @@
 #include <BackendAPI/IMaterialSource.h>
 #include <BackendAPI/ISceneRenderer.h>
 #include <MaterialEditor/NullMaterialSource.h>
+#include <QString>
 
 namespace CrossEngineEditor
 {
@@ -83,6 +84,7 @@ namespace CrossEngineEditor
         public:
             void EnumerateRoot(AZStd::vector<AssetEntryInfo>& out) override;
             void EnumerateChildren(const AssetEntryInfo& parent, AZStd::vector<AssetEntryInfo>& out) override;
+            QString m_projectRoot;
         };
 
         NullSceneRenderer m_sceneRenderer;

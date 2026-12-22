@@ -5,6 +5,7 @@
  */
 
 #include <Window/CeePreferences.h>
+#include <Application/EditorPaths.h>
 
 #include <AzCore/IO/FileIO.h>
 #include <AzCore/Serialization/EditContext.h>
@@ -13,10 +14,6 @@
 #include <AzCore/Settings/SettingsRegistryImpl.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
 #include <AzCore/Utils/Utils.h>
-
-AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
-#include <QCoreApplication>
-AZ_POP_DISABLE_WARNING
 
 namespace CrossEngineEditor
 {
@@ -67,7 +64,7 @@ namespace CrossEngineEditor
 
     AZStd::string CeePreferences::SettingsFilePath()
     {
-        return AZStd::string(QCoreApplication::applicationDirPath().toUtf8().constData()) + "/cee_preferences.setreg";
+        return EditorPaths::Preferences().toUtf8().constData();
     }
 
     void CeePreferences::Load()

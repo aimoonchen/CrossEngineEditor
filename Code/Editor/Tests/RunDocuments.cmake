@@ -18,9 +18,22 @@ set(log "${CMAKE_CURRENT_BINARY_DIR}/${name}.log")
 string(RANDOM LENGTH 12 id)
 set(work "${CMAKE_CURRENT_BINARY_DIR}/${name}-${id}")
 file(MAKE_DIRECTORY "${work}")
-set(ENV{CEE_USER_ROOT} "${work}/User data")
+set(ENV{CEE_USER_ROOT} "${work}/用户 data")
 set(ENV{CEE_TEST_OUTPUT} "${work}")
-if(STAGE STREQUAL "A3")
+if(STAGE STREQUAL "A1")
+    set(project "${work}/工作 project")
+    file(MAKE_DIRECTORY "${project}/folder")
+    file(WRITE "${project}/中文 file.json" "{}")
+    file(WRITE "${project}/folder/child.txt" "text")
+    # A directory junction needs no administrator or symbolic-link privilege.
+    execute_process(COMMAND powershell.exe -NoProfile -NonInteractive -Command
+        "New-Item -ItemType Junction -Path './folder/back' -Target (Get-Location).Path | Out-Null"
+        WORKING_DIRECTORY "${project}" COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT IS_DIRECTORY "${project}/folder/back")
+        message(FATAL_ERROR "Missing junction fixture")
+    endif()
+    string(APPEND args " \"--project=${project}\"")
+elseif(STAGE STREQUAL "A3")
     set(project "${work}/Picker project")
     file(MAKE_DIRECTORY "${project}")
     file(WRITE "${project}/sample.json" "{}")
@@ -28,8 +41,14 @@ if(STAGE STREQUAL "A3")
     string(APPEND args " \"--project=${project}\"")
 endif()
 set(ENV{QT_FORCE_STDERR_LOGGING} 1)
-execute_process(COMMAND "${PROBE}" "${bin_native}" "${args}" "${log}" "${marker}" null
+execute_process(COMMAND "${PROBE}" "${bin_native}" "${args}" "${log}" "${marker}" null "${work}"
     RESULT_VARIABLE result)
+if(STAGE STREQUAL "A1")
+    # Delete only the junction, without traversing its target.
+    execute_process(COMMAND powershell.exe -NoProfile -NonInteractive -Command
+        "[IO.Directory]::Delete((Join-Path (Get-Location).Path 'folder/back'))"
+        WORKING_DIRECTORY "${project}" COMMAND_ERROR_IS_FATAL ANY)
+endif()
 if(NOT EXISTS "${log}")
     message(FATAL_ERROR "No log from desktop test (${result})")
 endif()
