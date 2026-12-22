@@ -12,6 +12,32 @@
 #include <iterator>
 #include <string>
 
+// A previous probe can leave its OLE object on a noninteractive station
+// that Windows subsequently keeps alive. Never touch arbitrary contents.
+static bool IsPreviousFixture()
+{
+    const auto mime = RegisterClipboardFormatW(L"application/x-crossengineditor-nodes");
+    const auto ole = RegisterClipboardFormatW(L"Ole Private Data");
+    const auto object = RegisterClipboardFormatW(L"DataObject");
+    if (GetClipboardOwner() || CountClipboardFormats() != 3 || !IsClipboardFormatAvailable(ole) ||
+        !IsClipboardFormatAvailable(object) || !IsClipboardFormatAvailable(mime))
+    {
+        return false;
+    }
+    constexpr char fixture[] = R"({"LubanSubtreeV1":[[-1,"Node",false,1,2,-3,0,0,0,1,2]]})";
+    const auto handle = GetClipboardData(mime);
+    const auto size = handle ? GlobalSize(handle) : 0;
+    const auto* bytes = size ? static_cast<const char*>(GlobalLock(handle)) : nullptr;
+    if (!bytes)
+    {
+        return false;
+    }
+    const bool same = (size == sizeof(fixture) - 1 || (size == sizeof(fixture) && !bytes[size - 1])) &&
+        memcmp(bytes, fixture, sizeof(fixture) - 1) == 0;
+    GlobalUnlock(handle);
+    return same;
+}
+
 struct EditorWindow
 {
     DWORD m_pid;
@@ -117,20 +143,24 @@ int wmain(int argc, wchar_t** argv)
     // A desktop alone shares the interactive window station's clipboard.
     // Keep destructive clipboard tests on their own noninteractive station.
     const bool clipboard = GetEnvironmentVariableW(L"CEE_TEST_PRIVATE_CLIPBOARD", nullptr, 0) > 0;
+    bool occupied = false;
     std::wstring stationName;
     if (clipboard)
     {
-        HWINSTA station = CreateWindowStationW(nullptr, 0, GENERIC_ALL, nullptr);
+        HWINSTA station = CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
         wchar_t name[256]{};
         DWORD length{};
-        bool occupied = false;
+        USEROBJECTFLAGS flags{};
         if (!station || !GetUserObjectInformationW(station, UOI_NAME, name, sizeof(name), &length) ||
-            !_wcsicmp(name, L"WinSta0") ||
+            !_wcsicmp(name, L"WinSta0") || !GetUserObjectInformationW(station, UOI_FLAGS, &flags, sizeof(flags), &length) ||
+            (flags.dwFlags & WSF_VISIBLE) ||
             !EnumDesktopsW(station, [](LPWSTR, LPARAM state) -> BOOL
             {
                 *reinterpret_cast<bool*>(state) = true;
                 return TRUE;
-            }, reinterpret_cast<LPARAM>(&occupied)) || occupied || !SetProcessWindowStation(station))
+            }, reinterpret_cast<LPARAM>(&occupied)) ||
+            (occupied && !GetEnvironmentVariableW(L"CEE_REUSE_CLIPBOARD_FIXTURE", nullptr, 0)) ||
+            !SetProcessWindowStation(station))
         {
             std::fprintf(stderr, "No exclusive noninteractive window station for clipboard test.\n");
             return 77;
@@ -145,7 +175,16 @@ int wmain(int argc, wchar_t** argv)
             std::fprintf(stderr, "Test station clipboard open failed (%lu)\n", GetLastError());
             return 77;
         }
+        const bool reuse = occupied && IsPreviousFixture();
+        const auto sequence = GetClipboardSequenceNumber();
         CloseClipboard();
+        if (occupied && !reuse)
+        {
+            std::fprintf(stderr, "Refusing clipboard without the exact orphaned CEE fixture.\n");
+            return 77;
+        }
+        std::printf("Noninteractive Windows clipboard: %s\n", reuse ? "verified prior CEE fixture" : "exclusive station");
+        SetEnvironmentVariableW(L"CEE_CLIPBOARD_SEQUENCE", std::to_wstring(sequence).c_str());
     }
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
     HANDLE log = CreateFileW(argv[3], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);

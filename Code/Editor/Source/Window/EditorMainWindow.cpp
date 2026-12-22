@@ -84,6 +84,9 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QAction>
 #include <QActionGroup>
 #include <QClipboard>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <QCloseEvent>
 #include <QScreen>
 #include <QCoreApplication>
@@ -866,16 +869,45 @@ namespace CrossEngineEditor
         mime->setData(
             k_nodeClipboardMimeType,
             QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size())));
-        QGuiApplication::clipboard()->setMimeData(mime);
-        const auto* stored = QGuiApplication::clipboard()->mimeData();
-        return stored && stored->data(k_nodeClipboardMimeType) ==
+        auto* clipboard = QGuiApplication::clipboard();
+#ifdef Q_OS_WIN
+        const auto sequence = GetClipboardSequenceNumber();
+#endif
+        clipboard->setMimeData(mime);
+        // A locked clipboard can still contain identical bytes from a previous
+        // copy. Never let Cut delete a subtree on that basis.
+#ifdef Q_OS_WIN
+        if (sequence == GetClipboardSequenceNumber() || !clipboard->ownsClipboard())
+        {
+            statusBar()->showMessage(tr("Could not update the Windows clipboard. Please try again."), 5000);
+            return false;
+        }
+#endif
+        const auto* stored = clipboard->mimeData();
+        const bool copied = stored && stored->data(k_nodeClipboardMimeType) ==
             QByteArrayView(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+        if (copied)
+        {
+            // Windows can deliver the clipboard notification after the next shortcut.
+            if (auto* manager = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get())
+            {
+                manager->UpdateAction("cee.action.entity.paste");
+            }
+        }
+        return copied;
     }
 
     bool EditorMainWindow::HasNodeClipboard()
     {
+#ifdef Q_OS_WIN
+        // Called for every selection update. Asking OLE for the whole data
+        // object stalls the GUI thread when another application holds it open.
+        static const UINT format = RegisterClipboardFormatW(reinterpret_cast<LPCWSTR>(k_nodeClipboardMimeType.utf16()));
+        return format && IsClipboardFormatAvailable(format);
+#else
         const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
         return mime && mime->hasFormat(k_nodeClipboardMimeType);
+#endif
     }
 
     void EditorMainWindow::PasteSelection()

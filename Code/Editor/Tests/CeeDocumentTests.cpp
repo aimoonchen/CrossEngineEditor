@@ -138,6 +138,37 @@ namespace CrossEngineEditor
     {
         using namespace AtomToolsFramework;
 
+        // Exercise qwindows on the isolated test desktop. No SendInput,
+        // cursor movement or changes to another thread's keyboard state.
+        void WindowsKey(HWND handle, UINT key, bool control = false)
+        {
+            BYTE original[256]{};
+            GetKeyboardState(original);
+            BYTE state[256]{};
+            state[VK_CONTROL] = state[VK_LCONTROL] = control ? 0x80 : 0;
+            state[key] = 0x80;
+            SetKeyboardState(state);
+            const LPARAM scan = 1 | (MapVirtualKeyW(key, MAPVK_VK_TO_VSC) << 16);
+            SendMessageW(handle, WM_KEYDOWN, key, scan);
+            state[key] = 0;
+            SetKeyboardState(state);
+            SendMessageW(handle, WM_KEYUP, key, scan | 0xc0000000);
+            SetKeyboardState(original);
+            QApplication::processEvents();
+        }
+
+        void WindowsMouse(QWindow* window, QEvent::Type type, const QPointF& point, Qt::MouseButton button)
+        {
+            const auto pixel = (point * window->devicePixelRatio()).toPoint();
+            const bool middle = button == Qt::MiddleButton;
+            const auto event = type == QEvent::MouseMove ? WM_MOUSEMOVE : type == QEvent::MouseButtonPress ?
+                (middle ? WM_MBUTTONDOWN : WM_LBUTTONDOWN) : (middle ? WM_MBUTTONUP : WM_LBUTTONUP);
+            const WPARAM buttons = type == QEvent::MouseButtonRelease || button == Qt::NoButton ?
+                0 : (middle ? MK_MBUTTON : MK_LBUTTON);
+            SendMessageW(reinterpret_cast<HWND>(window->winId()), event, buttons, MAKELPARAM(pixel.x(), pixel.y()));
+            QApplication::processEvents();
+        }
+
         // Only intercept the expected write failure for the deliberately blocked destination.
         struct ExpectedFailure final : AZ::Debug::TraceMessageBus::Handler
         {
@@ -1840,6 +1871,12 @@ namespace CrossEngineEditor
                     auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
                     for (auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease })
                     {
+                        if (qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1)
+                        {
+                            auto* top = widget->window();
+                            WindowsMouse(top->windowHandle(), type, widget->mapTo(top, pos), Qt::LeftButton);
+                            continue;
+                        }
                         QMouseEvent event(type, pos, widget->mapToGlobal(pos), Qt::LeftButton,
                             type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
                         QApplication::sendEvent(widget, &event);
@@ -1889,6 +1926,11 @@ namespace CrossEngineEditor
                 };
                 const auto mouse = [surface](QEvent::Type type, const QPointF& point, Qt::MouseButton button)
                 {
+                    if (qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1)
+                    {
+                        WindowsMouse(surface, type, point, button);
+                        return;
+                    }
                     QMouseEvent input(type, point, surface->mapToGlobal(point),
                         type == QEvent::MouseMove ? Qt::NoButton : button,
                         type == QEvent::MouseButtonRelease ? Qt::NoButton : button, Qt::NoModifier);
@@ -1950,8 +1992,15 @@ namespace CrossEngineEditor
                 frame();
                 Check(AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() != initial,
                     "drag previews a native transform before release");
-                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-                QCoreApplication::sendEvent(surface, &escape);
+                if (qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1)
+                {
+                    WindowsKey(reinterpret_cast<HWND>(surface->winId()), VK_ESCAPE);
+                }
+                else
+                {
+                    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                    QCoreApplication::sendEvent(surface, &escape);
+                }
                 mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton);
                 frame();
                 Check(AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() == initial &&
@@ -2202,24 +2251,37 @@ namespace CrossEngineEditor
                     auto listener = QObject::connect(action, &QAction::triggered, [&count] { ++count; });
                     QApplication::setActiveWindow(window.window());
                     window.setFocus();
-                    QKeyEvent press(QEvent::KeyPress, letter, Qt::ControlModifier);
-                    QKeyEvent release(QEvent::KeyRelease, letter, Qt::ControlModifier);
-                    QApplication::sendEvent(&window, &press);
-                    QApplication::sendEvent(&window, &release);
-                    QApplication::processEvents();
+                    WindowsKey(reinterpret_cast<HWND>(window.window()->winId()), letter, true);
                     QObject::disconnect(listener);
                     qInfo("Shortcut %s triggered %d", actionId, count);
                     Check(count == 1, actionId);
                 };
                 const auto serial = GetClipboardSequenceNumber();
+                if (serial != qEnvironmentVariable("CEE_CLIPBOARD_SEQUENCE").toUInt())
+                {
+                    Check(false, "clipboard ownership changed before copy");
+                    return;
+                }
                 shortcut("cee.action.entity.copy", Qt::Key_C);
-                Check(EditorMainWindow::HasNodeClipboard() && GetClipboardSequenceNumber() != serial &&
+                const auto copied = GetClipboardSequenceNumber();
+                Check(EditorMainWindow::HasNodeClipboard() && copied != serial &&
                     native.CaptureScene() == before && !window.CanEditHistory(false), "Windows clipboard copy changes no scene data");
+                if (failures || !QGuiApplication::clipboard()->ownsClipboard())
+                {
+                    Check(false, "copy owns the Windows clipboard");
+                    return;
+                }
                 shortcut("cee.action.entity.paste", Qt::Key_V);
                 const auto pasted = native.CaptureScene();
                 Check(pasted != before && bridge.Key(bridge.FirstSelectedMirrorId()) != key, "clipboard paste selects new child");
+                if (failures || GetClipboardSequenceNumber() != copied || !QGuiApplication::clipboard()->ownsClipboard())
+                {
+                    Check(false, "cut requires an unchanged clipboard and successful paste");
+                    return;
+                }
                 shortcut("cee.action.entity.cut", Qt::Key_X);
-                Check(native.CaptureScene() == before && EditorMainWindow::HasNodeClipboard(), "cut removes only the copy");
+                Check(native.CaptureScene() == before && EditorMainWindow::HasNodeClipboard() &&
+                    GetClipboardSequenceNumber() != copied, "cut replaces the clipboard and removes only the copy");
                 shortcut("o3de.action.edit.undo", Qt::Key_Z);
                 Check(native.CaptureScene() == pasted, "one undo for cut");
                 shortcut("o3de.action.edit.undo", Qt::Key_Z);

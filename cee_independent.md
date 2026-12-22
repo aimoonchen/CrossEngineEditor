@@ -31,8 +31,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 里程碑一收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F8 回归完成，A7 与 B4 未通过。无进行中的代码修改。先在专用 Windows 会话复测 sandbox_clipboard 和真实鼠标键盘，按 F2 差异清单补验原版空设置、重启与视觉问题，再针对受影响的步骤回归。保留本地基线及复现目录。 |
-| 验证证据与阻塞 | 两套 profile 配置、构建、依赖和只读搬迁通过。Null 11/11，原生 14 通过、1 跳过、0 失败。Luban、Godot、Filament 冒烟通过。证据在各构建树 `evidence/M1/F8-*`。原生剪贴板独占站不可用，缺物理输入、完整界面对照签收，10 万节点宿主超时。未打标签、未推送。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，起点 034ab4c。F3 消息路径已测，剪贴板仍受阻，继续 F6。 |
+| 验证证据与阻塞 | 本轮记录见 6.3 最上方与原生构建树 evidence/M1/round2/。F3 Windows 消息通过，独占剪贴板与硬件待验。A7、B4 未签收，未打标签、未推送。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F3 Windows 消息通过，独占剪贴板与硬件待验**　核实 main 和 baseline-independent 均为 b7c2447，G:/o3de 为 8b6d1afa61，I:/luban 已到 7a0562f38，本轮仍用 cd2ed21 头及原预编译库。按 6.2 构建 profile，CEE_WINDOWS_INPUT=1、CEE_REUSE_CLIPBOARD_FIXTURE=1 后 ctest -R '^(sandbox_A5|sandbox_luban|sandbox_clipboard)$' -V。round2/F3-win-*、F3-guard-* 记录 Windows HWND 消息触发菜单与工具栏、拾取、Esc、平移、移动 1.2、缩放 2.2、旋转 40° 和单次撤销。改用系统格式查询和写入序号及所有权检查，立即刷新 Paste，锁定时 Luban 的 OLE 重试日志由 252 减至 62。默认独占站被占用，另设显式复测仅接受非交互站上无主且字节完全相同的上次测试载荷。OpenClipboard 返回 5，仍跳过。未对交互剪贴板写入，未以 Windows 消息代签人工输入或 Outliner 系统拖放。
 
 **F8 回归完成，A7 与 B4 未通过**　代码 d734626，执行 6.1、6.2，命令、范围、遗留问题见[验收报告与后端能力清单](Docs/SandboxReview/M1/acceptance.md)。两套构建树 evidence/M1/F8-{config,build,ctest,noatom,portable}.log 均有记录。Null 11/11，原生 14 项通过、1 项跳过、0 项失败。两套依赖和只读搬迁均通过，搬迁仅覆盖 Null 宿主。原生 F8-clipboard.log 显示无法取得独占窗口站，未操作用户剪贴板。F8-mixed 复测 Luban 编辑和独立重读通过，F8-engines.log 和 F8-*.err 记录三后端冒烟各 50、87、556 帧，无会话违规。以下时间较早的结论以本轮对应项为准。
 
