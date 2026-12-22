@@ -15,7 +15,7 @@ import psutil
 
 user = ct.WinDLL("user32", use_last_error=True)
 kernel = ct.WinDLL("kernel32", use_last_error=True)
-for function in (user.GetThreadDesktop, user.OpenInputDesktop, user.OpenDesktopW,
+for function in (user.GetThreadDesktop, user.OpenInputDesktop, user.OpenDesktopW, user.GetDesktopWindow,
                  user.WindowFromPoint, user.GetForegroundWindow, user.GetAncestor, kernel.OpenProcess):
     function.restype = wt.HANDLE
 user.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
@@ -159,7 +159,7 @@ class Batch:
         events = (Input * len(inputs))(*inputs)
         require(user.SendInput(len(inputs), events, ct.sizeof(Input)) == len(inputs), "SendInput failed")
 
-    def move(self, x, y):
+    def move(self, x, y, crossing=False):
         coords = []
         for value, axis in ((x, 0), (y, 1)):
             offset = value - user.GetSystemMetrics(76 + axis)
@@ -176,7 +176,9 @@ class Batch:
                 break
             require(time.monotonic() < deadline, f"Cursor missed ({x},{y}) at ({point.x},{point.y})")
             time.sleep(.005)
-        require(owner(user.WindowFromPoint(point))[0] == self.pid, "Pointer left the editor")
+        under = user.WindowFromPoint(point)
+        require(owner(under)[0] == self.pid or (crossing and under in (None, user.GetDesktopWindow())),
+                "Pointer left the editor")
 
     def action(self, hwnd, operation, a, b, c, d):
         require(owner(hwnd)[0] == self.pid, "Wrong target window")
@@ -201,16 +203,23 @@ class Batch:
                 self.send(mouse(2), mouse(4))
                 self.last_click = a, b
                 self.last_click_time = time.monotonic()
-            elif operation in ("down", "drag"):
+            elif operation in ("down", "drag", "undock", "dock"):
                 require(not self.pressed, "Nested button press")
                 middle = operation == "down" and c
                 self.send(mouse(32 if middle else 2))
                 self.pressed = 64 if middle else 4
-                if operation == "drag":
+                if operation != "down":
                     time.sleep(.12)
-                    for i in range(1, 9):
-                        self.move(round(a + (c - a) * i / 8), round(b + (d - b) * i / 8))
+                    docking = operation != "drag"
+                    if operation == "undock":
+                        self.move(a, b + 48)
+                        time.sleep(.15)
+                    steps = 24 if docking else 8
+                    for i in range(1, steps + 1):
+                        self.move(round(a + (c - a) * i / steps), round(b + (d - b) * i / steps), docking)
                         time.sleep(.04)
+                    if docking:
+                        time.sleep(.25)
                     self.send(mouse(4))
                     self.pressed = 0
             elif operation == "up":
@@ -235,16 +244,24 @@ class Batch:
             print("Restored", current(), f"after {time.monotonic() - self.start:.2f}s", flush=True)
 
 
-def run(build, stage, root):
+def run(build, stage, root, mixed):
     tests = build / "tests/profile"
     root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=stage + "-", dir=root))
     print("Evidence", work, flush=True)
     env = dict(os.environ, CEE_WINDOWS_INPUT="1", CEE_SYSTEM_INPUT_DIR=str(work))
-    for variable in ("CEE_TEST_PRIVATE_CLIPBOARD", "CEE_MIXED_DPI", "CEE_LUBAN_STRESS"):
+    for variable in ("CEE_TEST_PRIVATE_CLIPBOARD", "CEE_MIXED_DPI", "CEE_LUBAN_STRESS",
+                     "CEE_OBSERVE_REMOVAL", "CEE_VISUAL_CASE"):
         env.pop(variable, None)
+    if mixed:
+        require(stage in ("Dock", "Luban") and user.GetSystemMetrics(80) >= 2, "Need two displays")
+        env["CEE_MIXED_DPI"] = "1"
+        env["QT_SCREEN_SCALE_FACTORS"] = "1;2"
+        env.pop("QT_SCALE_FACTOR", None)
+    script = "Documents" if stage == "Dock" else stage
     command = ["cmake", f"-DPROBE={tests}/CeeDesktopTests.exe", f"-DBIN={build}/bin/profile",
-               f"-DFIXTURE={tests}/LubanRuntimeTests.exe", "-P", str(Path(__file__).with_name(f"Run{stage}.cmake"))]
+               f"-DFIXTURE={tests}/LubanRuntimeTests.exe", *(["-DSTAGE=A2"] if stage == "Dock" else []),
+               "-P", str(Path(__file__).with_name(f"Run{script}.cmake"))]
     active = None
     batches = 0
     try:
@@ -284,9 +301,10 @@ if __name__ == "__main__":
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--build", type=Path, required=True)
-        parser.add_argument("--stage", choices=["Luban", "Godot"], required=True)
+        parser.add_argument("--stage", choices=["Luban", "Godot", "Dock"], required=True)
+        parser.add_argument("--mixed", action="store_true", help="Use Qt 1x and 2x on two real screens")
         parser.add_argument("--output", type=Path, required=True)
         parser.add_argument("--switch-desktop", action="store_true", required=True,
                             help="Switch to the isolated editor for at most 39 seconds per batch")
         options = parser.parse_args()
-        run(options.build.resolve(), options.stage, options.output.resolve())
+        run(options.build.resolve(), options.stage, options.output.resolve(), options.mixed)

@@ -995,6 +995,114 @@ namespace CrossEngineEditor
                 Check(window.window()->grab().save(out.filePath("detached.png")), "capture host with detached Inspector");
             }
 
+            void DockInput(EditorMainWindow& window, bool observeRemoval)
+            {
+                const auto settle = []()
+                {
+                    QEventLoop loop;
+                    QTimer::singleShot(450, &loop, &QEventLoop::quit);
+                    loop.exec();
+                };
+                auto* host = window.window();
+                auto* inspector = window.GetPaneRegistry().Dock("InspectorDock");
+                auto* outliner = window.GetPaneRegistry().Dock("OutlinerDock");
+                QPointer<QScreen> source = QGuiApplication::primaryScreen();
+                const auto screens = QGuiApplication::screens();
+                const bool mixed = qEnvironmentVariableIntValue("CEE_MIXED_DPI") == 1;
+                QPointer<QScreen> target = mixed ? screens.value(1) : source.data();
+                if (!source || !target || !inspector || !outliner ||
+                    (mixed && (source == target || (!observeRemoval && source->devicePixelRatio() == target->devicePixelRatio()))))
+                {
+                    Check(false, "requested displays and default tools available");
+                    return;
+                }
+                const auto area = source->availableGeometry();
+                host->showNormal();
+                settle();
+                host->setGeometry(QRect(area.topLeft() + QPoint(20, 40),
+                    QSize(area.width() * 2 / 3, area.height() * 4 / 5)));
+                settle();
+                if (observeRemoval)
+                {
+                    inspector->setFloating();
+                    inspector->window()->setGeometry(QRect(target->availableGeometry().center() - QPoint(180, 200), QSize(360, 400)));
+                    settle();
+                    if (!target || inspector->window()->screen() != target)
+                    {
+                        Check(false, "Inspector on removable screen");
+                        return;
+                    }
+                    QEventLoop change;
+                    bool removed = false;
+                    QObject::connect(qGuiApp, &QGuiApplication::screenRemoved, &change, [&](QScreen* screen)
+                    {
+                        qInfo("Windows display removed %s", qPrintable(screen->name()));
+                        if (screen == target)
+                        {
+                            removed = true;
+                            change.quit();
+                        }
+                    });
+                    qInfo("Waiting for real screen removal: %s", qPrintable(target->name()));
+                    QTimer::singleShot(60000, &change, &QEventLoop::quit);
+                    change.exec();
+                    settle();
+                    const auto remaining = QGuiApplication::screens();
+                    Check(removed && remaining.size() < screens.size(), "actual display removed while editor running");
+                    for (auto* top : {host, inspector->window()})
+                    {
+                        const auto frame = top->frameGeometry();
+                        const auto visible = frame.intersected(top->screen()->availableGeometry());
+                        qInfo("After topology change %s frame=%dx%d visible=%dx%d", qPrintable(top->screen()->name()),
+                            frame.width(), frame.height(), visible.width(), visible.height());
+                        Check(remaining.contains(top->screen()) && top->isVisible() && visible.top() == frame.top() &&
+                            visible.width() >= 160 && visible.height() >= 24, "window reachable on remaining display");
+                    }
+                    return;
+                }
+                auto* tab = inspector->tabWidget();
+                const auto hwnd = reinterpret_cast<HWND>(host->winId());
+                const auto point = SystemInput::ScreenPoint(hwnd, tab->mapTo(host, tab->rect().center()) * host->devicePixelRatioF());
+                const auto work = target->availableGeometry();
+                const auto local = work.topLeft() - target->geometry().topLeft() +
+                    QPoint(mixed ? work.width() / 3 : work.width() * 4 / 5, work.height() / 5);
+                // Qt's per-monitor coordinates keep the native screen origin.
+                const auto end = target->geometry().topLeft() + local * target->devicePixelRatio();
+                SystemInput::Request(hwnd, "undock", point.x, point.y, end.x(), end.y());
+                settle();
+                auto* floating = inspector->window();
+                qInfo("System undock %s DPR %.2f to %s DPR %.2f floating=%d",
+                    qPrintable(host->screen()->name()), host->devicePixelRatioF(),
+                    qPrintable(floating->screen()->name()), floating->devicePixelRatioF(), inspector->isInFloatingContainer());
+                if (!target || !inspector->isInFloatingContainer() || floating == host || floating->screen() != target ||
+                    floating->devicePixelRatioF() != target->devicePixelRatio())
+                {
+                    Check(false, "system drag floats Inspector on requested display");
+                    return;
+                }
+                const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                Check(floating->grab().save(out.filePath("undocked.png")), "capture detached tool");
+                const auto frame = reinterpret_cast<HWND>(floating->winId());
+                const auto client = SystemInput::ScreenPoint(frame, {});
+                RECT bounds{};
+                if (!GetWindowRect(frame, &bounds) || client.y <= bounds.top)
+                {
+                    Check(false, "Inspector has native draggable caption");
+                    return;
+                }
+                auto* destination = outliner->dockAreaWidget();
+                const auto center = SystemInput::ScreenPoint(hwnd,
+                    destination->mapTo(host, destination->rect().center()) * host->devicePixelRatioF());
+                SystemInput::Request(frame, "dock", (bounds.left + bounds.right) / 2, (bounds.top + client.y) / 2, center.x, center.y);
+                settle();
+                const bool docked = inspector->window() == host && !inspector->isInFloatingContainer() &&
+                    inspector->dockAreaWidget() == outliner->dockAreaWidget();
+                qInfo("System redock on %s DPR %.2f in Outliner area=%d", qPrintable(host->screen()->name()),
+                    host->devicePixelRatioF(), docked);
+                Check(docked && inspector->isVisible(), "system drag docks Inspector into the Outliner group");
+                Check(host->grab().save(out.filePath("redocked.png")), "capture redocked host");
+            }
+
             void Resources(EditorMainWindow& window)
             {
                 QFile manifest(":/CeeTests/resources.csv");
@@ -3785,6 +3893,11 @@ namespace CrossEngineEditor
                     checks.Check(window->window()->grab().save(output), "window screenshot");
                     qInfo("Screenshot %s", qPrintable(output));
                     checks.Resources(*window);
+                    const bool observeRemoval = qEnvironmentVariableIntValue("CEE_OBSERVE_REMOVAL") == 1;
+                    if (observeRemoval || SystemInput::Enabled())
+                    {
+                        checks.DockInput(*window, observeRemoval);
+                    }
                     if (qEnvironmentVariableIsSet("CEE_VISUAL_CASE"))
                     {
                         checks.CaptureLayout(*window);

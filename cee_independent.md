@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F4 Luban 和 Godot 系统输入界面链路均通过。F6 系统鼠标拖靠及真实断屏待复验，之后重新跑 F8。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity，从 dde462c 续做。F6 同屏鼠标拖靠通过。双屏测试按用户要求移至下次会话，保留实机复核待办。 |
 | 验证证据与阻塞 | 6.3 顶部与两套构建树 evidence/M1/round3/，此前 round2 保留。A7、B4 尚未通过，未打标签，未推送。 |
 
 ### 0.2 首次实施先保存现状
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F6 同屏实际拖靠**　系统输入驱动按窗口原生坐标拖出 Inspector 标签，再通过浮窗原生标题栏拖回 Outliner 区域。`python Code/Editor/Tests/SystemInput.py --build build/sandbox-native --stage Dock --output build/sandbox-native/evidence/M1/round3/F6-dock1 --switch-desktop`。单屏 DISPLAY33、DPR 2.00 通过，浮动状态和回到同一个 ADS 组均为 1，4.35 秒回切。见 runner.log、Dock-*/sandbox_A2.log、undocked.png 和 redocked.png。本次不执行 --mixed 或真实移除模式，未把同屏结果用于跨屏签收。
 
 **F4 原生样本系统输入与独立读回**　d2c2e77 的手动驱动分别执行 --stage Luban、Godot。F3-input2 有十步逐项撤销重做、Ctrl+S 三种失败及重试、两次取消关闭、重开和独立运行时原件与恢复文件五节点验证，668 和 108 帧。Godot 首次重开前 Windows 会话断开，另两次光标尚未准确到位，停止未通过。等到坐标严格相等再点击，同一按钮重复操作避开双击间隔。F4-input4 两批分别 6.73、2.29 秒，163 和 111 帧。SendInput 点击 New、Open、Qt 文件选择器，输入文件名与 Metallic 0.75、关闭取消、撤销重做、锁定失败、解除后保存及关闭，新进程打开成功。两轮 run.log 和 F4-system-digests.txt 显示场景与恢复副本相同，材质与预览重读一致。文件目录、关闭请求和故障注入由程序准备。未签收人工输入或系统原生文件选择器。
 
