@@ -61,22 +61,29 @@ namespace CrossEngineEditor
         State m_after;
     };
 
+    static AZStd::vector<AZ::u64> SelectedKeys(const EntityMirrorBridge& bridge)
+    {
+        AzToolsFramework::EntityIdList selected;
+        AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
+            selected, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
+        AZStd::vector<AZ::u64> keys;
+        for (auto id : selected)
+        {
+            if (auto key = bridge.Key(id))
+            {
+                keys.push_back(*key);
+            }
+        }
+        return keys;
+    }
+
     EntityMirrorBridge::State EntityMirrorBridge::Capture() const
     {
         State state;
         state.m_scene = GetBackend()->GetEntityMirror().CaptureScene();
         if (!state.m_scene.empty())
         {
-            AzToolsFramework::EntityIdList selection;
-            AzToolsFramework::ToolsApplicationRequestBus::BroadcastResult(
-                selection, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
-            for (auto id : selection)
-            {
-                if (auto key = Key(id))
-                {
-                    state.m_selection.push_back(*key);
-                }
-            }
+            state.m_selection = SelectedKeys(*this);
         }
         return state;
     }
@@ -136,6 +143,7 @@ namespace CrossEngineEditor
         {
             return false;
         }
+        const auto keys = SelectedKeys(*this);
         const bool wasDirty = m_unsaved || !m_history.IsClean();
         m_replaying = true;
         m_replayResult = ReplayResult::Failed;
@@ -151,6 +159,16 @@ namespace CrossEngineEditor
             if (!rolledBack)
             {
                 RefreshFromEngine();
+                AzToolsFramework::EntityIdList selected;
+                for (auto key : keys)
+                {
+                    if (const auto id = Resolve(key); id.IsValid())
+                    {
+                        selected.push_back(id);
+                    }
+                }
+                AzToolsFramework::ToolsApplicationRequestBus::Broadcast(
+                    &AzToolsFramework::ToolsApplicationRequests::SetSelectedEntities, selected);
             }
             ResetDocument(!rolledBack || wasDirty);
             return false;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 #include <functional>
+#include "LubanFaults.h"
 #include <QStatusBar>
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
@@ -2025,10 +2026,29 @@ namespace CrossEngineEditor
                     Check(timer && QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection), "native recovery timer");
                     QDirIterator copies(QDir(qEnvironmentVariable("CEE_USER_ROOT")).filePath("Recovery"),
                         { QStringLiteral("*.lbp") }, QDir::Files, QDirIterator::Subdirectories);
-                    const auto recovered = copies.hasNext() ? contents(copies.next()) : QByteArray{};
+                    const auto recoveryPath = copies.hasNext() ? copies.next() : QString{};
+                    const auto recovered = contents(recoveryPath);
                     Check(!originalBytes.isEmpty() && !recovered.isEmpty() && recovered != originalBytes && !copies.hasNext() &&
                         window.IsSceneDirty() && window.windowTitle() == title && contents(target) == originalBytes,
                         "recovery writes a separate product and preserves the manual save point");
+                    auto& native = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                    const auto unsaved = native.CaptureScene();
+                    window.setFocus();
+                    for (auto fault : { LubanFaults::Save::ShortWrite, LubanFaults::Save::InterruptCommit })
+                    {
+                        QList<QMessageBox::StandardButton> answers;
+                        QTimer responder;
+                        AnswerDocumentDialogs(responder, answers);
+                        LubanFaults::nextSave = fault;
+                        const bool failed = !window.SaveLevel();
+                        window.setFocus();
+                        Check(failed && LubanFaults::nextSave == LubanFaults::Save::Normal &&
+                            contents(target) == originalBytes && contents(recoveryPath) == recovered &&
+                            window.IsSceneDirty() && window.windowTitle() == title && selected() == second &&
+                            native.CaptureScene() == unsaved && window.CanEditHistory(false) && !window.CanEditHistory(true),
+                            fault == LubanFaults::Save::ShortWrite ? "short write preserves files and live state"
+                                : "commit interruption preserves files and live state");
+                    }
                     // The Windows CRT opens without delete sharing. The temporary
                     // product can be written, but the final replacement must fail.
                     FILE* locked = nullptr;
@@ -2283,6 +2303,25 @@ namespace CrossEngineEditor
                         nodes().size() == 3 && mirror.CaptureScene() == complete, "failed selection replay rolls back the native product");
                     Check(otherKey && selected().IsValid() && selected() != other && bridge.Key(selected()) == otherKey,
                         "failed selection replay restores selection by stable key");
+
+                    // Load succeeds, selection cannot be resolved and the second
+                    // native Load (rollback) fails. Only surviving keys are valid.
+                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ bridge.Resolve(*addedKey) });
+                    Check(mirror.RestoreScene(pending), "prepare rollback rejection");
+                    bridge.BeforeEdit("Reject rollback");
+                    Check(mirror.RestoreScene(complete), "record full scene before rollback rejection");
+                    bridge.CommitEdit(true);
+                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ bridge.Resolve(*otherKey) });
+                    LubanFaults::rejectRestoreOnCall = 2;
+                    window.EditHistory(false);
+                    Check(!LubanFaults::rejectRestoreOnCall && !window.CanEditHistory(false) && !window.CanEditHistory(true) &&
+                        window.IsSceneDirty() && nodes().size() == 2 && mirror.CaptureScene() == pending &&
+                        !bridge.Resolve(*addedKey).IsValid(), "rollback rejection rebuilds the actual scene and invalidates both stacks");
+                    Check(bridge.Key(selected()) == otherKey, "rollback rejection retains the surviving selection");
+                    Check(window.CreateEngineEntity().IsValid() && window.CanEditHistory(false), "edit again after failed rollback");
+                    window.EditHistory(false);
+                    Check(mirror.CaptureScene() == pending && window.IsSceneDirty() && window.CanEditHistory(true),
+                        "retry undo uses the actual unsaved scene");
                 }
             }
 

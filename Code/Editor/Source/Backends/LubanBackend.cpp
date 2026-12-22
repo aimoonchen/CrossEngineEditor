@@ -23,6 +23,9 @@
 #include <QLibrary>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#ifdef CEE_ENABLE_DOCUMENT_TESTS
+#include "../../Tests/LubanFaults.h"
+#endif
 
 namespace CrossEngineEditor
 {
@@ -172,6 +175,12 @@ namespace CrossEngineEditor
 
     bool LubanBackend::RestoreScene(const Snapshot& snapshot)
     {
+#ifdef CEE_ENABLE_DOCUMENT_TESTS
+        if (LubanFaults::rejectRestoreOnCall && --LubanFaults::rejectRestoreOnCall == 0)
+        {
+            return false;
+        }
+#endif
         return m_state->m_runtime->Load({ snapshot.data(), snapshot.size() });
     }
 
@@ -186,8 +195,30 @@ namespace CrossEngineEditor
         const auto bytes = m_state->m_runtime->Bake();
         QSaveFile output(target);
         const auto size = static_cast<qint64>(bytes.size());
-        return size > 0 && output.open(QIODevice::WriteOnly) &&
-            output.write(bytes.data(), size) == size && output.commit();
+        if (size <= 0 || !output.open(QIODevice::WriteOnly))
+        {
+            return false;
+        }
+        auto requested = size;
+#ifdef CEE_ENABLE_DOCUMENT_TESTS
+        const auto fault = LubanFaults::nextSave;
+        LubanFaults::nextSave = LubanFaults::Save::Normal;
+        if (fault == LubanFaults::Save::ShortWrite)
+        {
+            requested /= 2; // Simulate a volume accepting only a prefix of the product.
+        }
+#endif
+        if (output.write(bytes.data(), requested) != size || !output.flush())
+        {
+            return false;
+        }
+#ifdef CEE_ENABLE_DOCUMENT_TESTS
+        if (fault == LubanFaults::Save::InterruptCommit)
+        {
+            output.cancelWriting();
+        }
+#endif
+        return output.commit();
     }
 
     void LubanBackend::SyncToEditor(AZStd::vector<AZ::Entity*>& out)
