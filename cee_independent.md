@@ -31,8 +31,8 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。最终自动回归 Null 11/11，原生 14/14。 |
 | 里程碑一收尾证据 | 0.4 顺序执行，逐项结果及命令见 6.3 顶部和各构建树 `evidence/M1/`。对应提交用 `git log --oneline 07d937a..HEAD` 查询。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F7 清单和窗口自动回归通过。下一项 F1，核对 Qt 5 指定提交和官方分发。 |
-| 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。当前找到的上游 Editor 配套 Qt 6.11.1，未找到 1.1 指定的 Qt 5 行为样本。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F1 通过。下一项 F2，对照官方窗口和 Qt 6.11.1 窗口。 |
+| 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。官方 O3DE 26.05 Editor 已启动，确认加载发行包内 Qt 5.15.1，见 F1。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -59,7 +59,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 3 | F6 布局恢复 | 在已有双屏测试上补副屏断开、浮窗越界、混合 DPI 拖放及重启恢复，验证窗口可达、焦点、拾取和输入坐标。 |
 | 4 | B1 性能测量 | 用可丢弃的 1,000、10,000、100,000 节点场景逐级测量，记录连续 100 次编辑的内存增长及拖动、撤销、重做、镜像重建耗时。记录实测可达规模与限制，据数据决定是否优化快照或限制历史。 |
 | 5 | F7 动作、资源与窗口 | 复核 `Docs/SandboxReview/actions-cee.csv` 的 44 项及动态入口，逐条核实禁用原因。按 A2、B3 和第 4 节核对资源归属、实际操作和关闭重开，补齐已有服务可支持的通用功能。 |
-| 6 | F1 原版基准 | 查找或从 `359c297830` 在独立目录构建 Qt 5.15.2 行为样本，核对提交和实际加载的 Qt。保持 `G:/o3de` 只读。缺样本时保留 F2 原版对照待验，继续 F4 和可执行的回归。 |
+| 6 | F1 原版基准 | 按用户最新确认使用官方 Qt 5.15 系列发布版，独立展开并核对发布来源、与 `359c297830` 的关系和实际加载的 Qt。保持 `G:/o3de` 只读。缺样本时保留 F2 原版对照待验，继续 F4 和可执行的回归。 |
 | 7 | F2 界面对照 | 按 6.3 固定语言、字体、空设置和窗口尺寸，对照 100%、150%、200% 及混合 DPI 下的首启布局、样式、图标、工具栏、浮窗、资产选择、材质与重启。归档成对截图、差异及修复复测结果。 |
 | 8 | F4 编辑往返 | 按 A6、B1、B2 用 Luban 样本实际完成建子节点、改属性、移动、换父、复制、删除、逐步撤销重做，再测取消关闭、保存失败及重试。退出后用独立进程重读核对。按 B4 复核 Godot 材质创建、预览、撤销、保存与重开。 |
 | 9 | F8 最终验收 | 按第 6 节完成 Null 和原生全量回归、依赖检查、只读搬迁及后端冒烟。归档验收报告和后端能力清单，分列通过、失败、缺服务后置和未验证项。仅在 A7、B4 均通过后，给验收提交建立本地里程碑标签，不移动已有标签，不自动推送。 |
@@ -83,7 +83,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 ### 1.1 基准、归属与构建边界
 
 - `G:/CrossEngineEditor` 是唯一产品开发树。`G:/o3de` 及 `Gems/CrossEngineEditor` 是只读源码参照，按需核对版本后单向复制。原仓库根的同名文档为评审副本，产品不回写 Gem，不使用联接、子模块或 O3DE SDK。旧 `Plan.md`、`Progress.md`、`editor_polish.md` 和各后端迁移记录保留历史上下文。旧决策与本文冲突时，以本文为准。
-- **行为基准**为本地 Qt 5.15.2 的 `359c297830`。**源码基准**为 `G:/o3de` 的 `8b6d1afa618d44462524d50c91483e2df3f16821` 工作树，包含 Qt 6 升级和 HiDPI 修正。复制前核查未提交差异。Qt 6.11.1 用同套私有头、DLL、插件和 moc/uic/rcc。保留 `AzQtApplication::InitializeDpiScaling`、`WindowDecorationWrapper` 和 Qt 6 事件签名，坐标在 Qt 与渲染边界只换算一次。
+- **行为基准**按 2026-12-22 用户确认改为官方 Windows O3DE 26.05 的 Qt 5.15 系列预编译版。保留 `359c297830` 作版本核对，不要求精确匹配该提交或 Qt 补丁号。**源码基准**为 `G:/o3de` 的 `8b6d1afa618d44462524d50c91483e2df3f16821` 工作树，包含 Qt 6 升级和 HiDPI 修正。复制前核查未提交差异。Qt 6.11.1 用同套私有头、DLL、插件和 moc/uic/rcc。保留 `AzQtApplication::InitializeDpiScaling`、`WindowDecorationWrapper` 和 Qt 6 事件签名，坐标在 Qt 与渲染边界只换算一次。
 - **一套进程服务。** 一个 Qt 事件循环、一个 ToolsApplication、一个选中的后端。换引擎重启。`main.cpp` 保留 `m_loadDynamicModules=false`。宿主与各后端禁止链接或加载 Atom RHI/RPI、CrySystem、旧 EditorLib 或未选引擎运行时。现有材质文档、动态属性和 Inspector 所用 `Vendor/AtomToolsFramework` 子集保留并核查实际依赖。
 - **文档归属。** 原生场景由后端读写，AZ 实体、反射和工具 Prefab 承载编辑交互。按 `UsesEditorPrefab()` 分流。原生场景保存失败、无可写路径或未实现保存时，禁止退回壳 Prefab 写盘。材质文档独立处理脏状态、撤销和关闭。
 - 下文 `O/` 指 `G:/o3de/Code/Editor/`，`E/` 指独立项目 `Code/Editor/`，`C/` 指 `E/Source/`，`T/` 指 `Code/Framework/AzToolsFramework/AzToolsFramework/`。程序构建、测试与运行只从独立项目开始。只有读取上游与复制源文件时需要原仓库。
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F1 通过**　用户接受官方 Qt 5.15 系列。使用[官方 Windows 26.05 引导程序](https://o3debinaries.org/main/Latest/Windows/o3de_installer_2605_0.exe)，Authenticode Valid，SHA256 848099130A3DFF3FB473868052EE01E32F7DC12BA8710D5433A5281A8FCA4D8C。按清单下载 stabilization-26050/2026-05-23-8e750500f 下 MSI 和 29 个 CAB，30/30 大小及哈希符合，用 7z 按 MSI 表原位映射 16843 个文件至 `I:/CEE-F1-Official-2605/engine`，未安装系统产品。官方 [2605.0 标签](https://github.com/o3de/o3de/releases/tag/2605.0) 3db6943249 是 359c297830 的父提交，分别从标签和包路径标识 8e750500f 对 359c297830 做 `git diff --stat … 359c297830 -- Code cmake Assets` 无输出，不据此推断二进制构建提交相同。`python run_ref.py F1` 用独立桌面和 ScriptOnlyProject 副本，`Get-Process -Id 30260` 实测 Editor.exe SHA256 50CD634F4E5A33D1A284973FA68C73B5ABAAEAAEBB5157261D06B37AF45FCC4C，Qt5Core、Gui、Widgets 和 platforms/qwindows 均来自该 SDK，版本 5.15.1.0，Qt5Core 的 qVersion 为 5.15.1。见原生 `evidence/M1/F1-{process.txt,editor.log,official-layout.log,extract.py}`。旧版指定提交的隔离源码配置完成后未继续编译，没有替换官方 Qt。此项只验分发和实际装载，界面见 F2。
 
 **F7 清单和窗口自动回归通过**　原生构建，`python Scripts/audit_sandbox.py G:/o3de build/sandbox-native/evidence/M1/F7-audit`，`ctest --test-dir build/sandbox-native -C profile -R "^(sandbox_A2|sandbox_A4|sandbox_A5|sandbox_hotkeys|sandbox_clipboard)$" -V --no-tests=error`。`F7-reopen-*` 前四项通过，独占剪贴板仍跳过。初版 Welcome 测试未找到装饰窗口内的消息框，超时见 `F7-test.log`。44 项与原菜单和 actions-cee.csv 一一比对，29 个已绑定，14 个禁用逐条核对原因，GameLift 仅有上游菜单引用。已测动态最近文件显示与清空、面板迟注册与注销、工具栏、Console 原图标打开已有变量动作并改值、Welcome 启动选项取消重开，以及 A5 各工具操作。设置导入导出沿用 A1 成功和拒绝记录，未操作系统文件选择器或逐一访问外链。新增两份原 QRC 和原图，174/291 可读。余下 117 为 TrackView 102、多视口 9、引擎关卡选择与新建各 2、启动图 2。`F7-audit/assets.csv` 记录 452 个独立磁盘文件与部署、上游一致，上游另 13 个为 Lambda、示例 Prefab 与图、脚本和 Script Canvas 翻译。无电影系统与 Python Runner，绘制工具、产品管线与游戏服务仍后置。
 
