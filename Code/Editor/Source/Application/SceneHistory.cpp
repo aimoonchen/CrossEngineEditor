@@ -5,6 +5,7 @@
 #include <AzCore/Component/ComponentApplicationBus.h>
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Debug/Trace.h>
+#include <AzCore/std/smart_ptr/make_shared.h>
 
 namespace CrossEngineEditor
 {
@@ -19,14 +20,25 @@ namespace CrossEngineEditor
             : URSequencePoint(bridge.m_label)
             , m_bridge(bridge)
             , m_generation(bridge.m_generation)
-            , m_before(AZStd::move(before))
-            , m_after(AZStd::move(after))
+            , m_after(AZStd::make_shared<State>(AZStd::move(after)))
         {
+            // The private native stack only posts SceneCommand. GetTop is the
+            // cursor, even on a new branch. Selection may change between edits.
+            const auto* previous = static_cast<const SceneCommand*>(bridge.m_history.GetTop());
+            if (previous && previous->m_generation == m_generation &&
+                previous->m_after->m_selection == before.m_selection && previous->m_after->m_scene == before.m_scene)
+            {
+                m_before = previous->m_after;
+            }
+            else
+            {
+                m_before = AZStd::make_shared<State>(AZStd::move(before));
+            }
         }
 
-        bool Changed() const override { return m_before.m_scene != m_after.m_scene; }
-        void Undo() override { Apply(m_after, m_before); }
-        void Redo() override { Apply(m_before, m_after); }
+        bool Changed() const override { return m_before->m_scene != m_after->m_scene; }
+        void Undo() override { Apply(*m_after, *m_before); }
+        void Redo() override { Apply(*m_before, *m_after); }
 
     private:
         void Apply(const State& expected, const State& target)
@@ -57,8 +69,8 @@ namespace CrossEngineEditor
 
         EntityMirrorBridge& m_bridge;
         AZ::u64 m_generation;
-        State m_before;
-        State m_after;
+        AZStd::shared_ptr<const State> m_before;
+        AZStd::shared_ptr<const State> m_after;
     };
 
     static AZStd::vector<AZ::u64> SelectedKeys(const EntityMirrorBridge& bridge)

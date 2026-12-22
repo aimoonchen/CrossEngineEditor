@@ -110,6 +110,8 @@
 #include <QTemporaryFile>
 #include <QTimer>
 #include <qt_windows.h>
+#include <psapi.h>
+#include <QElapsedTimer>
 
 namespace CrossEngineEditor
 {
@@ -1969,6 +1971,83 @@ namespace CrossEngineEditor
                 viewport->RestoreCamera(saved);
             }
 
+            void MeasureLuban(EditorMainWindow& window)
+            {
+                auto& bridge = MirrorRefreshProbe::Bridge(window);
+                auto& native = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                const int count = qEnvironmentVariableIntValue("CEE_BENCHMARK_NODES");
+                const auto memory = []() -> qint64
+                {
+                    PROCESS_MEMORY_COUNTERS_EX stats{};
+                    return K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&stats),
+                        sizeof(stats)) ? static_cast<qint64>(stats.PrivateUsage) : 0;
+                };
+                AzToolsFramework::EntityList entities;
+                EditorEntityContextRequestBus::Broadcast(&EditorEntityContextRequestBus::Events::GetLooseEditorEntities, entities);
+                AZ::EntityId target;
+                int mirrors = 0;
+                for (auto* entity : entities)
+                {
+                    if (entity->FindComponent<EngineNodeComponent>())
+                    {
+                        ++mirrors;
+                        target = entity->GetId();
+                    }
+                }
+                const auto key = bridge.Key(target);
+                if (!key || mirrors != count || window.IsSceneDirty())
+                {
+                    Check(false, "expected clean benchmark scene and mirror count");
+                    return;
+                }
+                entities.clear();
+                ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{target});
+                qInfo("Benchmark start nodes=%d private=%lld", count, memory());
+                QElapsedTimer timer;
+                timer.start();
+                const auto start = memory();
+                for (int edit = 1; edit <= 100; ++edit)
+                {
+                    ScopedUndoBatch batch("Measure transform");
+                    AZ::TransformBus::Event(target, &AZ::TransformBus::Events::SetLocalTM,
+                        AZ::Transform::CreateTranslation(AZ::Vector3(float(edit), 0, 0)));
+                }
+                const auto duration = timer.nsecsElapsed();
+                const auto end = memory();
+                Check(start && end && window.IsSceneDirty() && bridge.CanReplay(false), "benchmark recorded native edits");
+                qInfo("Benchmark edits=100 private_delta=%lld edits_ms=%.3f", end - start, duration / 1.e6);
+                timer.start();
+                {
+                    ScopedUndoBatch batch("Measure drag");
+                    for (int frame = 1; frame <= 10; ++frame)
+                    {
+                        AZ::TransformBus::Event(target, &AZ::TransformBus::Events::SetLocalTM,
+                            AZ::Transform::CreateTranslation(AZ::Vector3(100.f + frame, 0, 0)));
+                    }
+                }
+                qInfo("Benchmark drag10_ms=%.3f", timer.nsecsElapsed() / 1.e6);
+                const auto dragged = native.CaptureScene();
+                const auto verify = [&](float x)
+                {
+                    const auto id = bridge.Resolve(*key);
+                    AZ::Transform local = AZ::Transform::CreateIdentity();
+                    AZ::TransformBus::EventResult(local, id, &AZ::TransformBus::Events::GetLocalTM);
+                    return id.IsValid() && local.GetTranslation().IsClose(AZ::Vector3(x, 0, 0));
+                };
+                timer.start();
+                const bool undone = bridge.Replay(false);
+                qInfo("Benchmark undo_ms=%.3f", timer.nsecsElapsed() / 1.e6);
+                Check(undone && verify(100.f), "one undo for ten samples");
+                timer.start();
+                const bool redone = bridge.Replay(true);
+                qInfo("Benchmark redo_ms=%.3f", timer.nsecsElapsed() / 1.e6);
+                Check(redone && verify(110.f) && native.CaptureScene() == dragged, "benchmark redo bytes and key");
+                timer.start();
+                bridge.RefreshFromEngine();
+                qInfo("Benchmark rebuild_ms=%.3f private=%lld", timer.nsecsElapsed() / 1.e6, memory());
+                Check(verify(110.f) && native.CaptureScene() == dragged, "benchmark rebind after rebuild");
+            }
+
             void Clipboard(EditorMainWindow& window)
             {
                 wchar_t name[256]{};
@@ -2622,7 +2701,7 @@ namespace CrossEngineEditor
         const auto work = qEnvironmentVariable("CEE_TEST_OUTPUT");
         const bool godotTest = (stage == "Godot" || stage == "GodotRead") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=godot")) && args.contains(QStringLiteral("--project=") + work);
-        const bool lubanTest = (stage == "Luban" || stage == "LubanRead" || stage == "Clipboard") && !work.isEmpty() &&
+        const bool lubanTest = (stage == "Luban" || stage == "LubanRead" || stage == "Clipboard" || stage == "Benchmark") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=luban")) && args.contains(QStringLiteral("--project=") + work) &&
             args.contains(QStringLiteral("--scene=scene.lbp"));
         if ((!qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS") && stage.isEmpty()) ||
@@ -2671,6 +2750,11 @@ namespace CrossEngineEditor
                 else if (stage == "Godot" || stage == "GodotRead")
                 {
                     checks.Check(TestGodotMaterial(*window, stage == "GodotRead"), "native Godot material and preview");
+                }
+                else if (stage == "Benchmark")
+                {
+                    checks.MeasureLuban(*window);
+                    window->ClearSceneDirty();
                 }
                 else if (stage == "Clipboard")
                 {

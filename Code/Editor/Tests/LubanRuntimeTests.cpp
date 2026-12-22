@@ -7,6 +7,8 @@
 // Standalone integration test. Load the exact module deployed beside the editor.
 #include <Backends/LubanRuntime.h>
 #include <Windows.h>
+#include <psapi.h>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -60,19 +62,98 @@ static int Verify(const wchar_t* file, const wchar_t* expected, CrossEngineEdito
     return 0;
 }
 
+// Native baseline for the editor measurements. A bounded fanout avoids
+// measuring a pathological linked list of siblings while building the scene.
+static int Benchmark(CrossEngineEditor::LubanRuntime& runtime, int count)
+{
+    using namespace std::chrono;
+    CHECK(count == 1000 || count == 10000 || count == 100000);
+    const auto memory = []()
+    {
+        PROCESS_MEMORY_COUNTERS_EX stats{};
+        return K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&stats),
+            sizeof(stats)) ? stats.PrivateUsage : 0;
+    };
+    auto time = steady_clock::now();
+    const auto elapsed = [&]()
+    {
+        const auto end = steady_clock::now();
+        const auto ms = duration<double, std::milli>(end - time).count();
+        time = end;
+        return ms;
+    };
+    std::vector<uint64_t> ids{runtime.Nodes().front().m_id};
+    for (int i = 1; i < count; ++i)
+    {
+        ids.push_back(runtime.Create(ids[(i - 1) / 32], {}));
+        CHECK(ids.back());
+    }
+    const auto bytes = runtime.Bake();
+    CHECK(!bytes.empty());
+    const auto productSize = bytes.size();
+    FILE* file{};
+    CHECK(!_wfopen_s(&file, L"scene.lbp", L"wbx"));
+    CHECK(std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size() && !std::fclose(file));
+    CHECK(runtime.Load(bytes) && runtime.Nodes().size() == count);
+    std::printf("fixture nodes=%d bytes=%zu build_and_verify_ms=%.3f\n", count, productSize, elapsed());
+    std::fflush(stdout);
+    std::vector<std::vector<char>> history;
+    const auto start = memory();
+    CHECK(start);
+    const auto capture = [&]()
+    {
+        const auto snapshot = runtime.Bake();
+        history.emplace_back(snapshot.begin(), snapshot.end());
+    };
+    elapsed();
+    for (int i = 1; i <= 100; ++i)
+    {
+        MEMORYSTATUSEX available{sizeof(available)};
+        CHECK(GlobalMemoryStatusEx(&available) && available.ullAvailPageFile > (1024ull << 20) + 4 * productSize);
+        capture();
+        CrossEngineEditor::LubanPose move;
+        move.m_position[0] = float(i);
+        runtime.SetPose(ids.back(), ids[(count - 2) / 32], move);
+        capture();
+        CHECK(history.back().size() == productSize && history.back() != history[history.size() - 2]);
+    }
+    const double edits = elapsed();
+    const auto end = memory();
+    CHECK(end);
+    CHECK(runtime.Load(history[198]));
+    const auto undo = elapsed();
+    CHECK(runtime.Load(history[199]));
+    const auto redo = elapsed();
+    const auto nodes = runtime.Nodes();
+    const auto enumerate = elapsed();
+    CHECK(nodes.size() == count && std::any_of(nodes.begin(), nodes.end(), [&](const auto& n)
+        { return n.m_id == ids.back() && n.m_local.m_position[0] == 100.f; }));
+    std::printf("native nodes=%d private_delta=%lld retained=%zu edits100_ms=%.3f undo_load_ms=%.3f redo_load_ms=%.3f enumerate_ms=%.3f\n",
+        count, static_cast<long long>(end) - static_cast<long long>(start), productSize * history.size(), edits, undo, redo, enumerate);
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     using namespace CrossEngineEditor;
+    const bool benchmark = argc == 3 && std::wcscmp(argv[1], L"--benchmark") == 0;
     const bool verify = argc > 1 && std::wcscmp(argv[1], L"--verify") == 0;
     const bool generate = argc > 1 && std::wcscmp(argv[1], L"--generate") == 0;
     CHECK(verify ? argc == 4 : generate ? (argc == 4 || argc == 5) :
-        ((argc == 2 || argc == 3) && argv[1][0] != L'-'));
+        (benchmark || ((argc == 2 || argc == 3) && argv[1][0] != L'-')));
     HMODULE library = LoadLibraryW(L"CeeLubanRuntime.dll");
     CHECK(library);
     auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV2"));
     CHECK(create);
     std::unique_ptr<LubanRuntime> runtime(create(L".", 42));
     CHECK(runtime && runtime->Nodes().size() == 1);
+    if (benchmark)
+    {
+        const auto result = Benchmark(*runtime, _wtoi(argv[2]));
+        runtime.reset();
+        FreeLibrary(library);
+        return result;
+    }
     if (verify)
     {
         const int result = Verify(argv[2], argv[3], *runtime);

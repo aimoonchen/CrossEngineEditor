@@ -180,12 +180,34 @@ int wmain(int argc, wchar_t** argv)
     }
     const bool stress = GetEnvironmentVariableW(L"CEE_MIXED_DPI", nullptr, 0) ||
         GetEnvironmentVariableW(L"CEE_LUBAN_STRESS", nullptr, 0);
-    const auto deadline = GetTickCount64() + (stress ? 90000 : 40000);
+    const bool benchmark = GetEnvironmentVariableW(L"CEE_BENCHMARK_NODES", nullptr, 0) > 0;
+    auto deadline = GetTickCount64() + (benchmark ? 180000 : stress ? 90000 : 40000);
+    size_t benchmarkProgress = 0;
     bool ok = false;
     while (GetTickCount64() < deadline && WaitForSingleObject(child.hProcess, 300) == WAIT_TIMEOUT)
     {
+        if (benchmark)
+        {
+            MEMORYSTATUSEX available{sizeof(available)};
+            if (!GlobalMemoryStatusEx(&available) || available.ullAvailPageFile < (1536ull << 20))
+            {
+                std::fprintf(stderr, "Benchmark stopped with less than 1.5 GiB system commit available.\n");
+                break;
+            }
+        }
         std::ifstream file(argv[3], std::ios::binary);
         std::string output(std::istreambuf_iterator<char>{file}, {});
+        if (benchmark)
+        {
+            // Apply the timeout per measured phase. A complete replay can
+            // take much longer than any one capture or mirror rebuild.
+            const auto position = output.rfind("Benchmark ");
+            if (position != std::string::npos && position > benchmarkProgress)
+            {
+                benchmarkProgress = position;
+                deadline = GetTickCount64() + 180000;
+            }
+        }
         if (output.find(marker) == std::string::npos)
         {
             continue;
@@ -204,7 +226,7 @@ int wmain(int argc, wchar_t** argv)
             const std::wstring engine = argv[5];
             Sleep(engine == L"luban" || engine == L"null" ? 800 : 10000);
             ok = CheckModules(child.dwProcessId, engine, argv[1]) &&
-                PostMessageW(editor.m_handle, WM_CLOSE, 0, 0) && WaitForSingleObject(child.hProcess, 20000) == WAIT_OBJECT_0;
+                PostMessageW(editor.m_handle, WM_CLOSE, 0, 0) && WaitForSingleObject(child.hProcess, benchmark ? 90000 : 20000) == WAIT_OBJECT_0;
             break;
         }
     }
