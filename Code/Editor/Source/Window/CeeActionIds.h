@@ -21,6 +21,14 @@ namespace CrossEngineEditor::CeeActions
     inline constexpr AZStd::string_view EditUndo = "o3de.action.edit.undo";
     inline constexpr AZStd::string_view EditRedo = "o3de.action.edit.redo";
 
+    inline constexpr AZStd::string_view GridSnap = "o3de.action.edit.snap.toggleGridSnapping";
+    inline constexpr AZStd::string_view AngleSnap = "o3de.action.edit.snap.toggleAngleSnapping";
+    inline constexpr AZStd::string_view ScaleSnap = "cee.action.edit.snap.toggleScaleSnapping";
+    inline constexpr AZStd::string_view Center = "o3de.action.view.centerOnSelection";
+    inline constexpr AZStd::string_view Preferences = "o3de.action.edit.globalPreferences";
+    inline constexpr AZStd::string_view Documentation = "o3de.action.help.documentation.o3de";
+    inline constexpr AZStd::string_view ClearRecent = "o3de.action.file.recent.clearAll";
+
     // Updaters (enabled/checked state refresh triggers).
     inline constexpr AZStd::string_view SelectionUpdater = "cee.updater.selection";
     inline constexpr AZStd::string_view RecentUpdater = "cee.updater.recent";

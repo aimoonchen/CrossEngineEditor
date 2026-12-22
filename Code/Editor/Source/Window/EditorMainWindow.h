@@ -137,7 +137,13 @@ namespace CrossEngineEditor
         void NewLevel();
         void OpenLevel();
         //! A cancelled or failed save must veto close and scene replacement.
-        bool SaveLevel();
+        bool SaveLevel(bool saveAs = false);
+        void ClearRecentFiles();
+        bool HasRecentFiles() const;
+        void GoToPosition();
+        void SaveNamedLayout();
+        void RefreshLayoutActions();
+        void ShowWelcome();
         void ShowCommandPalette();
         void ShowPreferences();
         void SaveWorkspace();

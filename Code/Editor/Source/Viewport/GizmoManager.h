@@ -99,9 +99,9 @@ namespace CrossEngineEditor
         virtual void SetGizmoMode(GizmoMode mode) = 0;
         virtual void SetGizmoStyle(GizmoStyle style) = 0;
         virtual void SetGizmoSpace(GizmoSpace space) = 0;
-        //! Flip only the snap enabled flags, preserving the style-configured step increments
-        //! (a fresh GizmoSnapSettings would reset them to neutral defaults).
-        virtual void SetSnapEnabled(bool enabled) = 0;
+        using SnapFlag = bool GizmoSnapSettings::*;
+        virtual bool IsSnapEnabled(SnapFlag flag) const = 0;
+        virtual void ToggleSnap(SnapFlag flag) = 0;
     };
     using GizmoControlRequestBus = AZ::EBus<GizmoControlRequests>;
 
@@ -128,13 +128,8 @@ namespace CrossEngineEditor
         {
             SetSpace(space);
         }
-        void SetSnapEnabled(bool enabled) override
-        {
-            // Keep the current step increments (set by SetStyle); only toggle the enables.
-            m_snap.m_gridSnapEnabled = enabled;
-            m_snap.m_angleSnapEnabled = enabled;
-            m_snap.m_scaleSnapEnabled = enabled;
-        }
+        bool IsSnapEnabled(SnapFlag flag) const override { return m_snap.*flag; }
+        void ToggleSnap(SnapFlag flag) override { m_snap.*flag = !(m_snap.*flag); }
 
         //! Switch transform mode (Move / Rotate / Scale) and rebuild the gizmo.
         void SetMode(GizmoMode mode);

@@ -26,6 +26,9 @@ namespace CrossEngineEditor::HotKeys
             { "cee.action.file.saveLevel", CeeActions::FileSave },
             { "cee.action.edit.undo", CeeActions::EditUndo },
             { "cee.action.edit.redo", CeeActions::EditRedo },
+            { "cee.action.view.focusSelection", CeeActions::Center },
+            { "cee.action.edit.preferences", CeeActions::Preferences },
+            { "cee.action.help.documentation", CeeActions::Documentation },
         };
         constexpr auto DefaultProperty = "ceeDefaultShortcut";
 
@@ -40,7 +43,7 @@ namespace CrossEngineEditor::HotKeys
     void Migrate()
     {
         QSettings settings;
-        if (settings.value("HotKeysVersion").toInt() >= 1)
+        if (settings.value("HotKeysVersion").toInt() >= 2)
         {
             return;
         }
@@ -74,7 +77,7 @@ namespace CrossEngineEditor::HotKeys
         {
             settings.remove("HotKeys/" + QString::fromLatin1(alias.oldId));
         }
-        settings.setValue("HotKeysVersion", 1);
+        settings.setValue("HotKeysVersion", 2);
         settings.sync();
         if (settings.status() != QSettings::NoError)
         {
@@ -89,18 +92,7 @@ namespace CrossEngineEditor::HotKeys
             return false;
         }
         const QString id = action->objectName();
-        if (id.startsWith("cee.action."))
-        {
-            return true;
-        }
-        for (const auto& alias : Aliases)
-        {
-            if (id == QLatin1StringView(alias.id.data()))
-            {
-                return true;
-            }
-        }
-        return false;
+        return id.startsWith("cee.action.") || id.startsWith("o3de.action.");
     }
 
     void RememberDefault(QAction* action, const QKeySequence& shortcut)

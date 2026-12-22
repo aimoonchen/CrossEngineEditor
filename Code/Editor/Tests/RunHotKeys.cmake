@@ -6,6 +6,7 @@ set(settings "${SHARED_USER_ROOT}/CrossEngineEditor/CrossEngineEditor.ini")
 file(MAKE_DIRECTORY "${SHARED_USER_ROOT}/CrossEngineEditor")
 file(WRITE "${settings}" [=[
 [HotKeys]
+cee.action.view.focusSelection=Ctrl+Alt+F9
 cee.action.file.newLevel=Ctrl+Alt+N
 cee.action.file.openLevel=Ctrl+Alt+O
 o3de.action.file.open=Ctrl+Alt+F10

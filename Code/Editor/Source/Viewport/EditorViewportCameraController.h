@@ -52,6 +52,12 @@ namespace CrossEngineEditor
         //! Is the camera system currently consuming input (mid-navigation)?
         bool HandlingEvents() const { return m_cameraSystem.HandlingEvents(); }
 
+        void SetPosition(const AZ::Vector3& position)
+        {
+            m_targetCamera.m_pivot += position - m_targetCamera.Transform().GetTranslation();
+            m_camera = m_targetCamera;
+        }
+
         //! Frame the given world bounds: keep the current view direction, move the camera back
         //! just far enough that the bounds' bounding sphere fits the vertical FOV (with margin),
         //! and re-anchor the pivot at the bounds' center so later orbiting rotates around the

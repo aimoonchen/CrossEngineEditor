@@ -1217,10 +1217,12 @@ namespace CrossEngineEditor
             {
                 const auto scenario = qgetenv("CEE_HOTKEY_CASE");
                 QSettings settings;
-                Check(settings.value("HotKeysVersion") == 1, "shortcut migration version");
+                Check(settings.value("HotKeysVersion") == 2, "shortcut migration version");
                 Check(settings.value("HotKeysBackup/v0/cee.action.file.newLevel") == "Ctrl+Alt+N" &&
                     settings.value("HotKeysBackup/v0/cee.action.file.openLevel") == "Ctrl+Alt+O" &&
                     settings.contains("HotKeysBackup/v0/cee.action.file.saveLevel"), "shortcut backup includes empty values");
+                Check(settings.value("HotKeys/o3de.action.view.centerOnSelection") == "Ctrl+Alt+F9" &&
+                    settings.value("HotKeysBackup/v0/cee.action.view.focusSelection") == "Ctrl+Alt+F9", "migrate focus shortcut");
                 Check(!settings.contains("HotKeys/cee.action.file.newLevel") && !settings.contains("HotKeys/cee.action.file.openLevel")
                     && !settings.contains("HotKeys/cee.action.file.saveLevel") && !settings.contains("HotKeys/cee.action.edit.redo"),
                     "legacy keys removed");
@@ -1342,6 +1344,24 @@ namespace CrossEngineEditor
                 }
                 qInfo("Sandbox action IDs %d/%d", found, count);
                 Check(count == 44, "frozen menu inventory");
+                Check(found == 43 && !manager->IsActionRegistered("o3de.action.help.documentation.gamelift"),
+                    "all actions except the upstream unregistered GameLift link");
+                auto* play = internal->GetAction("o3de.action.game.play");
+                auto* playBar = window.findChild<QToolBar*>("PlayControlsToolBar");
+                Check(play && !play->isEnabled() && !play->toolTip().isEmpty() && playBar && playBar->actions().count(play) == 1,
+                    "disabled play action explains absent runtime");
+                auto* grid = internal->GetAction("o3de.action.edit.snap.toggleGridSnapping");
+                auto* angle = internal->GetAction("o3de.action.edit.snap.toggleAngleSnapping");
+                auto* header = window.findChild<QToolBar*>("ViewportHeaderBar");
+                Check(grid && angle && header && header->actions().contains(grid) && header->actions().contains(angle),
+                    "viewport and menu share snap actions");
+                if (grid && angle)
+                {
+                    grid->trigger();
+                    Check(grid->isChecked() && !angle->isChecked(), "independent grid snapping");
+                    grid->trigger();
+                    Check(!grid->isChecked(), "grid toggle restored");
+                }
                 struct Binding { const char* id; const char* oldId; const char* key; };
                 const Binding bindings[] = {
                     { "o3de.action.file.new", "cee.action.file.newLevel", "Ctrl+N" },

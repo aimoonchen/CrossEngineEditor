@@ -82,6 +82,11 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
+#include <QInputDialog>
+#include <QFormLayout>
+#include <QDoubleSpinBox>
+#include <QDialogButtonBox>
+#include <QPushButton>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QUrl>
@@ -588,16 +593,7 @@ namespace CrossEngineEditor
 
         bar->addSeparator();
 
-        // Snap toggle (Plan §B5). One checkbox flips grid + angle + scale snap on/off, preserving
-        // the current style's step increments; per-increment tuning lives in Preferences.
-        QAction* snap = bar->addAction(QStringLiteral("Snap"));
-        snap->setCheckable(true);
-        snap->setIcon(QIcon(QStringLiteral(":/stylesheet/img/UI20/toolbar/Grid.svg")));
-        connect(snap, &QAction::toggled, this, [](bool enabled)
-        {
-            GizmoControlRequestBus::Broadcast(&GizmoControlRequests::SetSnapEnabled, enabled);
-        });
-
+        // The shared snap actions are registered after viewport initialization.
         return bar;
     }
 
@@ -992,13 +988,17 @@ namespace CrossEngineEditor
         }
     }
 
-    bool EditorMainWindow::SaveLevel()
+    bool EditorMainWindow::SaveLevel(bool saveAs)
     {
         auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
         if (!mirror.UsesEditorPrefab())
         {
             QString target = m_nativeSavePath;
-            const bool firstSave = m_sceneDisplayName.isEmpty() && mirror.GetSceneFileFilter();
+            if (saveAs && !mirror.GetSceneFileFilter())
+            {
+                return false;
+            }
+            const bool firstSave = (saveAs || m_sceneDisplayName.isEmpty()) && mirror.GetSceneFileFilter();
             if (firstSave)
             {
                 target = QFileDialog::getSaveFileName(this, tr("Save Level"), {}, QString::fromUtf8(mirror.GetSceneFileFilter()));
@@ -1024,8 +1024,8 @@ namespace CrossEngineEditor
 
         // Themed save dialog (editor_polish.md P3): AzQtComponents::FileDialog adds invalid-
         // character validation over the stock QFileDialog.
-        const QString path = AzQtComponents::FileDialog::GetSaveFileName(
-            this, QStringLiteral("Save Level"), QStringLiteral("NewLevel.prefab"), QStringLiteral("Prefab (*.prefab)"));
+        const QString path = !saveAs && !m_documentPath.isEmpty() ? m_documentPath : AzQtComponents::FileDialog::GetSaveFileName(
+            this, tr("Save Level"), m_documentPath.isEmpty() ? QStringLiteral("NewLevel.prefab") : m_documentPath, QStringLiteral("Prefab (*.prefab)"));
         if (path.isEmpty())
         {
             return false;
@@ -1385,6 +1385,16 @@ namespace CrossEngineEditor
         addToolAction(CeeActions::EditUndo, ":/stylesheet/img/UI20/toolbar/undo.svg");
         addToolAction(CeeActions::EditRedo, ":/stylesheet/img/UI20/toolbar/Redo.svg");
 
+        if (auto* header = findChild<QToolBar*>("ViewportHeaderBar"))
+        {
+            for (auto id : { CeeActions::GridSnap, CeeActions::AngleSnap, CeeActions::ScaleSnap })
+            {
+                header->addAction(actionManagerInternal->GetAction(AZStd::string(id)));
+            }
+        }
+        SyncRecentActions();
+        RefreshLayoutActions();
+
         // --- Dynamic menu content (S3 exceptions; OnActionManagerReady runs once - A7).
         auto hookMenu = [menuManagerInternal, this](AZStd::string_view menuId, auto&& slot)
         {
@@ -1593,6 +1603,123 @@ namespace CrossEngineEditor
         ClearSceneDirty();
     }
 
+    bool EditorMainWindow::HasRecentFiles() const
+    {
+        return !QSettings().value(RecentGroup() + "/files").toStringList().isEmpty();
+    }
+
+    void EditorMainWindow::ClearRecentFiles()
+    {
+        QSettings().remove(RecentGroup() + "/files");
+        SyncRecentActions();
+    }
+
+    void EditorMainWindow::ShowWelcome()
+    {
+        QMessageBox welcome(QMessageBox::Information, tr("Welcome to CrossEngineEditor"),
+            tr("Create a level or open an existing scene."), QMessageBox::Cancel, this);
+        auto* create = welcome.addButton(tr("New Level"), QMessageBox::ActionRole);
+        auto* open = welcome.addButton(tr("Open Level..."), QMessageBox::ActionRole);
+        auto* actions = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get();
+        auto* newLevel = actions->GetAction(AZStd::string(CeeActions::FileNew));
+        auto* openLevel = actions->GetAction(AZStd::string(CeeActions::FileOpen));
+        create->setEnabled(newLevel->isEnabled());
+        open->setEnabled(openLevel->isEnabled());
+        welcome.exec();
+        if (welcome.clickedButton() == create)
+        {
+            newLevel->trigger();
+        }
+        else if (welcome.clickedButton() == open)
+        {
+            openLevel->trigger();
+        }
+    }
+
+    void EditorMainWindow::SaveNamedLayout()
+    {
+        const QString name = QInputDialog::getText(this, tr("Save Layout"), tr("Layout name")).trimmed();
+        if (name.isEmpty())
+        {
+            return;
+        }
+        if (name.contains('/') || name.contains(QChar(92)) || name == "." || name == "..")
+        {
+            QMessageBox::warning(this, tr("Save Layout"), tr("Choose a name without path components."));
+            return;
+        }
+        QSettings settings;
+        settings.beginGroup("Workspaces");
+        if (settings.childGroups().contains(name) &&
+            QMessageBox::question(this, tr("Save Layout"), tr("Replace %1?").arg(name)) != QMessageBox::Yes)
+        {
+            return;
+        }
+        SaveWorkspaceLayout(name);
+        RefreshLayoutActions();
+    }
+
+    void EditorMainWindow::RefreshLayoutActions()
+    {
+        QSettings settings;
+        settings.beginGroup("Workspaces");
+        auto* actions = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get();
+        auto* menus = AZ::Interface<AzToolsFramework::MenuManagerInterface>::Get();
+        for (const auto& name : settings.childGroups())
+        {
+            if (name == "Default")
+            {
+                continue; // CEE already has a dedicated Restore Workspace command.
+            }
+            const AZStd::string id = "cee.action.layout.load." + AZStd::string(name.toUtf8().toHex().constData());
+            if (!actions->IsActionRegistered(id))
+            {
+                AzToolsFramework::ActionProperties properties;
+                properties.m_name = name.toUtf8().constData();
+                properties.m_category = "Layout";
+                actions->RegisterAction(AZStd::string(EditorIdentifiers::MainWindowActionContextIdentifier),
+                    id, properties, [this, name]
+                    {
+                        if (!RestoreWorkspaceLayout(name))
+                        {
+                            statusBar()->showMessage(tr("Unable to load %1.").arg(name), 5000);
+                        }
+                    });
+                menus->AddActionToMenu(AZStd::string(EditorIdentifiers::LayoutsMenuIdentifier), id, 300);
+            }
+        }
+    }
+
+    void EditorMainWindow::GoToPosition()
+    {
+        if (!m_viewport)
+        {
+            return;
+        }
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Go to Position"));
+        auto* form = new QFormLayout(&dialog);
+        const auto position = m_viewport->GetCameraState().m_position;
+        QDoubleSpinBox* fields[3]{};
+        for (int i = 0; i < 3; ++i)
+        {
+            fields[i] = new QDoubleSpinBox(&dialog);
+            fields[i]->setDecimals(4);
+            fields[i]->setRange(-1e8, 1e8);
+            fields[i]->setValue(position.GetElement(i));
+            form->addRow(QString(QChar('X' + i)), fields[i]);
+        }
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        form->addRow(buttons);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() == QDialog::Accepted)
+        {
+            m_viewport->SetCameraPosition(AZ::Vector3(static_cast<float>(fields[0]->value()),
+                static_cast<float>(fields[1]->value()), static_cast<float>(fields[2]->value())));
+        }
+    }
+
     void EditorMainWindow::SyncRecentActions()
     {
         // Materialize the MRU as lazily registered actions bound into the Open Recent submenu.
@@ -1613,18 +1740,9 @@ namespace CrossEngineEditor
         settings.endGroup();
 
         const AZStd::string recentMenuId(EditorIdentifiers::RecentFilesMenuIdentifier);
-        if (!menuManager->IsMenuRegistered(recentMenuId))
-        {
-            AzToolsFramework::MenuProperties menuProperties;
-            menuProperties.m_name = "Open Recent";
-            menuManager->RegisterMenu(recentMenuId, menuProperties);
-            menuManager->AddSubMenuToMenu(
-                AZStd::string(EditorIdentifiers::FileMenuIdentifier), recentMenuId, 300);
-        }
-
         for (int i = 0; i < k_maxRecentFiles; ++i)
         {
-            const AZStd::string actionId = AZStd::string::format("cee.action.file.recent.%d", i);
+            const AZStd::string actionId = AZStd::string::format("o3de.action.file.recent.file%d", i + 1);
             if (i >= files.size())
             {
                 if (actionManager->IsActionRegistered(actionId))
@@ -1672,6 +1790,7 @@ namespace CrossEngineEditor
             }
         }
 
+        actionManager->TriggerActionUpdater(AZStd::string(CeeActions::RecentUpdater));
         // Name/enabled changes need a menu refresh to show (SetActionName does not queue one).
         menuManagerInternal->QueueRefreshForMenu(recentMenuId);
         menuManagerInternal->QueueRefreshForMenu(AZStd::string(EditorIdentifiers::FileMenuIdentifier));

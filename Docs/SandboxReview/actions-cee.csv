@@ -1,0 +1,45 @@
+Sandbox literal action ID,State,Condition or limitation
+o3de.action.file.new,bound,Requires an editor prefab or native scene filter
+o3de.action.file.newComponent,disabled,Requires the component creation wizard.
+o3de.action.file.open,bound,Requires an editor prefab or native scene filter
+o3de.action.file.recent.clearAll,bound,Active backend recent files only
+o3de.action.file.save,bound,
+o3de.action.file.saveAs,bound,Requires an editor prefab or native scene filter
+o3de.action.file.saveLevelStatistics,disabled,Requires a level statistics provider.
+o3de.action.project.new,disabled,No project manager is connected.
+o3de.action.project.open,disabled,Select a working project at startup with --project.
+o3de.action.file.showLog,bound,Opens the live trace log
+o3de.action.editor.exit,bound,
+o3de.action.edit.undo,pending,Focus routing and native history
+o3de.action.edit.redo,pending,Focus routing and native history
+o3de.action.edit.snap.toggleGridSnapping,bound,
+o3de.action.edit.snap.toggleAngleSnapping,bound,
+o3de.action.edit.globalPreferences,bound,
+o3de.action.edit.editorSettingsManager,pending-disabled,Settings import and export are unavailable.
+o3de.action.project.editSettings,disabled,No project settings provider is connected.
+o3de.action.platform.editSettings,disabled,No platform settings provider is connected.
+o3de.action.game.play,disabled,No gameplay runtime is connected.
+o3de.action.game.playMaximized,disabled,No gameplay runtime is connected.
+o3de.action.game.simulate,disabled,No simulation service is connected.
+o3de.action.game.movePlayerAndCameraSeparately,disabled,Requires an active player.
+o3de.action.game.audio.stopAllSounds,disabled,No audio service is connected.
+o3de.action.game.audio.refresh,disabled,No audio service is connected.
+o3de.action.game.debugging.errorDialog,pending-disabled,The report view is unavailable.
+o3de.action.game.debugging.toolboxMacros,disabled,No macro service is connected.
+o3de.action.tools.luaEditor,disabled,No Lua editor is configured.
+o3de.action.layout.componentEntityLayout,bound,
+o3de.action.layout.save,bound,
+o3de.action.layout.restoreDefault,bound,
+o3de.action.view.goToPosition,bound,
+o3de.action.view.centerOnSelection,bound,Selection required
+o3de.action.view.refreshEditorStyle,bound,
+o3de.action.help.tutorials,bound,
+o3de.action.help.documentation.o3de,bound,
+o3de.action.help.documentation.gamelift,unregistered,No registration in upstream EditorActionsHandler
+o3de.action.help.documentation.releasenotes,bound,
+o3de.action.help.resources.gamedevblog,bound,
+o3de.action.help.resources.forums,bound,
+o3de.action.help.abouto3de,bound,CEE and framework information
+o3de.action.help.welcome,bound,CEE startup choices
+o3de.action.entity.rename,pending-disabled,Rename requires a writable native name.
+o3de.action.entityOutliner.findEntity,bound,Selection required
