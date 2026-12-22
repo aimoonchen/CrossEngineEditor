@@ -29,10 +29,10 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。最终自动回归 Null 11/11，原生 14/14。 |
-| 里程碑一收尾证据 | 0.4 顺序执行，逐项结果及命令见 6.3 顶部和各构建树 `evidence/M1/`。对应提交用 `git log --oneline 07d937a..HEAD` 查询。 |
-| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F4 真实后端自动化通过，人工输入待验。下一项 F8，按 6.1、6.2 完整回归并分别判定 A7 和 B4。 |
-| 验证证据与阻塞 | 两套 `cmake --build`、`ctest`、`check_no_atom.ps1` 及 Null `cee_smoke_portable.ps1` 均通过。见 6.3 与两套构建目录的 `evidence/B4/rollback*.log`，扩展冒烟见原生 `rollback-engines.log`。官方 O3DE 26.05 Editor 已启动，确认加载发行包内 Qt 5.15.1，见 F1。 |
+| 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
+| 里程碑一收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
+| 进行中与下一步 | 2026-12-22，feature/sandbox-parity。F8 回归完成，A7 与 B4 未通过。无进行中的代码修改。先在专用 Windows 会话复测 sandbox_clipboard 和真实鼠标键盘，按 F2 差异清单补验原版空设置、重启与视觉问题，再针对受影响的步骤回归。保留本地基线及复现目录。 |
+| 验证证据与阻塞 | 两套 profile 配置、构建、依赖和只读搬迁通过。Null 11/11，原生 14 通过、1 跳过、0 失败。Luban、Godot、Filament 冒烟通过。证据在各构建树 `evidence/M1/F8-*`。原生剪贴板独占站不可用，缺物理输入、完整界面对照签收，10 万节点宿主超时。未打标签、未推送。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -372,6 +372,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F8 回归完成，A7 与 B4 未通过**　代码 d734626，执行 6.1、6.2，命令、范围、遗留问题见[验收报告与后端能力清单](Docs/SandboxReview/M1/acceptance.md)。两套构建树 evidence/M1/F8-{config,build,ctest,noatom,portable}.log 均有记录。Null 11/11，原生 14 项通过、1 项跳过、0 项失败。两套依赖和只读搬迁均通过，搬迁仅覆盖 Null 宿主。原生 F8-clipboard.log 显示无法取得独占窗口站，未操作用户剪贴板。F8-mixed 复测 Luban 编辑和独立重读通过，F8-engines.log 和 F8-*.err 记录三后端冒烟各 50、87、556 帧，无会话违规。以下时间较早的结论以本轮对应项为准。
 
 **F4 真实后端自动化通过，人工输入待验**　6.2 增量构建，`ctest --test-dir build/sandbox-native -C profile -R "^(sandbox_luban|sandbox_godot)$" -V --no-tests=error` 2/2。真实 Luban 临时场景从三级树依次创建子与孙节点、改名和禁用、设置局部变换、换父、复制、删除。七次撤销和七次重做逐步比较原生字节，重做仅第 4 步干净。两处关闭取消通过，短写、取消提交、锁定失败和解锁后重存通过。新进程重开，再用原生 --verify 两次核对 5 个对象及顺序、键、属性、局部变换。Luban project hHf7HJ2rQJiD 中原件与恢复文件 SHA256 相同。Godot project mvAr48NHg8Td 中 StandardMaterial3D 创建、改 metallic、取消、撤销重做、保存、关闭及新进程读回 0.75，512 × 512 预览创建和重开哈希相同。见原生 `evidence/M1/F4-chain-*`、`F4-digests.txt`。使用动作、Qt 合成事件和工具总线，未实测物理键鼠全流程。
 
