@@ -78,6 +78,9 @@
 #include <QScreen>
 #include <DockWidget.h>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QCompleter>
+#include <QCheckBox>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPointer>
@@ -207,10 +210,11 @@ namespace CrossEngineEditor
         // Only intercept the expected write failure for the deliberately blocked destination.
         struct ExpectedFailure final : AZ::Debug::TraceMessageBus::Handler
         {
+            explicit ExpectedFailure(const char* filename = "b.json") : m_filename(filename) {}
             bool OnPreError(const char* window, const char*, int, const char*, const char* message) override
             {
                 if (AZStd::string_view(window) == "AtomToolsDocumentSystem" &&
-                    AZStd::string_view(message).find("b.json") != AZStd::string_view::npos)
+                    AZStd::string_view(message).find(m_filename) != AZStd::string_view::npos)
                 {
                     ++count;
                     return true;
@@ -218,6 +222,7 @@ namespace CrossEngineEditor
                 return false;
             }
             int count = 0;
+            const char* m_filename;
         };
 
         struct Events final : AtomToolsDocumentNotificationBus::Handler
@@ -244,9 +249,23 @@ namespace CrossEngineEditor
                     {
                         continue;
                     }
-                    if (box->standardButtons().testFlag(QMessageBox::Save) && !answers.isEmpty())
+                    if (!answers.isEmpty() && box->standardButtons().testFlag(answers.first()))
                     {
-                        box->button(answers.takeFirst())->click();
+                        auto* button = box->button(answers.first());
+                        if (qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1)
+                        {
+                            if (!button || !ClickOnDesktop(button, button->rect().center()))
+                            {
+                                box->reject();
+                                return;
+                            }
+                            qInfo("Windows dialog click %d", int(answers.first()));
+                        }
+                        else
+                        {
+                            button->click();
+                        }
+                        answers.removeFirst();
                     }
                     else
                     {
@@ -390,13 +409,15 @@ namespace CrossEngineEditor
             const auto file = project.filePath(QStringLiteral("standard.tres"));
             CEE_CHECK(project.exists("project.godot") && QFile::exists(file) == readBack);
             const AZStd::string path = file.toUtf8().constData();
-            const auto id = readBack ? docs->OpenDocument(path) : docs->CreateDocumentFromFilePath({}, path);
-            CEE_CHECK(!id.IsNull());
-            auto* doc = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(id));
-            CEE_CHECK(doc && !doc->IsModified() && doc->GetCurrentValues().contains("metallic"));
             auto* backend = AZ::Interface<IEngineBackend>::Get();
             auto& source = backend->GetMaterialSource();
             const bool desktop = qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1;
+            if (desktop)
+            {
+                window.OpenViewPane("MaterialInspectorDock");
+                QApplication::setActiveWindow(window.window());
+                QApplication::processEvents();
+            }
             auto* materialDock = window.GetPaneRegistry().Dock("MaterialInspectorDock");
             const auto clickTool = [&](const char* name)
             {
@@ -412,6 +433,74 @@ namespace CrossEngineEditor
                 qInfo("Windows click %s count=%d", name, clicks);
                 return sent && clicks == 1;
             };
+            AZ::Uuid id;
+            if (desktop)
+            {
+                CEE_CHECK(materialDock);
+                auto* toolbar = materialDock->findChild<CeeMaterialToolbar*>();
+                CEE_CHECK(toolbar);
+                // Use Qt's file dialog on the isolated desktop. Only the
+                // starting directory is supplied by the fixture.
+                const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+                QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+                QTimer picker;
+                bool accepted = false;
+                QObject::connect(&picker, &QTimer::timeout, [&]
+                {
+                    for (auto* widget : QApplication::allWidgets())
+                    {
+                        auto* dialog = qobject_cast<QFileDialog*>(widget);
+                        if (!dialog || !dialog->isVisible())
+                        {
+                            continue;
+                        }
+                        picker.stop();
+                        dialog->setDirectory(project.absolutePath());
+                        QApplication::setActiveWindow(dialog->window());
+                        QApplication::processEvents();
+                        auto* edit = dialog->findChild<QLineEdit*>("fileNameEdit");
+                        auto* box = dialog->findChild<QDialogButtonBox*>();
+                        auto* button = box ? box->button(readBack ? QDialogButtonBox::Open : QDialogButtonBox::Save) : nullptr;
+                        if (edit && button && ClickOnDesktop(edit, edit->rect().center()))
+                        {
+                            const auto handle = reinterpret_cast<HWND>(dialog->window()->winId());
+                            WindowsKey(handle, 'A', true);
+                            for (char ch : QByteArray("STANDARD.TRES"))
+                            {
+                                WindowsKey(handle, ch == '.' ? VK_OEM_PERIOD : ch);
+                            }
+                            if (auto* completer = edit->completer(); completer && completer->popup() && completer->popup()->isVisible())
+                            {
+                                WindowsKey(reinterpret_cast<HWND>(completer->popup()->window()->winId()), VK_ESCAPE);
+                            }
+                            qInfo("Windows material filename %s, button=%d, path=%s", qPrintable(edit->text()),
+                                button->isEnabled(), qPrintable(dialog->selectedFiles().value(0)));
+                            accepted = edit->text() == "standard.tres" && ClickOnDesktop(button, button->rect().center());
+                        }
+                        if (dialog->isVisible())
+                        {
+                            dialog->reject();
+                            accepted = false;
+                        }
+                        return;
+                    }
+                });
+                picker.start(50);
+                const bool clicked = clickTool(readBack ? "MaterialOpen" : "MaterialNew");
+                qInfo("Windows material dialog accepted=%d, documents=%zu", accepted, size_t(docs->GetDocumentCount()));
+                QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+                QApplication::setActiveWindow(window.window());
+                CEE_CHECK(clicked && accepted && docs->GetDocumentCount() == 1);
+                id = toolbar->CurrentDocumentId();
+            }
+            else
+            {
+                id = readBack ? docs->OpenDocument(path) : docs->CreateDocumentFromFilePath({}, path);
+            }
+            CEE_CHECK(!id.IsNull());
+            auto* doc = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(id));
+            CEE_CHECK(doc && !doc->IsModified() && doc->GetCurrentValues().contains("metallic"));
+            CEE_CHECK(QFileInfo(QString::fromUtf8(doc->GetAbsolutePath().c_str())) == QFileInfo(file));
             if (!readBack)
             {
                 const auto original = doc->GetCurrentValues().at("metallic");
@@ -473,7 +562,26 @@ namespace CrossEngineEditor
                 CEE_CHECK(doc->CanRedo() && doc->GetCurrentValues().at("metallic") == original);
                 if (desktop)
                 {
-                    CEE_CHECK(clickTool("MaterialRedo") && clickTool("MaterialSave"));
+                    CEE_CHECK(clickTool("MaterialRedo") && doc->IsModified() && !doc->CanRedo());
+                    QFile disk(file);
+                    CEE_CHECK(disk.open(QIODevice::ReadOnly));
+                    const QByteArray before = disk.readAll();
+                    disk.close();
+                    FILE* locked = nullptr;
+                    CEE_CHECK(!before.isEmpty() && _wfopen_s(&locked, file.toStdWString().c_str(), L"rb") == 0);
+                    ExpectedFailure error("standard.tres");
+                    error.BusConnect();
+                    const bool clicked = clickTool("MaterialSave");
+                    error.BusDisconnect();
+                    std::fclose(locked);
+                    CEE_CHECK(clicked && error.count == 1 && doc->IsModified() && doc->CanUndo() && !doc->CanRedo());
+                    CEE_CHECK(disk.open(QIODevice::ReadOnly) && disk.readAll() == before);
+                    disk.close();
+                    CEE_CHECK(project.entryList({ ".cee-*" }, QDir::Files | QDir::Hidden).isEmpty());
+                    qInfo("Windows locked material save kept %lld bytes and undo history", qlonglong(before.size()));
+                    QApplication::setActiveWindow(window.window());
+                    CEE_CHECK(clickTool("MaterialSave"));
+                    CEE_CHECK(disk.open(QIODevice::ReadOnly) && disk.readAll() != before);
                 }
                 else
                 {
@@ -513,7 +621,7 @@ namespace CrossEngineEditor
                 CEE_CHECK(previewDock && previewDock->windowTitle() == QFileInfo(file).fileName());
                 auto* combo = inspector->findChild<QComboBox*>("MaterialDocuments");
                 CEE_CHECK(combo && combo->currentText() == "standard.tres" && combo->isVisible());
-                for (auto name : { "MaterialNew", "MaterialSave", "MaterialClose", "MaterialUndo", "MaterialRedo" })
+                for (auto name : { "MaterialNew", "MaterialOpen", "MaterialSave", "MaterialClose", "MaterialUndo", "MaterialRedo" })
                 {
                     auto* button = inspector->findChild<QToolButton*>(name);
                     CEE_CHECK(button && button->isVisible() && !button->icon().isNull());

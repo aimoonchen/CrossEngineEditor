@@ -22,7 +22,7 @@ set(ENV{QT_FORCE_STDERR_LOGGING} 1)
 set(ENV{CEE_TEST_OUTPUT} "${work}")
 set(args "--engine=godot \"--project=${work}\"")
 foreach(stage IN ITEMS Godot GodotRead)
-    set(ENV{CEE_USER_ROOT} "${work}/user-${stage}")
+    set(ENV{CEE_USER_ROOT} "${CMAKE_CURRENT_BINARY_DIR}/user-${stage}-${id}")
     set(ENV{CEE_SANDBOX_STAGE} "${stage}")
     set(log "${CMAKE_CURRENT_BINARY_DIR}/sandbox_${stage}.log")
     execute_process(COMMAND "${PROBE}" "${bin_native}" "${args}" "${log}" "CEE Sandbox ${stage} finished" godot "${work}"

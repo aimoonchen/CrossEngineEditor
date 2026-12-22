@@ -8,6 +8,10 @@
 #include <Backends/GodotBackend.h>
 
 #include <AzCore/Math/MathUtils.h>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QScopeGuard>
+#include <QTemporaryFile>
 
 #include <algorithm>
 #include <cmath>
@@ -202,7 +206,8 @@ namespace CrossEngineEditor
 
         GodotVariant ret = api.Call(loader, "load", args, 3);
         GDExtensionObjectPtr obj = api.AsObject(ret);
-        if (!obj)
+        auto type = api.MakeString(kMaterialClassName);
+        if (!obj || !api.AsBool(api.Call(obj, "is_class", &type, 1)))
         {
             AZ_Warning("CrossEngineEditor", false, "GodotMaterialSource: load failed for '%s'.",
                 AZStd::string(absolutePath).c_str());
@@ -374,10 +379,24 @@ namespace CrossEngineEditor
             return false;
         }
 
-        // ResourceSaver.save(resource, path, flags=0)
+        // Godot opens the requested file for writing before serialization
+        // finishes. Keep relative dependencies and format selection intact
+        // by staging beside the target with the same resource extension.
+        const QFileInfo target(QString::fromUtf8(absolutePath.data(), absolutePath.size()));
+        QString staging;
+        {
+            QTemporaryFile output(target.absolutePath() + "/.cee-XXXXXX." + target.suffix());
+            if (target.suffix().isEmpty() || !output.open())
+            {
+                return false;
+            }
+            staging = output.fileName();
+            output.setAutoRemove(false);
+        }
+        const auto cleanup = qScopeGuard([&staging] { QFile::remove(staging); });
         GodotVariant args[3];
         args[0] = api.MakeObject(it->second->m_object);
-        args[1] = api.MakeString(AZStd::string(absolutePath).c_str());
+        args[1] = api.MakeString(staging.toUtf8().constData());
         args[2] = api.MakeInt(0);
 
         GodotVariant ret = api.Call(saver, "save", args, 3);
@@ -389,6 +408,20 @@ namespace CrossEngineEditor
             return false;
         }
 
+        QFile serialized(staging);
+        if (!serialized.open(QIODevice::ReadOnly) || serialized.size() <= 0)
+        {
+            return false;
+        }
+        const auto bytes = serialized.readAll();
+        QSaveFile destination(target.absoluteFilePath());
+        destination.setDirectWriteFallback(false);
+        if (serialized.error() != QFile::NoError || bytes.size() != serialized.size() ||
+            !destination.open(QIODevice::WriteOnly) || destination.write(bytes) != bytes.size() || !destination.commit())
+        {
+            AZ_Warning("CrossEngineEditor", false, "Godot material commit failed: %s", qPrintable(destination.errorString()));
+            return false;
+        }
         it->second->m_path = AZStd::string(absolutePath);
         return true;
     }

@@ -322,7 +322,9 @@ namespace CrossEngineEditor
                             m_mirrorBridge->SpawnAssetAtOrigin(path.toUtf8().constData());
                         }
                     }
-                    else if (extension == "mat" || extension == "material")
+                    else if (extension == "mat" || extension == "material" ||
+                        ((extension == "tres" || extension == "res") &&
+                            CeeMaterialDocument::BuildDocumentTypeInfo().IsSupportedExtensionToOpen(path.toUtf8().constData())))
                     {
                         AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Broadcast(
                             &AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Events::OpenDocument,
@@ -460,6 +462,29 @@ namespace CrossEngineEditor
 
             // Store toolbar pointer so OnDocumentOpened/OnDocumentCleared can refresh it.
             m_materialToolbar = toolbar;
+
+            connect(toolbar, &CeeMaterialToolbar::OpenDocumentRequested, this, [this]()
+            {
+                const auto type = CeeMaterialDocument::BuildDocumentTypeInfo();
+                QStringList patterns;
+                for (const auto& extension : type.m_supportedExtensionsToOpen)
+                {
+                    patterns.push_back(QStringLiteral("*.") + QString::fromUtf8(extension.second.c_str()));
+                }
+                if (patterns.isEmpty())
+                {
+                    QMessageBox::warning(this, tr("Open material"), tr("This backend has no material type."));
+                    return;
+                }
+                const QString path = QFileDialog::getOpenFileName(this, tr("Open material"), {},
+                    tr("Material (%1)").arg(patterns.join(' ')));
+                if (!path.isEmpty())
+                {
+                    AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Broadcast(
+                        &AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Events::OpenDocument,
+                        AZStd::string(path.toUtf8().constData()));
+                }
+            });
 
             connect(toolbar, &CeeMaterialToolbar::NewDocumentRequested, this, [this]()
             {

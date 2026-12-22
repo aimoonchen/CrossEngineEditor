@@ -46,6 +46,8 @@ namespace CrossEngineEditor
         };
         addButton("MaterialNew", tr("New"), QIcon(":/stylesheet/img/UI20/add-16.svg"),
             &CeeMaterialToolbar::OnNewClicked);
+        addButton("MaterialOpen", tr("Open"), QIcon(":/Gallery/Folder.svg"),
+            &CeeMaterialToolbar::OpenDocumentRequested);
         addButton("MaterialSave", tr("Save"), QIcon(":/stylesheet/img/UI20/toolbar/Save.svg"),
             &CeeMaterialToolbar::OnSaveClicked);
         addButton("MaterialClose", tr("Close"), QIcon(":/stylesheet/img/close.svg"),

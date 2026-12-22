@@ -50,6 +50,7 @@ namespace CrossEngineEditor
     Q_SIGNALS:
         void DocumentSelected(const AZStd::string& path);
         void NewDocumentRequested();
+        void OpenDocumentRequested();
         void SaveRequested();
         void CloseRequested();
         void UndoRequested();
