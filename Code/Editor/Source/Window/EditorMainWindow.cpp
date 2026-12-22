@@ -57,6 +57,10 @@
 #include <AzToolsFramework/Entity/PrefabEditorEntityOwnershipInterface.h>
 #include <AzToolsFramework/UI/UICore/QTreeViewStateSaver.hxx>
 #include <Window/EditorConsole.h>
+#include <AzToolsFramework/API/EditorPythonRunnerRequestsBus.h>
+#include <AzToolsFramework/PythonTerminal/ScriptTermDialog.h>
+#include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsRequestBus.h>
+#include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsWindow.h>
 #include <AzToolsFramework/UI/Notifications/ToastBus.h>
 #include <AzToolsFramework/UI/Notifications/ToastNotificationsView.h>
 #include <AzToolsFramework/UI/Outliner/EntityOutlinerWidget.hxx>
@@ -474,6 +478,31 @@ namespace CrossEngineEditor
     void EditorMainWindow::InitializeViewport(CeeAssetBrowserService& assets)
     {
         RegisterBuiltInPanes(assets);
+        // The stock window dereferences the settings on construction. Check the
+        // provider before publishing its factory. Its original showInMenu is false.
+        AzToolsFramework::GlobalPaintBrushSettings* brush = nullptr;
+        AzToolsFramework::GlobalPaintBrushSettingsRequestBus::BroadcastResult(brush,
+            &AzToolsFramework::GlobalPaintBrushSettingsRequests::GetSettingsPointerForPropertyEditor);
+        if (brush)
+        {
+            AzToolsFramework::RegisterPaintBrushSettingsWindow();
+        }
+        AzToolsFramework::ViewPaneOptions python;
+        python.canHaveMultipleInstances = true;
+        m_paneRegistry.RegisterExtension(SCRIPT_TERM_WINDOW_NAME, "Other", python, [](QWidget* parent)
+        {
+            auto* terminal = new AzToolsFramework::CScriptTermDialog(parent);
+            if (!AzToolsFramework::EditorPythonRunnerRequestBus::HasHandlers())
+            {
+                if (auto* input = terminal->findChild<QLineEdit*>("SCRIPT_INPUT"))
+                {
+                    input->setEnabled(false);
+                    input->setPlaceholderText(tr("Python execution requires an editor script runner."));
+                    input->setToolTip(input->placeholderText());
+                }
+            }
+            return terminal;
+        });
         AzToolsFramework::EditorEventsBus::Broadcast(&AzToolsFramework::EditorEvents::NotifyRegisterViews);
 
         // Engine-agnostic viewport surface (Plan §B2). Since P1-18 the gizmo controls live in a

@@ -22,6 +22,9 @@
 #include <QTableWidget>
 #include <QTableView>
 #include <AzCore/Console/IConsole.h>
+#include <AzToolsFramework/API/EditorPythonRunnerRequestsBus.h>
+#include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsRequestBus.h>
+#include <AzToolsFramework/PaintBrush/GlobalPaintBrushSettingsNotificationBus.h>
 #include <AzToolsFramework/UI/Logging/TracePrintFLogPanel.h>
 #include <QListWidget>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
@@ -1395,6 +1398,41 @@ namespace CrossEngineEditor
                 Check(count == 44, "frozen menu inventory");
                 Check(found == 43 && !manager->IsActionRegistered("o3de.action.help.documentation.gamelift"),
                     "all actions except the upstream unregistered GameLift link");
+                window.OpenViewPane("Python Console");
+                auto* python = window.DockContent("Python Console");
+                auto* pythonInput = python ? python->findChild<QLineEdit*>("SCRIPT_INPUT") : nullptr;
+                Check(pythonInput && (EditorPythonRunnerRequestBus::HasHandlers() ||
+                    (!pythonInput->isEnabled() && !pythonInput->placeholderText().isEmpty())), "Python runner capability");
+                window.GetPaneRegistry().Close("Python Console");
+                window.OpenViewPane("Python Console");
+                Check(window.DockContent("Python Console"), "reopen terminal");
+                window.GetPaneRegistry().Close("Python Console");
+
+                auto* brushes = GlobalPaintBrushSettingsRequestBus::FindFirstHandler();
+                Check(brushes && brushes->GetSettingsPointerForPropertyEditor(), "paint brush provider");
+                if (brushes && brushes->GetSettingsPointerForPropertyEditor())
+                {
+                    window.OpenViewPane("Paint Brush Settings");
+                    auto* pane = window.DockContent("Paint Brush Settings");
+                    Check(pane && pane->findChild<QWidget*>("PaintBrushSettingsPropertyEditor"), "stock paint brush property view");
+                    struct BrushListener : GlobalPaintBrushSettingsNotificationBus::Handler
+                    {
+                        int count = 0;
+                        void OnSettingsChanged(const GlobalPaintBrushSettings&) override { ++count; }
+                    } listener;
+                    listener.BusConnect();
+                    const auto oldSize = brushes->GetSize();
+                    const auto range = brushes->GetSizeRange();
+                    const float next = oldSize == range.first ? range.second : range.first;
+                    brushes->SetSize(next);
+                    Check(brushes->GetSize() == next && listener.count == 1, "brush update sends one notification");
+                    brushes->SetSize(oldSize);
+                    listener.BusDisconnect();
+                    window.GetPaneRegistry().Close("Paint Brush Settings");
+                    window.OpenViewPane("Paint Brush Settings");
+                    Check(window.DockContent("Paint Brush Settings"), "reopen brush settings");
+                    window.GetPaneRegistry().Close("Paint Brush Settings");
+                }
                 auto* console = window.DockContent("ConsoleDock");
                 auto* command = console ? console->findChild<QLineEdit*>("ConsoleInput") : nullptr;
                 auto* service = AZ::Interface<AZ::IConsole>::Get();
