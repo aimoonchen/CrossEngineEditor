@@ -137,7 +137,7 @@ namespace CrossEngineEditor
         , m_mirrorBridge(mirrorBridge)
     {
         setWindowTitle(QStringLiteral("Cross-Engine Editor"));
-        setObjectName(QStringLiteral("CrossEngineEditorMainWindow"));
+        setObjectName(QStringLiteral("MainWindow"));
         resize(1600, 900);
 
         // Qt-Advanced-Docking-System. The manager registers itself as the central widget of
@@ -148,6 +148,12 @@ namespace CrossEngineEditor
         ads::CDockManager::setConfigFlag(ads::CDockManager::FocusHighlighting, true);
         ads::CDockManager::setAutoHideConfigFlags(ads::CDockManager::DefaultAutoHideConfig);
         m_dockManager = new ads::CDockManager(this);
+        m_dockManager->setColorSchemeMode(ads::CDockManager::ColorSchemeMode::Dark);
+        QFile dockingStyle(QStringLiteral(":/CrossEngineEditor/CeeDocking.qss"));
+        if (dockingStyle.open(QFile::ReadOnly))
+        {
+            m_dockManager->setStyleSheet(m_dockManager->styleSheet() + QString::fromUtf8(dockingStyle.readAll()));
+        }
 
         // Preferences first: the autosave timer / helper visibility / default gizmo style all
         // read from it during panel construction (P2 / D9: persistence before UI).

@@ -10,6 +10,12 @@
 #include <AzCore/Utils/Utils.h>
 #include <AzQtComponents/Components/StyledBusyLabel.h>
 #include <AzToolsFramework/API/ViewPaneOptions.h>
+#include <AzToolsFramework/ToolsComponents/TransformComponent.h>
+#include <AzToolsFramework/ToolsComponents/EditorOnlyEntityComponent.h>
+#include <AzCore/Serialization/EditContext.h>
+#include <QDirIterator>
+#include <QLabel>
+#include <DockWidgetTab.h>
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInterface.h>
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInternalInterface.h>
 #include <AzToolsFramework/AssetBrowser/AssetBrowserBus.h>
@@ -424,8 +430,12 @@ namespace CrossEngineEditor
                     if (row.value(1) == "Style/resources.qrc" || row.value(1) == "MainWindow.qrc")
                     {
                         ++required;
-                        available += exists;
-                        Check(exists, path.constData());
+                        QFile resource(QString::fromUtf8(path));
+                        const bool readable = exists && resource.open(QIODevice::ReadOnly)
+                            && resource.size() > 0 && resource.readAll().size() == resource.size()
+                            && resource.error() == QFileDevice::NoError;
+                        available += readable;
+                        Check(readable, path.constData());
                     }
                 }
                 qInfo("Sandbox URLs %lld, first batch %d/%d", qlonglong(urls.size()), available, required);
@@ -433,6 +443,49 @@ namespace CrossEngineEditor
                 QFile style(":/Assets/Editor/Style/Editor.qss");
                 Check(style.open(QFile::ReadOnly) && !style.readAll().trimmed().isEmpty(), "read Editor.qss");
                 Check(!window.styleSheet().isEmpty(), "main window style");
+                Check(window.objectName() == "MainWindow" && window.styleSheet().contains("ComponentPaletteWidget"),
+                    "Editor.qss installed on MainWindow");
+                Check(QFile::exists(":/Cards/img/UI20/Cards/menu_ico.svg"), "nested Editor.qss menu icon");
+                Check(!qApp->windowIcon().pixmap(32).isNull() && !window.windowIcon().pixmap(32).isNull(), "editor application icon");
+                int assets = 0;
+                QDirIterator disk(QCoreApplication::applicationDirPath() + "/Assets/Editor", QDir::Files, QDirIterator::Subdirectories);
+                while (disk.hasNext())
+                {
+                    QFile file(disk.next());
+                    Check(file.open(QFile::ReadOnly), qPrintable(file.fileName()));
+                    ++assets;
+                }
+                qInfo("Deployed editor files %d", assets);
+                Check(assets >= 452, "deployed Assets/Editor inventory");
+                auto* app = static_cast<CrossEngineEditorApplication*>(QCoreApplication::instance());
+                const auto transform = azrtti_typeid<AzToolsFramework::Components::TransformComponent>();
+                const auto hidden = azrtti_typeid<AzToolsFramework::Components::EditorOnlyEntityComponent>();
+                const auto icon = QString::fromUtf8(app->GetComponentTypeEditorIcon(transform).c_str());
+                Check(icon.endsWith("Icons/Components/Transform.svg") && !QIcon(icon).pixmap(16).isNull(), "Transform editor icon");
+                Check(app->GetComponentIconPath(transform, AZ::Edit::Attributes::ViewportIcon, nullptr).ends_with("Viewport/Transform.svg"),
+                    "Transform viewport icon");
+                Check(app->GetComponentTypeEditorIcon(hidden).empty(), "HideIcon on EditorOnlyEntityComponent");
+                auto* docks = window.findChild<ads::CDockManager*>();
+                QLabel* label = nullptr;
+                if (docks)
+                {
+                    for (auto* tab : docks->findChildren<ads::CDockWidgetTab*>())
+                    {
+                        if (tab->isVisible() && tab->isActiveTab())
+                        {
+                            label = tab->findChild<QLabel*>("dockWidgetTabLabel");
+                            break;
+                        }
+                    }
+                }
+                Check(label && label->isEnabled(), "visible active ADS tab label");
+                if (label)
+                {
+                    const auto normal = label->palette().color(QPalette::Active, QPalette::WindowText);
+                    const auto disabled = label->palette().color(QPalette::Disabled, QPalette::WindowText);
+                    qInfo("Active ADS label: %s, disabled: %s", qPrintable(normal.name()), qPrintable(disabled.name()));
+                    Check(normal == QColor("#ffffff") && disabled == QColor("#808080"), "ADS active and disabled tab colors");
+                }
                 for (const auto* path : { ":/Application/res/o3de_editor.ico", ":/Icons/Eye.svg" })
                 {
                     QIcon icon(QString::fromUtf8(path));

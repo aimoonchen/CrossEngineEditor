@@ -5,6 +5,10 @@
 #
 
 set(FILES
+    EditorCryEdit.rc
+    MainWindow.qrc
+    Style/resources.qrc
+    Style/CeeDocking.qrc
     Source/main.cpp
     Source/Application/PrefabLevelIO.h
     Source/Application/EditorPaths.h

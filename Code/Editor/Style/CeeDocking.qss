@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: Apache-2.0 OR MIT */
+/* ADS owns its stylesheet. Keep its icon and layout rules, then apply
+   the colors used by the AzQtComponents dark editor controls. */
+ads--CDockContainerWidget, ads--CDockAreaWidget, ads--CDockAreaTitleBar,
+ads--CAutoHideSideBar, ads--CFloatingDockContainer {
+    background-color: #222222;
+}
+ads--CDockSplitter::handle {
+    background-color: #141414;
+}
+ads--CDockSplitter::handle:hover {
+    background-color: #4285b8;
+}
+ads--CDockAreaTitleBar {
+    border-bottom: 2px solid #141414;
+}
+ads--CDockAreaWidget[focused="true"] ads--CDockAreaTitleBar {
+    border-bottom: 2px solid #4285b8;
+}
+ads--CDockWidgetTab, ads--CAutoHideTab {
+    background: #292929;
+    border-color: #141414;
+}
+ads--CDockWidgetTab:hover, ads--CAutoHideTab:hover,
+ads--CTitleBarButton:hover, #tabCloseButton:hover {
+    background: #484848;
+}
+ads--CDockWidgetTab[activeTab="true"], ads--CAutoHideTab[activeTab="true"] {
+    background: #383a3b;
+}
+ads--CDockWidgetTab QLabel#dockWidgetTabLabel, ads--CAutoHideTab {
+    color: #c8c8c8;
+}
+ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel, #autoHideTitleLabel {
+    color: #ffffff;
+}
+ads--CDockWidgetTab QLabel#dockWidgetTabLabel:disabled, ads--CAutoHideTab:disabled {
+    color: #808080;
+}

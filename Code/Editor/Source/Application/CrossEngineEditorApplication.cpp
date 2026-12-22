@@ -35,6 +35,9 @@
 
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Interface/Interface.h>
+#include <AzCore/RTTI/AttributeReader.h>
+#include <AzCore/Utils/Utils.h>
+#include <AzCore/Serialization/EditContext.h>
 #include <AzCore/IO/Path/Path.h>
 #include <AzCore/Settings/SettingsRegistry.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
@@ -67,6 +70,8 @@
 
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QIcon>
+#include <QDir>
+#include <QFileInfo>
 #include <QTimer>
 AZ_POP_DISABLE_WARNING
 
@@ -102,9 +107,7 @@ namespace CrossEngineEditor
     {
         setOrganizationName(QStringLiteral("CrossEngineEditor"));
         setApplicationName(QStringLiteral("CrossEngineEditor"));
-        // Stock O3DE application icon (same asset the AzQtComponents DockBar uses); the
-        // native editor's ico variant lives in the Atom-bound EditorLib qrc and is unlinkable.
-        setWindowIcon(QIcon(QStringLiteral(":/stylesheet/img/ly_application_icon.png")));
+        setWindowIcon(QIcon(QStringLiteral(":/Application/res/o3de_editor.ico")));
 
         AZ::SettingsRegistryMergeUtils::MergeSettingsToRegistry_AddBuildSystemTargetSpecialization(
             *AZ::SettingsRegistry::Get(), GetCurrentConfigurationName());
@@ -257,6 +260,17 @@ namespace CrossEngineEditor
             AzQtComponents::WindowDecorationWrapper::OptionAutoTitleBarButtons);
 #endif
         m_mainWindowWrapper->setGuest(m_mainWindow);
+        m_mainWindow->setWindowIcon(windowIcon());
+        m_mainWindowWrapper->setWindowIcon(windowIcon());
+        // Same search order as CryEdit. A deployed host has no source tree.
+        const AZ::IO::FixedMaxPath root(AZ::Utils::GetEnginePath());
+        AzQtComponents::StyleManager::addSearchPaths(QStringLiteral("style"),
+            QDir(QString::fromUtf8(root.c_str())).filePath(QStringLiteral("Code/Editor/Style")),
+            QStringLiteral(":/Assets/Editor/Style"), root);
+        if (!AzQtComponents::StyleManager::setStyleSheet(m_mainWindow, QStringLiteral("style:Editor.qss")))
+        {
+            qWarning("Cannot load the Sandbox main window style.");
+        }
         AzToolsFramework::EditorWindowRequestBus::Handler::BusConnect();
 
         // Status bar + title scene name (editor_polish.md P1-17 / P2): project path comes from
@@ -516,34 +530,92 @@ namespace CrossEngineEditor
         }
     }
 
+    namespace
+    {
+        AZStd::string EditorIcon(const char* name)
+        {
+            const QDir assets(QCoreApplication::applicationDirPath() + QStringLiteral("/Assets/Editor"));
+            const QString path = assets.absoluteFilePath(QString::fromUtf8(name));
+            if (QFileInfo(path).isFile())
+            {
+                return path.toUtf8().constData();
+            }
+            const QString generic = assets.filePath(QStringLiteral("Icons/Components/Component_Placeholder.svg"));
+            return QFileInfo(generic).isFile() ? AZStd::string(generic.toUtf8().constData()) : AZStd::string(":/Entity/entity.svg");
+        }
+    }
+
     AZStd::string CrossEngineEditorApplication::GetDefaultEntityIcon()
     {
-        // Stock AzQtComponents resource (the same icon EntityOutlinerListModel falls back to);
-        // it is what the Inspector's entity header shows when no per-entity icon exists.
-        return ":/Entity/entity.svg";
+        return EditorIcon("Icons/Components/Viewport/Transform.svg");
+    }
+
+    AZStd::string CrossEngineEditorApplication::GetDefaultComponentEditorIcon()
+    {
+        return EditorIcon("Icons/Components/Component_Placeholder.svg");
     }
 
     AZStd::string CrossEngineEditorApplication::GetComponentEditorIcon(
-        const AZ::Uuid& componentType, const AZ::Component* /*component*/)
+        const AZ::Uuid& componentType, const AZ::Component* component)
     {
-        // The Inspector's component-header icon path. Only mirrored engine nodes get an icon;
-        // everything else (transform etc.) stays icon-less, matching the native editor where
-        // components opt in through their edit context.
-        if (componentType == azrtti_typeid<EngineNodeComponent>())
-        {
-            return ":/Entity/entity.svg";
-        }
-        return {};
+        return GetComponentIconPath(componentType, AZ::Edit::Attributes::Icon, component);
     }
 
     AZStd::string CrossEngineEditorApplication::GetComponentTypeEditorIcon(const AZ::Uuid& componentType)
     {
-        // Type-keyed twin of GetComponentEditorIcon (palette-facing; harmless to answer now).
-        if (componentType == azrtti_typeid<EngineNodeComponent>())
+        return GetComponentEditorIcon(componentType, nullptr);
+    }
+
+    // Adapted from O3DE SandboxIntegrationManager. CEE has editor source
+    // assets and Qt resources, without an Asset Processor product catalog.
+    AZStd::string CrossEngineEditorApplication::GetComponentIconPath(
+        const AZ::Uuid& componentType, AZ::Crc32 componentIconAttrib, const AZ::Component* component)
+    {
+        const auto* data = GetSerializeContext()->FindClassData(componentType);
+        if (!data || !data->m_editData)
         {
-            return ":/Entity/entity.svg";
+            return {};
         }
-        return {};
+        const auto* editor = data->m_editData->FindElementData(AZ::Edit::ClassElements::EditorData);
+        if (!editor)
+        {
+            return GetDefaultComponentEditorIcon();
+        }
+        const auto* hidden = azdynamic_cast<const AZ::Edit::AttributeData<bool>*>(
+            editor->FindAttribute(AZ::Edit::Attributes::HideIcon));
+        if (hidden && hidden->Get(nullptr))
+        {
+            return {};
+        }
+        if (componentIconAttrib != AZ::Edit::Attributes::Icon && componentIconAttrib != AZ::Edit::Attributes::ViewportIcon)
+        {
+            return GetDefaultComponentEditorIcon();
+        }
+        AZStd::string path;
+        if (const auto* icon = azdynamic_cast<const AZ::Edit::AttributeData<const char*>*>(editor->FindAttribute(componentIconAttrib)))
+        {
+            if (const char* value = icon->Get(component))
+            {
+                path = value;
+            }
+        }
+        if (component)
+        {
+            if (auto* attribute = editor->FindAttribute(AZ::Edit::Attributes::DynamicIconOverride))
+            {
+                AZStd::string value;
+                AZ::AttributeReader reader(const_cast<AZ::Component*>(component), attribute);
+                if (reader.Read<AZStd::string>(value) && !value.empty())
+                {
+                    path = AZStd::move(value);
+                }
+            }
+        }
+        if (!path.empty())
+        {
+            return EditorIcon(path.c_str());
+        }
+        return GetDefaultComponentEditorIcon();
     }
 
     void CrossEngineEditorApplication::GoToSelectedEntitiesInViewports()

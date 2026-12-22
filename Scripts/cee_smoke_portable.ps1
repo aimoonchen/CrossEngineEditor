@@ -49,6 +49,8 @@ try {
     $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $bin 'platforms'
     & $cmake "-DPROBE=$probe" "-DBIN=$bin" -P $runner
     if ($LASTEXITCODE) { throw "Deployment failed. See $stage\documents.log" }
+    & $cmake "-DPROBE=$probe" "-DBIN=$bin" -DSTAGE=A2 -P $runner
+    if ($LASTEXITCODE) { throw "Resource checks failed. See $stage\sandbox_A2.log" }
     Write-Host "PASS relocated Null host and documents in $bin"
 } finally {
     Pop-Location

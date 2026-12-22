@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径。第 6.1 节通过，常规 CTest 4/4 |
-| 进行中与下一步 | A2。预检缺 169 个文件，执行第 2 节的复制、编入、样式与图标验证。A3–A6 反例仍保留 |
-| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/`、`A1/` 和 `build/sandbox-native/evidence/A1/`，详见 6.3。原生适配器只做了选定源文件编译，未链接或运行原生编辑器 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查。第 6.1 节通过，常规 CTest 5/5 |
+| 进行中与下一步 | A3 第 1 步。从 `C/Window/CeeAssetBrowserPanel.*` 将建树、图标与模型移到 `C/Application`，在创建面板前提供请求处理器。A3–A6 反例仍保留。A2 浮窗、拖靠、自动隐藏和混合 DPI 留到 A4 对照 |
+| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A2/` 和 `build/sandbox-native/evidence/A1/`、`A2/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,12 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A2 首批资源与样式**　2026-12-22 从原版补齐 169 项，原文件未覆盖。按第 2 节再次预检为 0。另复制原版单行 `EditorCryEdit.rc`。按 6.1 增量构建和回归，增加常规 `sandbox_A2`，搬迁副本也执行该测试。日志和截图在 `build/sandbox-null/evidence/A2/`。原生配置按 A1 的命令重编应用源文件并重跑依赖检查，见 `build/sandbox-native/evidence/A2/`。
+
+- `verify.log`、`ctest.log`、`guard.log`、`portable.log` 均通过。按 A0 命令审计到 A2 目录，`resources.csv` 和 `sandbox_A2-150.log` 可逐项对照。291 个 URL 中，首批 172 个全部打开并读完。余下 119 个分别来自 ConsoleSCB 1、LayoutConfigDialog 9、LevelFileDialog 2、NewLevelDialog 2、StartupLogoDialog 2、WelcomeScreenDialog 1 和 TrackViewDialog 102，按第 2 节随窗口迁入。452 个独立树磁盘资源与上游和部署文件逐个比较一致，见 `assets.txt`。
+- `ctest --test-dir build/sandbox-null -C profile -R '^sandbox_A2$' --output-on-failure --no-tests=error` 在当前桌面实测 DPR 1.50，另设进程级 `QT_SCALE_FACTOR` 为 `0.6666666666666666` 和 `1.3333333333333333` 得到 DPR 1.00 与 2.00。三组 `window-*.png` 和 `sandbox_A2-*.log` 均已归档。验证 QSS、ICO 和 SVG 正常与禁用解码、组件反射和隐藏、ADS 活动标签实际调色板。Windows `ExtractIconExW` 返回一个图标组，可提取大、小图标，见 `icon.log`。
+- 未验收资源管理器人工对照、原版同尺寸 UI 和跨屏交互。100% 截图中标题显示为省略文字，需在 A4 检查标题栏和布局。单独通过 `RunDocuments.cmake` 重跑 A3–A6，分别有 6、6、10、1 个预期失败，详见 `sandbox_A3.log` 至 `sandbox_A6.log`。
 
 **A1 路径与回归**　2026-12-22 按 6.1 在原隔离目录增量构建，清空 `CEE_SANDBOX_PROBES`。常规测试包含 `session`、`documents`、`sandbox_A1`、`invalid_paths`。日志在 `build/sandbox-null/evidence/A1/`，见 `material-rebuild.log`、`ctest.log`、`sandbox_A1.log`、`guard.log`、`portable.log` 和 `profile.log`。早期 `*-before-material-fix.log` 记录了材质只允许安装目录的旧限制。修复后中文项目、循环目录联接、空项目、拒绝无效路径、别名、设置迁移和恢复副本均通过。故意用同名目录阻挡恢复写入会报告一次警告。便携测试临时拒绝当前用户写入新复制的安装目录，从其他目录启动，退出后解除该限制。
 

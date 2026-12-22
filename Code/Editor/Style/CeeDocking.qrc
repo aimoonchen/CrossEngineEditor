@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/CrossEngineEditor">
+        <file>CeeDocking.qss</file>
+    </qresource>
+</RCC>
