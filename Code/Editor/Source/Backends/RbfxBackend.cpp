@@ -315,10 +315,17 @@ namespace CrossEngineEditor
         }
 
         //! Push an edited EngineProperty value back into an rbfx attribute by index.
-        void WriteProperty(
+        EditResult WriteProperty(
             Urho3D::Serializable* node, unsigned index, const Urho3D::AttributeInfo& info, const EngineProperty* prop)
         {
-            node->SetAttribute(index, EnginePropertyToVariant(info.type_, prop));
+            const auto before = node->GetAttribute(index);
+            const auto requested = EnginePropertyToVariant(info.type_, prop);
+            if (before == requested)
+            {
+                return EditResult::Unchanged;
+            }
+            node->SetAttribute(index, requested);
+            return node->GetAttribute(index) != before ? EditResult::Changed : EditResult::Rejected;
         }
     } // namespace
 
@@ -973,31 +980,36 @@ namespace CrossEngineEditor
                 k_space, AZ::Quaternion(wr.x_, wr.y_, wr.z_, wr.w_));
             AZ::TransformBus::Event(
                 entityId, &AZ::TransformBus::Events::SetWorldTM,
-                AZ::Transform::CreateFromQuaternionAndTranslation(rot, pos));
+                AZ::Transform::CreateFromQuaternionAndTranslation(rot, pos) * AZ::Transform::CreateUniformScale(node->GetWorldScale().x_));
         }
     }
 
-    void RbfxBackend::RbfxEntityMirror::OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm)
+    EditResult RbfxBackend::RbfxEntityMirror::OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm)
     {
-        Urho3D::Node* node = ResolveNode(entityId);
-        if (!node)
+        auto* node = ResolveNode(entityId);
+        if (!node || !worldTm.IsFinite() || worldTm.GetUniformScale() <= 0)
         {
-            return;
+            return EditResult::Rejected;
         }
-        // Editor edits arrive in O3DE space; convert to rbfx at the edge (Plan §B6).
         AZ::Vector3 pos;
         AZ::Quaternion rot;
         EngineTransformConverter::TransformToEngine(k_space, worldTm, pos, rot);
+        const auto before = node->GetWorldTransform();
         node->SetWorldPosition(Urho3D::Vector3(pos.GetX(), pos.GetY(), pos.GetZ()));
         node->SetWorldRotation(Urho3D::Quaternion(rot.GetW(), rot.GetX(), rot.GetY(), rot.GetZ()));
+        if (node->GetWorldScale().x_ != worldTm.GetUniformScale())
+        {
+            node->SetWorldScale(worldTm.GetUniformScale());
+        }
+        return before.Equals(node->GetWorldTransform()) ? EditResult::Unchanged : EditResult::Changed;
     }
 
-    void RbfxBackend::RbfxEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
+    EditResult RbfxBackend::RbfxEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
     {
         Urho3D::Node* node = ResolveNode(entityId);
         if (!node)
         {
-            return;
+            return EditResult::Rejected;
         }
 
         // The property bus only identifies the component: re-push every mirrored property to
@@ -1006,14 +1018,22 @@ namespace CrossEngineEditor
         AZ::ComponentApplicationBus::BroadcastResult(entity, &AZ::ComponentApplicationBus::Events::FindEntity, entityId);
         if (!entity)
         {
-            return;
+            return EditResult::Rejected;
         }
         auto* nodeComponent = entity->FindComponent<EngineNodeComponent>();
         if (!nodeComponent)
         {
-            return;
+            return EditResult::Rejected;
         }
 
+        EditResult result = EditResult::Unchanged;
+        auto record = [&result](EditResult edit)
+        {
+            if (result != EditResult::Changed && edit != EditResult::Unchanged)
+            {
+                result = edit;
+            }
+        };
         // Write back node-level attributes.
         const ea::vector<Urho3D::AttributeInfo>* attrs = node->GetAttributes();
         if (attrs)
@@ -1032,7 +1052,7 @@ namespace CrossEngineEditor
                     {
                         continue;
                     }
-                    WriteProperty(node, i, info, prop);
+                    record(WriteProperty(node, i, info, prop));
                 }
             }
         }
@@ -1066,12 +1086,13 @@ namespace CrossEngineEditor
                 {
                     if (prop && !prop->m_readOnly && prop->m_name == propName && prop->m_category == compCategory)
                     {
-                        WriteProperty(comp.Get(), i, info, prop);
+                        record(WriteProperty(comp.Get(), i, info, prop));
                         break;
                     }
                 }
             }
         }
+        return result;
     }
 
     CreateResult RbfxBackend::RbfxEntityMirror::CreateObject(const ObjectSpec& spec)

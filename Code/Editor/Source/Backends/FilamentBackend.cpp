@@ -1110,9 +1110,13 @@ namespace CrossEngineEditor
         out.push_back({ "Filament/Lights", "spot", "Spot Light" });
     }
 
-    void FilamentBackend::FilamentEntityMirror::OnEditorTransformChanged(
+    EditResult FilamentBackend::FilamentEntityMirror::OnEditorTransformChanged(
         AZ::EntityId entityId, const AZ::Transform& worldTm)
     {
+        if (!worldTm.IsFinite() || worldTm.GetUniformScale() <= 0)
+        {
+            return EditResult::Rejected;
+        }
         EngineState::CreatedNode* created = ResolveCreated(entityId);
         if (created)
         {
@@ -1122,6 +1126,13 @@ namespace CrossEngineEditor
             AZ::Quaternion rot;
             EngineTransformConverter::TransformToEngine(k_space, worldTm, pos, rot);
             const float scale = worldTm.GetUniformScale();
+            const auto* t = created->translation;
+            const auto* q = created->rotation;
+            if (AZ::Vector3(t[0], t[1], t[2]).IsClose(pos) && AZ::Quaternion(q[0], q[1], q[2], q[3]).IsClose(rot) &&
+                AZ::IsClose(created->scale[0], scale))
+            {
+                return EditResult::Unchanged;
+            }
             created->translation[0] = pos.GetX();
             created->translation[1] = pos.GetY();
             created->translation[2] = pos.GetZ();
@@ -1131,13 +1142,13 @@ namespace CrossEngineEditor
             created->rotation[3] = rot.GetW();
             created->scale[0] = created->scale[1] = created->scale[2] = scale;
             SetCreatedEntityTransform(*created);
-            return;
+            return EditResult::Changed;
         }
 
         cgltf_node* node = ResolveNode(entityId);
         if (!node || !m_s.cgltfData)
         {
-            return;
+            return EditResult::Rejected;
         }
 
         // Editor world -> engine local: convert the O3DE world to engine space, then divide
@@ -1163,6 +1174,12 @@ namespace CrossEngineEditor
         world[15] = 1.0f;
 
         const AZ::Matrix4x4 worldAz = MatrixFromCgltf(world);
+        cgltf_float current[16];
+        cgltf_node_transform_world(node, current);
+        if (MatrixFromCgltf(current).IsClose(worldAz))
+        {
+            return EditResult::Unchanged;
+        }
         AZ::Matrix4x4 localAz = worldAz;
         if (node->parent)
         {
@@ -1201,9 +1218,10 @@ namespace CrossEngineEditor
                 }
             }
         }
+        return EditResult::Changed;
     }
 
-    void FilamentBackend::FilamentEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
+    EditResult FilamentBackend::FilamentEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
     {
         // Curated light table -> cgltf fields + LightManager setters (plan §6.3/§6.4).
         AZ::Entity* entity = nullptr;
@@ -1212,15 +1230,24 @@ namespace CrossEngineEditor
         auto* nodeComp = entity ? entity->FindComponent<EngineNodeComponent>() : nullptr;
         if (!nodeComp)
         {
-            return;
+            return EditResult::Rejected;
         }
-        auto readDouble = [nodeComp](const char* name, float& out) -> bool
+        bool changed = false;
+        auto assign = [&changed](float& destination, float value)
+        {
+            if (destination != value)
+            {
+                destination = value;
+                changed = true;
+            }
+        };
+        auto readDouble = [nodeComp, &assign](const char* name, float& out) -> bool
         {
             if (auto* prop = nodeComp->FindProperty(name))
             {
                 if (auto* d = azrtti_cast<EnginePropertyDouble*>(prop))
                 {
-                    out = static_cast<float>(d->m_value);
+                    assign(out, static_cast<float>(d->m_value));
                     return true;
                 }
             }
@@ -1231,15 +1258,15 @@ namespace CrossEngineEditor
         {
             if (!created->isLight)
             {
-                return;
+                return EditResult::Rejected;
             }
             if (auto* prop = nodeComp->FindProperty(k_propColor))
             {
                 if (auto* c = azrtti_cast<EnginePropertyColor*>(prop))
                 {
-                    created->color[0] = c->m_value.GetR();
-                    created->color[1] = c->m_value.GetG();
-                    created->color[2] = c->m_value.GetB();
+                    assign(created->color[0], c->m_value.GetR());
+                    assign(created->color[1], c->m_value.GetG());
+                    assign(created->color[2], c->m_value.GetB());
                 }
             }
             readDouble(k_propIntensity, created->intensity);
@@ -1249,28 +1276,32 @@ namespace CrossEngineEditor
                 readDouble(k_propInnerCone, created->spotInnerCone);
                 readDouble(k_propOuterCone, created->spotOuterCone);
             }
+            if (!changed)
+            {
+                return EditResult::Unchanged;
+            }
             if (m_s.engine)
             {
                 ApplyLightToRender(*m_s.engine, created->entity, created->lightType,
                     created->color, created->intensity, created->range,
                     created->spotInnerCone, created->spotOuterCone);
             }
-            return;
+            return EditResult::Changed;
         }
 
         cgltf_node* node = ResolveNode(entityId);
         cgltf_light* light = node ? node->light : nullptr;
         if (!light)
         {
-            return;
+            return EditResult::Rejected;
         }
         if (auto* prop = nodeComp->FindProperty(k_propColor))
         {
             if (auto* c = azrtti_cast<EnginePropertyColor*>(prop))
             {
-                light->color[0] = c->m_value.GetR();
-                light->color[1] = c->m_value.GetG();
-                light->color[2] = c->m_value.GetB();
+                assign(light->color[0], c->m_value.GetR());
+                assign(light->color[1], c->m_value.GetG());
+                assign(light->color[2], c->m_value.GetB());
             }
         }
         readDouble(k_propIntensity, light->intensity);
@@ -1281,18 +1312,23 @@ namespace CrossEngineEditor
             readDouble(k_propOuterCone, light->spot_outer_cone_angle);
         }
 
+        if (!changed)
+        {
+            return EditResult::Unchanged;
+        }
         if (!m_s.engine)
         {
-            return;
+            return EditResult::Changed;
         }
         const size_t idx = static_cast<size_t>(node - m_s.cgltfData->nodes);
         if (idx >= m_s.nodeEntities.size())
         {
-            return;
+            return EditResult::Changed;
         }
         ApplyLightToRender(*m_s.engine, m_s.nodeEntities[idx], light->type,
             light->color, light->intensity, light->range,
             light->spot_inner_cone_angle, light->spot_outer_cone_angle);
+        return EditResult::Changed;
     }
 
     CreateResult FilamentBackend::FilamentEntityMirror::CreateObject(const ObjectSpec& spec)

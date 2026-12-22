@@ -84,13 +84,13 @@ namespace CrossEngineEditor
         virtual void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) = 0;
 
         //! Editor -> engine: a manipulator moved a mirrored entity.
-        virtual void OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) = 0;
+        virtual EditResult OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) = 0;
 
         //! Editor -> engine: a reflected property changed in the inspector. The change bus only
         //! identifies the component, not the individual value, so the backend re-reads the
         //! EngineNodeComponent's PropertyBag and pushes it to the engine (rbfx SetAttribute /
         //! Godot set). Transform changes do NOT use this; they go through OnEditorTransformChanged.
-        virtual void OnEditorPropertyChanged(AZ::EntityId entityId) = 0;
+        virtual EditResult OnEditorPropertyChanged(AZ::EntityId entityId) = 0;
 
         //! Native mutation and mirror availability are separate results.
         virtual bool CanCreateObject() const { return true; }

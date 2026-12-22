@@ -38,8 +38,8 @@ namespace CrossEngineEditor
         void SyncToEditor(AZStd::vector<AZ::Entity*>& out) override;
         void FinishSync() override;
         void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) override;
-        void OnEditorTransformChanged(AZ::EntityId id, const AZ::Transform& world) override;
-        void OnEditorPropertyChanged(AZ::EntityId id) override;
+        EditResult OnEditorTransformChanged(AZ::EntityId id, const AZ::Transform& world) override;
+        EditResult OnEditorPropertyChanged(AZ::EntityId id) override;
         CreateResult CreateObject(const ObjectSpec& spec) override;
         EditResult DestroyObject(AZ::EntityId id) override;
         const char* GetSceneFileFilter() const override { return "Luban scene (*.lbp)"; }

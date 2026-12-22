@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
+#include <functional>
+#include <QStatusBar>
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
 #include <Application/EditorPaths.h>
@@ -60,6 +62,11 @@
 #include <QCloseEvent>
 #include <BackendAPI/IEngineBackend.h>
 #include <BackendAPI/IEntityMirror.h>
+#include <Framework/EngineNodeComponent.h>
+#include <AzCore/Component/TransformBus.h>
+#include <AzCore/Component/ComponentApplicationBus.h>
+#include <AzToolsFramework/Entity/EditorEntityContextBus.h>
+#include <AzToolsFramework/UI/PropertyEditor/PropertyEditorAPI.h>
 #include <BackendAPI/IMaterialSource.h>
 #include <MaterialEditor/CeeMaterialDocument.h>
 #include <MaterialEditor/Vendor/AtomToolsFramework/Util/Util.h>
@@ -1422,12 +1429,158 @@ namespace CrossEngineEditor
                 Check(!historyUndo->isEnabled() && !historyRedo->isEnabled(), "scene cannot consume other document history");
             }
 
+            void Luban(EditorMainWindow& window, bool readBack)
+            {
+                const auto selected = []()
+                {
+                    EntityIdList ids;
+                    ToolsApplicationRequestBus::BroadcastResult(ids, &ToolsApplicationRequests::GetSelectedEntities);
+                    return ids.size() == 1 ? ids.front() : AZ::EntityId{};
+                };
+                const auto nodes = []()
+                {
+                    AzToolsFramework::EntityList entities;
+                    EditorEntityContextRequestBus::Broadcast(
+                        &EditorEntityContextRequestBus::Events::GetLooseEditorEntities, entities);
+                    AZStd::vector<EngineNodeComponent*> result;
+                    for (auto* entity : entities)
+                    {
+                        if (auto* node = entity->FindComponent<EngineNodeComponent>())
+                        {
+                            result.push_back(node);
+                        }
+                    }
+                    return result;
+                };
+                const auto find = [&nodes](AZ::u64 key)
+                {
+                    for (auto* node : nodes())
+                    {
+                        if (node->GetNodeHandle() == key)
+                        {
+                            return node;
+                        }
+                    }
+                    return static_cast<EngineNodeComponent*>(nullptr);
+                };
+                const auto parent = [](AZ::EntityId id)
+                {
+                    AZ::EntityId result;
+                    AZ::TransformBus::EventResult(result, id, &AZ::TransformBus::Events::GetParentId);
+                    return result;
+                };
+                const auto tm = [](AZ::EntityId id)
+                {
+                    auto result = AZ::Transform::CreateIdentity();
+                    AZ::TransformBus::EventResult(result, id, &AZ::TransformBus::Events::GetLocalTM);
+                    return result;
+                };
+                QSettings data(qEnvironmentVariable("CEE_TEST_OUTPUT") + "/keys.ini", QSettings::IniFormat);
+                const auto expected = AZ::Vector3(3.0f, -4.0f, 5.0f);
+                Check(!window.IsSceneDirty(), "Luban starts clean");
+                if (!readBack)
+                {
+                    Check(nodes().size() == 3, "three-node Luban fixture");
+                    AZ::EntityId source;
+                    AZ::u64 sourceKey = 0;
+                    for (auto* node : nodes())
+                    {
+                        if (node->GetEntity()->GetName() == "Parent")
+                        {
+                            source = node->GetEntityId();
+                            sourceKey = node->GetNodeHandle();
+                        }
+                    }
+                    Check(source.IsValid(), "fixture parent");
+                    if (!source.IsValid())
+                    {
+                        return;
+                    }
+                    ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{ source });
+                    AZ::EntityId invalid;
+                    EditorRequests::Bus::BroadcastResult(invalid, &EditorRequests::CreateNewEntityAsChild, AZ::EntityId(1234567));
+                    Check(!invalid.IsValid() && !window.IsSceneDirty() && selected() == source, "bad parent leaves Luban unchanged");
+                    auto* create = AZ::Interface<ActionManagerInternalInterface>::Get()->GetAction("cee.action.entity.create");
+                    Check(create && create->isEnabled(), "Luban menu creation enabled");
+                    if (!create)
+                    {
+                        return;
+                    }
+                    create->trigger();
+                    auto* current = find(sourceKey);
+                    const auto first = selected();
+                    qInfo("Luban create: nodes=%zu, pending=%d, dirty=%d, parent key=%llu, status=%s",
+                        nodes().size(), window.HasPendingCreate(), window.IsSceneDirty(),
+                        static_cast<unsigned long long>(sourceKey), qPrintable(window.statusBar()->currentMessage()));
+                    Check(nodes().size() == 4 && first.IsValid() && current && parent(first) == current->GetEntityId() &&
+                        window.IsSceneDirty(), "menu creates and selects a child under the remapped parent");
+                    if (!first.IsValid())
+                    {
+                        return;
+                    }
+                    AZ::EntityId second;
+                    EditorRequests::Bus::BroadcastResult(second, &EditorRequests::CreateNewEntityAsChild, first);
+                    Check(second.IsValid() && selected() == second && nodes().size() == 5, "explicit child returns current mirror id");
+                    if (!second.IsValid())
+                    {
+                        return;
+                    }
+                    auto* node = static_cast<EngineNodeComponent*>(nullptr);
+                    for (auto* entry : nodes())
+                    {
+                        if (entry->GetEntityId() == second)
+                        {
+                            node = entry;
+                        }
+                        if (entry->GetEntityId() == parent(second))
+                        {
+                            data.setValue("parent", qulonglong(entry->GetNodeHandle()));
+                        }
+                    }
+                    if (!node)
+                    {
+                        Check(false, "resolve selected object");
+                        return;
+                    }
+                    data.setValue("child", qulonglong(node->GetNodeHandle()));
+                    auto* name = azrtti_cast<EnginePropertyString*>(node->FindProperty("Name"));
+                    auto* disabled = azrtti_cast<EnginePropertyBool*>(node->FindProperty("Disabled"));
+                    Check(name && disabled, "native reflected fields");
+                    if (!name || !disabled)
+                    {
+                        return;
+                    }
+                    name->m_value = "CEE child";
+                    disabled->m_value = true;
+                    PropertyEditorEntityChangeNotificationBus::Event(second,
+                        &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
+                    AZ::TransformBus::Event(second, &AZ::TransformBus::Events::SetLocalTM, AZ::Transform::CreateTranslation(expected));
+                    Check(window.SaveLevel() && !window.IsSceneDirty(), "save Luban sample");
+                    PropertyEditorEntityChangeNotificationBus::Event(second,
+                        &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
+                    Check(!window.IsSceneDirty(), "same values preserve save point");
+                }
+                auto* child = find(data.value("child").toULongLong());
+                auto* owner = find(data.value("parent").toULongLong());
+                Check(nodes().size() == 5 && child && owner && parent(child->GetEntityId()) == owner->GetEntityId(),
+                    "persistent keys and parent after save");
+                if (child)
+                {
+                    auto* disabled = azrtti_cast<EnginePropertyBool*>(child->FindProperty("Disabled"));
+                    Check(child->GetEntity()->GetName() == "CEE child" && disabled && disabled->m_value &&
+                        tm(child->GetEntityId()).GetTranslation().IsClose(expected), "native name, disabled and local transform");
+                }
+            }
+
             void Rejection(EditorMainWindow& window)
             {
                 Check(!window.IsSceneDirty(), "new scene starts clean");
                 auto* create = AZ::Interface<ActionManagerInternalInterface>::Get()->GetAction("cee.action.entity.create");
                 Check(create && !create->isEnabled(), "Null creation is disabled");
                 auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                Check(mirror.OnEditorPropertyChanged(AZ::EntityId{}) == EditResult::Rejected &&
+                    mirror.OnEditorTransformChanged(AZ::EntityId{}, AZ::Transform::CreateIdentity()) == EditResult::Rejected &&
+                    mirror.DestroyObject(AZ::EntityId{}) == EditResult::Rejected, "Null rejects all native writes");
                 const auto rejected = mirror.CreateObject(ObjectSpec{});
                 Check(rejected.m_status == CreateStatus::Rejected && !rejected.m_entity.IsValid() && !rejected.m_error.empty(),
                     "Null backend supplies a rejection reason");
@@ -1461,26 +1614,30 @@ namespace CrossEngineEditor
         };
     }
 
-    void ScheduleEditorTests()
+    std::function<void()> PrepareEditorTests()
     {
         const QByteArray stage = qgetenv("CEE_SANDBOX_STAGE");
+        const auto args = QCoreApplication::arguments();
+        const auto work = qEnvironmentVariable("CEE_TEST_OUTPUT");
+        const bool lubanTest = (stage == "Luban" || stage == "LubanRead") && !work.isEmpty() &&
+            args.contains(QStringLiteral("--engine=luban")) && args.contains(QStringLiteral("--project=") + work) &&
+            args.contains(QStringLiteral("--scene=scene.lbp"));
         if ((!qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS") && stage.isEmpty()) ||
-            !QCoreApplication::arguments().contains(QStringLiteral("--engine=null")))
+            (!args.contains(QStringLiteral("--engine=null")) && !lubanTest))
         {
-            return;
+            return {};
         }
         if (stage.isEmpty())
         {
-            QTimer::singleShot(1000, []()
+            return []()
             {
                 if (TestDocuments())
                 {
                     qInfo("CEE document tests passed");
                 }
-            });
-            return;
+            };
         }
-        QTimer::singleShot(1000, [stage, events = std::make_shared<StartupEvents>(stage)]()
+        return [stage, events = std::make_shared<StartupEvents>(stage)]()
         {
             SandboxChecks checks;
             QWidget* main = nullptr;
@@ -1508,6 +1665,11 @@ namespace CrossEngineEditor
                 else if (stage == "A5" && qEnvironmentVariableIsSet("CEE_HOTKEY_CASE")) { checks.HotKeySettings(*window); }
                 else if (stage == "A5") { checks.Actions(*window); }
                 else if (stage == "A6") { checks.Rejection(*window); }
+                else if (stage == "Luban" || stage == "LubanRead")
+                {
+                    checks.Luban(*window, stage == "LubanRead");
+                    window->ClearSceneDirty();
+                }
                 else { checks.Check(false, "unknown stage"); }
             }
             if (checks.failures == 0)
@@ -1515,6 +1677,6 @@ namespace CrossEngineEditor
                 qInfo("CEE Sandbox %s passed", stage.constData());
             }
             qInfo("CEE Sandbox %s finished (%d failures)", stage.constData(), checks.failures);
-        });
+        };
     }
 }

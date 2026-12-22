@@ -12,9 +12,11 @@
 #include <AzQtComponents/Application/AzQtApplication.h>
 
 #if defined(CEE_ENABLE_DOCUMENT_TESTS)
+#include <functional>
+#include <QTimer>
 namespace CrossEngineEditor
 {
-    void ScheduleEditorTests();
+    std::function<void()> PrepareEditorTests();
 }
 #endif
 
@@ -37,13 +39,20 @@ int main(int argc, char** argv)
     CrossEngineEditor::CrossEngineEditorApplication app(&argc, &argv);
 #if defined(CEE_ENABLE_DOCUMENT_TESTS)
     // Connect observers after AZ construction but before StartCommon builds the UI.
-    CrossEngineEditor::ScheduleEditorTests();
+    auto tests = CrossEngineEditor::PrepareEditorTests();
 #endif
     // The generated Tools specialization may list the entire project's runtime
     // (including Atom). Keep framework static modules, load engines only via CEE.
     AZ::ComponentApplication::StartupParameters startup;
     startup.m_loadDynamicModules = false;
     app.Start({}, startup);
+#if defined(CEE_ENABLE_DOCUMENT_TESTS)
+    // Never count framework startup time against the first layout/paint turn.
+    if (tests && app.HasBackend())
+    {
+        QTimer::singleShot(1000, &app, std::move(tests));
+    }
+#endif
     const int result = app.HasBackend() ? 0 : 2;
     app.RunMainLoop();
     app.Stop();

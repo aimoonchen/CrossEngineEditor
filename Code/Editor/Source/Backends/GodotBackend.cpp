@@ -1187,42 +1187,73 @@ namespace CrossEngineEditor
         }
     }
 
-    void GodotBackend::GodotEntityMirror::OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm)
+    EditResult GodotBackend::GodotEntityMirror::OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm)
     {
-        GodotApi& api = m_state.m_api;
-        GDExtensionObjectPtr node = ResolveNode(entityId);
-        if (!node || !api.IsValid())
+        auto& api = m_state.m_api;
+        auto* node = ResolveNode(entityId);
+        if (!node || !api.IsValid() || !worldTm.IsFinite())
         {
-            return;
+            return EditResult::Rejected;
+        }
+        auto previous = api.Call(node, "get_global_transform");
+        if (api.TypeOf(previous) != GDEXTENSION_VARIANT_TYPE_TRANSFORM3D)
+        {
+            return EditResult::Rejected;
         }
         float raw[12];
+        api.AsTransform3D(previous, raw);
+        const auto before = GodotRawToO3deTransform(raw);
+        if (before.IsClose(worldTm))
+        {
+            return EditResult::Unchanged;
+        }
         O3deTransformToGodotRaw(worldTm, raw);
-        GodotVariant tm = api.MakeTransform3D(raw);
-        // Only Node3D has set_global_transform; a no-op for other node types (call is ignored).
+        auto tm = api.MakeTransform3D(raw);
         api.Call(node, "set_global_transform", &tm, 1);
+        api.AsTransform3D(api.Call(node, "get_global_transform"), raw);
+        return before.IsClose(GodotRawToO3deTransform(raw)) ? EditResult::Rejected : EditResult::Changed;
     }
 
-    void GodotBackend::GodotEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
+    EditResult GodotBackend::GodotEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
     {
         GodotApi& api = m_state.m_api;
         GDExtensionObjectPtr node = ResolveNode(entityId);
         if (!node || !api.IsValid())
         {
-            return;
+            return EditResult::Rejected;
         }
 
         AZ::Entity* entity = nullptr;
         AZ::ComponentApplicationBus::BroadcastResult(entity, &AZ::ComponentApplicationBus::Events::FindEntity, entityId);
         if (!entity)
         {
-            return;
+            return EditResult::Rejected;
         }
         auto* nodeComponent = entity->FindComponent<EngineNodeComponent>();
         if (!nodeComponent)
         {
-            return;
+            return EditResult::Rejected;
         }
 
+        bool changed = false;
+        bool rejected = false;
+        auto equal = [&api](const GodotVariant& left, const GodotVariant& right)
+        {
+            if (api.TypeOf(left) != api.TypeOf(right))
+            {
+                return false;
+            }
+            switch (api.TypeOf(left))
+            {
+            case GDEXTENSION_VARIANT_TYPE_STRING: return api.VariantStringToAz(left) == api.VariantStringToAz(right);
+            case GDEXTENSION_VARIANT_TYPE_INT: return api.AsInt(left) == api.AsInt(right);
+            case GDEXTENSION_VARIANT_TYPE_FLOAT: return api.AsFloat(left) == api.AsFloat(right);
+            case GDEXTENSION_VARIANT_TYPE_BOOL: return api.AsBool(left) == api.AsBool(right);
+            case GDEXTENSION_VARIANT_TYPE_VECTOR3: return api.AsVector3(left) == api.AsVector3(right);
+            case GDEXTENSION_VARIANT_TYPE_COLOR: return api.AsColor(left) == api.AsColor(right);
+            default: return false;
+            }
+        };
         // Empty path (the property bus only identifies the component): re-push every mirrored
         // property to its Godot object by name (Plan §B4). "name" is special (set_name); all
         // other typed values go through the generic set(name, Variant). Read-only props are
@@ -1238,8 +1269,17 @@ namespace CrossEngineEditor
             {
                 if (auto* s = azrtti_cast<EnginePropertyString*>(prop))
                 {
+                    const auto before = api.VariantStringToAz(api.Call(node, "get_name"));
+                    if (before == s->m_value)
+                    {
+                        continue;
+                    }
                     GodotVariant nameV = api.MakeString(s->m_value.c_str());
                     api.Call(node, "set_name", &nameV, 1);
+                    s->m_value = api.VariantStringToAz(api.Call(node, "get_name"));
+                    changed |= before != s->m_value;
+                    rejected |= before == s->m_value;
+                    entity->SetName(s->m_value);
                 }
                 continue;
             }
@@ -1277,9 +1317,17 @@ namespace CrossEngineEditor
 
             if (haveValue)
             {
-                api.SetProperty(node, prop->m_name.c_str(), value);
+                const auto before = api.GetProperty(node, prop->m_name.c_str());
+                if (!equal(before, value))
+                {
+                    api.SetProperty(node, prop->m_name.c_str(), value);
+                    const auto after = api.GetProperty(node, prop->m_name.c_str());
+                    changed |= !equal(before, after);
+                    rejected |= !equal(value, after);
+                }
             }
         }
+        return changed ? EditResult::Changed : rejected ? EditResult::Rejected : EditResult::Unchanged;
     }
 
     CreateResult GodotBackend::GodotEntityMirror::CreateObject(const ObjectSpec& spec)

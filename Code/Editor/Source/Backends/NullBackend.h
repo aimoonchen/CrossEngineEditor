@@ -68,8 +68,8 @@ namespace CrossEngineEditor
             bool UsesEditorPrefab() const override { return true; }
             void SyncToEditor(AZStd::vector<AZ::Entity*>& outEntities) override;
             void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) override;
-            void OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) override;
-            void OnEditorPropertyChanged(AZ::EntityId entityId) override;
+            EditResult OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) override;
+            EditResult OnEditorPropertyChanged(AZ::EntityId entityId) override;
             bool CanCreateObject() const override { return false; }
             CreateResult CreateObject(const ObjectSpec& spec) override;
             EditResult DestroyObject(AZ::EntityId entityId) override;

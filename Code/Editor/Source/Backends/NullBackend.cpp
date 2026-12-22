@@ -92,12 +92,14 @@ namespace CrossEngineEditor
     {
     }
 
-    void NullBackend::NullEntityMirror::OnEditorTransformChanged(AZ::EntityId /*entityId*/, const AZ::Transform& /*worldTm*/)
+    EditResult NullBackend::NullEntityMirror::OnEditorTransformChanged(AZ::EntityId, const AZ::Transform&)
     {
+        return EditResult::Rejected;
     }
 
-    void NullBackend::NullEntityMirror::OnEditorPropertyChanged(AZ::EntityId /*entityId*/)
+    EditResult NullBackend::NullEntityMirror::OnEditorPropertyChanged(AZ::EntityId)
     {
+        return EditResult::Rejected;
     }
 
     CreateResult NullBackend::NullEntityMirror::CreateObject(const ObjectSpec&)

@@ -216,38 +216,93 @@ namespace CrossEngineEditor
         qInfo("Luban mirrored %zu nodes.", m_state->m_handles.size());
     }
 
-    void LubanBackend::OnEditorTransformChanged(AZ::EntityId id, const AZ::Transform& world)
+    EditResult LubanBackend::OnEditorTransformChanged(AZ::EntityId id, const AZ::Transform& world)
     {
-        if (const uint64_t handle = m_state->Handle(id))
+        const auto handle = m_state->Handle(id);
+        AZ::EntityId parent;
+        AZ::TransformBus::EventResult(parent, id, &AZ::TransformBus::Events::GetParentId);
+        const auto parentKey = m_state->Handle(parent);
+        AZ::Transform local = world;
+        AZ::TransformBus::EventResult(local, id, &AZ::TransformBus::Events::GetLocalTM);
+        for (const auto& node : m_state->m_runtime->Nodes())
         {
-            AZ::EntityId parent;
-            AZ::TransformBus::EventResult(parent, id, &AZ::TransformBus::Events::GetParentId);
-            AZ::Transform local = world;
-            AZ::TransformBus::EventResult(local, id, &AZ::TransformBus::Events::GetLocalTM);
-            m_state->m_runtime->SetPose(handle, m_state->Handle(parent), ToPose(local));
+            if (node.m_id != handle)
+            {
+                continue;
+            }
+            const auto previous = FromPose(node.m_local);
+            const auto previousParent = node.m_parent;
+            const bool same = previous.IsClose(local) && previousParent == parentKey;
+            if (same)
+            {
+                return EditResult::Unchanged;
+            }
+            if (local.IsFinite() && local.GetUniformScale() > 0 && AZ::IsClose(local.GetRotation().GetLengthSq(), 1.0f, 0.0001f) &&
+                ((previousParent && parentKey) || (!previousParent && !parentKey)))
+            {
+                m_state->m_runtime->SetPose(handle, parentKey, ToPose(local));
+                for (const auto& current : m_state->m_runtime->Nodes())
+                {
+                    if (current.m_id == handle && current.m_parent == parentKey && FromPose(current.m_local).IsClose(local))
+                    {
+                        return EditResult::Changed;
+                    }
+                }
+                m_state->m_runtime->SetPose(handle, previousParent, ToPose(previous));
+            }
+            if (previousParent && previousParent != parentKey)
+            {
+                AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetParent, m_state->m_entities.at(previousParent));
+            }
+            AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetLocalTM, previous);
+            return EditResult::Rejected;
         }
+        return EditResult::Rejected;
     }
 
-    void LubanBackend::OnEditorPropertyChanged(AZ::EntityId id)
+    EditResult LubanBackend::OnEditorPropertyChanged(AZ::EntityId id)
     {
         AZ::Entity* entity = nullptr;
         AZ::ComponentApplicationBus::BroadcastResult(entity, &AZ::ComponentApplicationBus::Events::FindEntity, id);
         auto* component = entity ? entity->FindComponent<EngineNodeComponent>() : nullptr;
-        if (!component || !m_state->Handle(id))
+        const auto key = m_state->Handle(id);
+        if (!component || !key)
         {
-            return;
+            return EditResult::Rejected;
         }
-        const auto& items = component->GetProperties().m_items;
-        if (items.size() == 2)
+        auto* name = azrtti_cast<EnginePropertyString*>(component->FindProperty("Name"));
+        auto* disabled = azrtti_cast<EnginePropertyBool*>(component->FindProperty("Disabled"));
+        if (!name || !disabled)
         {
-            const auto* name = azrtti_cast<EnginePropertyString*>(items[0]);
-            const auto* disabled = azrtti_cast<EnginePropertyBool*>(items[1]);
-            if (name && disabled)
+            return EditResult::Rejected;
+        }
+        for (const auto& node : m_state->m_runtime->Nodes())
+        {
+            if (node.m_id != key)
             {
-                m_state->m_runtime->SetProperties(m_state->Handle(id), name->m_value.c_str(), disabled->m_value);
-                entity->SetName(name->m_value);
+                continue;
             }
+            const AZStd::string oldName(node.m_name);
+            const bool oldDisabled = node.m_disabled;
+            if (oldName == name->m_value && oldDisabled == disabled->m_value)
+            {
+                return EditResult::Unchanged;
+            }
+            m_state->m_runtime->SetProperties(key, name->m_value.c_str(), disabled->m_value);
+            for (const auto& after : m_state->m_runtime->Nodes())
+            {
+                if (after.m_id == key && after.m_name == name->m_value && after.m_disabled == disabled->m_value)
+                {
+                    entity->SetName(name->m_value);
+                    return EditResult::Changed;
+                }
+            }
+            m_state->m_runtime->SetProperties(key, oldName.c_str(), oldDisabled);
+            name->m_value = oldName;
+            disabled->m_value = oldDisabled;
+            return EditResult::Rejected;
         }
+        return EditResult::Rejected;
     }
 
     void LubanBackend::EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out)

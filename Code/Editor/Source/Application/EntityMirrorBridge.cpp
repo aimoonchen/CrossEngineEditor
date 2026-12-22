@@ -17,6 +17,8 @@
 #include <AzCore/Math/Transform.h>
 
 #include <AzToolsFramework/Entity/EditorEntityContextBus.h>
+#include <AzToolsFramework/Entity/PrefabEditorEntityOwnershipInterface.h>
+#include <AzToolsFramework/Prefab/Instance/InstanceUpdateExecutorInterface.h>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 
 namespace CrossEngineEditor
@@ -59,6 +61,7 @@ namespace CrossEngineEditor
         backend->GetEntityMirror().SyncToEditor(mirrored);
 
         using AzToolsFramework::EditorEntityContextRequestBus;
+        AzToolsFramework::EntityList entities;
         for (AZ::Entity* entity : mirrored)
         {
             if (!entity)
@@ -77,8 +80,15 @@ namespace CrossEngineEditor
                 entity->Init();
             }
 
+            entities.push_back(entity);
+        }
+        if (!entities.empty())
+        {
             EditorEntityContextRequestBus::Broadcast(
-                &EditorEntityContextRequestBus::Events::AddEditorEntity, entity);
+                &EditorEntityContextRequestBus::Events::AddEditorEntities, entities);
+        }
+        for (auto* entity : entities)
+        {
             EditorEntityContextRequestBus::Broadcast(
                 &EditorEntityContextRequestBus::Events::FinalizeEditorEntity, entity);
             if (const auto* component = entity->FindComponent<EngineNodeComponent>())
@@ -90,6 +100,23 @@ namespace CrossEngineEditor
         // All mirror entities are now added and activated; let the backend wire the
         // parent-child links (TransformBus::SetParent) so the Outliner tree forms.
         backend->GetEntityMirror().FinishSync();
+
+        // AddEditorEntities queues prefab propagation with a snapshot taken *before*
+        // FinishSync. Reapplying that snapshot to the native overlay on the next
+        // tick would replace IDs and discard its hierarchy. Leave other instances
+        // and genuine prefab documents in the propagation queue.
+        if (!backend->GetEntityMirror().UsesEditorPrefab() && !entities.empty())
+        {
+            auto* ownership = AZ::Interface<AzToolsFramework::PrefabEditorEntityOwnershipInterface>::Get();
+            auto* updates = AZ::Interface<AzToolsFramework::Prefab::InstanceUpdateExecutorInterface>::Get();
+            if (ownership && updates)
+            {
+                if (auto root = ownership->GetRootPrefabInstance())
+                {
+                    updates->RemoveTemplateInstanceFromQueue(&root->get());
+                }
+            }
+        }
         m_syncing = false;
     }
 
@@ -300,10 +327,13 @@ namespace CrossEngineEditor
             {
                 continue;
             }
-            editedMirror = true;
+            m_syncing = true;
             AZ::Transform worldTm = AZ::Transform::CreateIdentity();
             AZ::TransformBus::EventResult(worldTm, entityId, &AZ::TransformBus::Events::GetWorldTM);
-            mirror.OnEditorTransformChanged(entityId, worldTm);
+            const auto result = mirror.OnEditorTransformChanged(entityId, worldTm);
+            m_syncing = false;
+            AZ_Warning("CrossEngineEditor", result != EditResult::Rejected, "Native transform rejected.");
+            editedMirror |= result == EditResult::Changed;
         }
 
         if (editedMirror && m_dirtyCallback)
@@ -340,9 +370,15 @@ namespace CrossEngineEditor
             return;
         }
 
-        backend->GetEntityMirror().OnEditorPropertyChanged(entityId);
-
-        if (m_dirtyCallback)
+        if (!component || component->RTTI_GetType() != azrtti_typeid<EngineNodeComponent>())
+        {
+            return;
+        }
+        m_syncing = true;
+        const auto result = backend->GetEntityMirror().OnEditorPropertyChanged(entityId);
+        m_syncing = false;
+        AZ_Warning("CrossEngineEditor", result != EditResult::Rejected, "Native property edit rejected.");
+        if (result == EditResult::Changed && m_dirtyCallback)
         {
             m_dirtyCallback();
         }

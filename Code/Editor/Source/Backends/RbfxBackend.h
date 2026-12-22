@@ -159,8 +159,8 @@ namespace CrossEngineEditor
             void SyncToEditor(AZStd::vector<AZ::Entity*>& outEntities) override;
             void FinishSync() override;
             void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) override;
-            void OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) override;
-            void OnEditorPropertyChanged(AZ::EntityId entityId) override;
+            EditResult OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) override;
+            EditResult OnEditorPropertyChanged(AZ::EntityId entityId) override;
             CreateResult CreateObject(const ObjectSpec& spec) override;
             EditResult DestroyObject(AZ::EntityId entityId) override;
             bool SaveScene(const AZStd::string& path) override;
