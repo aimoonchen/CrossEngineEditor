@@ -15,6 +15,8 @@
 #include <AzToolsFramework/Editor/ActionManagerIdentifiers/EditorMenuIdentifiers.h>
 #include <QMenu>
 #include <QToolBar>
+#include <QTableWidget>
+#include <QListWidget>
 #include <AzToolsFramework/ToolsComponents/TransformComponent.h>
 #include <AzToolsFramework/UI/PropertyEditor/EntityPropertyEditor.hxx>
 #include <AzToolsFramework/ToolsComponents/EditorOnlyEntityComponent.h>
@@ -1211,6 +1213,111 @@ namespace CrossEngineEditor
                 Check(events.order == "RCW", "layout operations never repeat startup");
             }
 
+            void HotKeySettings(EditorMainWindow& window)
+            {
+                const auto scenario = qgetenv("CEE_HOTKEY_CASE");
+                QSettings settings;
+                Check(settings.value("HotKeysVersion") == 1, "shortcut migration version");
+                Check(settings.value("HotKeysBackup/v0/cee.action.file.newLevel") == "Ctrl+Alt+N" &&
+                    settings.value("HotKeysBackup/v0/cee.action.file.openLevel") == "Ctrl+Alt+O" &&
+                    settings.contains("HotKeysBackup/v0/cee.action.file.saveLevel"), "shortcut backup includes empty values");
+                Check(!settings.contains("HotKeys/cee.action.file.newLevel") && !settings.contains("HotKeys/cee.action.file.openLevel")
+                    && !settings.contains("HotKeys/cee.action.file.saveLevel") && !settings.contains("HotKeys/cee.action.edit.redo"),
+                    "legacy keys removed");
+                auto* actions = AZ::Interface<ActionManagerInternalInterface>::Get();
+                auto* create = actions->GetAction("o3de.action.file.new");
+                auto* open = actions->GetAction("o3de.action.file.open");
+                auto* save = actions->GetAction("o3de.action.file.save");
+                auto* undo = actions->GetAction("o3de.action.edit.undo");
+                auto* redo = actions->GetAction("o3de.action.edit.redo");
+                const bool edited = scenario == "verify";
+                Check(create && create->shortcut() == QKeySequence(edited ? "Ctrl+Alt+U" : "Ctrl+Alt+N"), "migrated new binding");
+                Check(open && open->shortcut() == QKeySequence(edited ? "Ctrl+O" : "Ctrl+Alt+F10"), "new binding wins or reset");
+                Check(save && save->shortcut().isEmpty() && settings.contains("HotKeys/o3de.action.file.save"), "keep unbound save");
+                Check(undo && undo->shortcut() == QKeySequence("Ctrl+Z") && redo && redo->shortcut().isEmpty()
+                    && settings.value("HotKeys/o3de.action.edit.redo") == "Ctrl+Z", "conflict leaves default owner and preserves override");
+                if (scenario != "edit" || !create || !open)
+                {
+                    return;
+                }
+
+                QTimer::singleShot(100, &window, [&, this]
+                {
+                    auto* dialog = window.findChild<QDialog*>("CeePreferencesDialog");
+                    if (!dialog)
+                    {
+                        for (auto* widget : QApplication::allWidgets())
+                        {
+                            if (widget->objectName() == "CeePreferencesDialog")
+                            {
+                                dialog = qobject_cast<QDialog*>(widget);
+                                break;
+                            }
+                        }
+                    }
+                    auto* table = dialog ? dialog->findChild<QTableWidget*>("ShortcutTable") : nullptr;
+                    auto* reset = dialog ? dialog->findChild<QPushButton*>("ResetShortcut") : nullptr;
+                    auto* categories = dialog ? dialog->findChild<QListWidget*>("PreferenceCategories") : nullptr;
+                    Check(table && reset && categories, "preferences shortcut controls");
+                    if (table && reset && categories)
+                    {
+                        categories->setCurrentRow(1);
+                        auto rowFor = [table](QAction* action)
+                        {
+                            for (int row = 0; row < table->rowCount(); ++row)
+                            {
+                                if (table->item(row, 0)->data(Qt::UserRole).toString() == action->objectName())
+                                {
+                                    return row;
+                                }
+                            }
+                            return -1;
+                        };
+                        Check(dialog->grab().save(QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("shortcuts.png")),
+                            "shortcut preferences screenshot");
+                        const auto openRow = rowFor(open);
+                        const auto createRow = rowFor(create);
+                        qInfo("Preferences: %d rows, new=%d, open=%d", table->rowCount(), createRow, openRow);
+                        Check(openRow >= 0 && createRow >= 0, "canonical commands editable");
+                        if (openRow >= 0 && createRow >= 0)
+                        {
+                            table->setCurrentCell(openRow, 1);
+                            reset->click();
+                            Check(open->shortcut() == QKeySequence("Ctrl+O") && create->shortcut() == QKeySequence("Ctrl+Alt+N")
+                                && !QSettings().contains("HotKeys/o3de.action.file.open"), "restore affects selected command only");
+                            const auto capture = [table, createRow](int key, Qt::KeyboardModifiers modifiers)
+                            {
+                                QTimer::singleShot(50, table, [key, modifiers]
+                                {
+                                    for (auto* widget : QApplication::allWidgets())
+                                    {
+                                        auto* capture = qobject_cast<QDialog*>(widget);
+                                        if (capture && capture->isVisible() && capture->windowTitle() == "Press keys...")
+                                        {
+                                            QKeyEvent event(QEvent::KeyPress, key, modifiers);
+                                            QApplication::sendEvent(capture, &event);
+                                            break;
+                                        }
+                                    }
+                                });
+                                table->cellDoubleClicked(createRow, 1);
+                            };
+                            capture(Qt::Key_O, Qt::ControlModifier);
+                            auto* message = dialog->findChild<QLabel*>("ShortcutStatus");
+                            Check(create->shortcut() == QKeySequence("Ctrl+Alt+N") && message && !message->text().isEmpty(),
+                                "preferences reject duplicate shortcut");
+                            capture(Qt::Key_U, Qt::ControlModifier | Qt::AltModifier);
+                            Check(create->shortcut() == QKeySequence("Ctrl+Alt+U"), "preferences apply new shortcut");
+                        }
+                    }
+                    if (dialog)
+                    {
+                        dialog->reject();
+                    }
+                });
+                window.ShowPreferences();
+            }
+
             void Actions(EditorMainWindow& window)
             {
                 auto* manager = AZ::Interface<ActionManagerInterface>::Get();
@@ -1243,11 +1350,18 @@ namespace CrossEngineEditor
                     { "o3de.action.edit.undo", "cee.action.edit.undo", "Ctrl+Z" },
                     { "o3de.action.edit.redo", "cee.action.edit.redo", "Ctrl+Shift+Z" },
                 };
+                auto* toolbar = window.findChild<QToolBar*>("MainToolBar");
+                auto* menus = AZ::Interface<MenuManagerInternalInterface>::Get();
                 for (const auto& binding : bindings)
                 {
                     auto* action = manager->IsActionRegistered(binding.id) ? internal->GetAction(binding.id) : nullptr;
                     Check(action && action->shortcut() == QKeySequence(QString::fromLatin1(binding.key)), binding.id);
                     Check(!manager->IsActionRegistered(binding.oldId), binding.oldId);
+                    const auto menuId = QByteArray(binding.id).contains(".file.") ? EditorIdentifiers::FileMenuIdentifier
+                                                                                  : EditorIdentifiers::EditMenuIdentifier;
+                    auto* menu = menus->GetMenu(AZStd::string(menuId));
+                    Check(action && toolbar && toolbar->actions().count(action) == 1 && menu && menu->actions().count(action) == 1,
+                        "one shared action in menu and toolbar");
                 }
                 QLineEdit input(&window);
                 input.show();
@@ -1325,6 +1439,7 @@ namespace CrossEngineEditor
                 else if (stage == "A3") { checks.Picker(*window, *events); }
                 else if (stage == "A4" && qEnvironmentVariableIsSet("CEE_LAYOUT_CASE")) { checks.Layout(*window, *events); }
                 else if (stage == "A4") { checks.Panes(*window, *events); }
+                else if (stage == "A5" && qEnvironmentVariableIsSet("CEE_HOTKEY_CASE")) { checks.HotKeySettings(*window); }
                 else if (stage == "A5") { checks.Actions(*window); }
                 else if (stage == "A6") { checks.Rejection(*window); }
                 else { checks.Check(false, "unknown stage"); }

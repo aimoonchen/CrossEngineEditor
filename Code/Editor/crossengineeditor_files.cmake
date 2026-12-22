@@ -32,6 +32,8 @@ set(FILES
     Source/Window/CeeActionsHandler.h
     Source/Window/CeeActionsHandler.cpp
     Source/Window/CeeActionIds.h
+    Source/Window/CeeHotKeys.h
+    Source/Window/CeeHotKeys.cpp
     AzAssetBrowser/AzAssetBrowserWindow.h
     AzAssetBrowser/AzAssetBrowserWindow.ui
     AzAssetBrowser/AzAssetBrowserWindow.cpp
@@ -131,6 +133,7 @@ set(FILES
 # AzAssetBrowserWindow is kept out of unity chunks as well: the moc-heavy
 # AzToolsFramework AssetBrowser widget headers it includes are fragile there.
 set(SKIP_UNITY_BUILD_INCLUSION_FILES
+    Source/Window/CeeHotKeys.cpp
     Source/Backends/NullBackend.cpp
     AzAssetBrowser/AzAssetBrowserWindow.cpp
     Source/MaterialEditor/Vendor/AtomToolsFramework/Inspector/PropertyWidgets/PropertyStringBrowseEditCtrl.cpp

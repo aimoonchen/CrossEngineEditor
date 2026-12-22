@@ -6,6 +6,7 @@
 
 #include <Window/EditorMainWindow.h>
 #include <Window/CeeActionIds.h>
+#include <Window/CeeHotKeys.h>
 #include <Application/CeeAssetBrowserService.h>
 #include <AzAssetBrowser/AzAssetBrowserWindow.h>
 #include <Window/CeePreferences.h>
@@ -47,7 +48,6 @@
 
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInternalInterface.h>
 #include <AzToolsFramework/ActionManager/Action/ActionManagerInterface.h>
-#include <AzToolsFramework/ActionManager/HotKey/HotKeyManagerInterface.h>
 #include <AzToolsFramework/ActionManager/Menu/MenuManagerInterface.h>
 #include <AzToolsFramework/ActionManager/Menu/MenuManagerInternalInterface.h>
 #include <AzToolsFramework/API/ToolsApplicationAPI.h>
@@ -1438,36 +1438,11 @@ namespace CrossEngineEditor
             connect(it.value(), &ads::CDockWidget::viewToggled, this, triggerPanelsUpdater);
         }
 
-        // Re-apply persisted hotkey bindings (E1/F4: upstream has no persistence, CEE keeps
-        // them in QSettings).
-        if (auto* hotKeyManager = AZ::Interface<AzToolsFramework::HotKeyManagerInterface>::Get())
-        {
-            QSettings settings;
-            settings.beginGroup(QStringLiteral("HotKeys"));
-            for (const QString& id : settings.allKeys())
-            {
-                const QString binding = settings.value(id).toString();
-                if (actionManagerInternal->GetAction(AZStd::string(id.toUtf8().constData())) != nullptr)
-                {
-                    if (binding.isEmpty())
-                    {
-                        // Empty binding = user cleared this shortcut in the Preferences dialog.
-                        // Apply the cleared state so the action keeps its shortcut empty across
-                        // restarts (otherwise it reverts to the registered default).
-                        if (QAction* action = actionManagerInternal->GetAction(AZStd::string(id.toUtf8().constData())))
-                        {
-                            action->setShortcut(QKeySequence());
-                        }
-                    }
-                    else
-                    {
-                        hotKeyManager->SetActionHotKey(
-                            AZStd::string(id.toUtf8().constData()), AZStd::string(binding.toUtf8().constData()));
-                    }
-                }
-            }
-            settings.endGroup();
-        }
+        // Registration queues menu contents until the next system tick. Shortcut
+        // conflict checks and the palette need the populated actions immediately.
+        menuManagerInternal->RefreshMenus();
+        menuManagerInternal->RefreshMenuBars();
+        HotKeys::Restore(CollectCommands());
     }
 
     void EditorMainWindow::PopulateCreateMenu()
@@ -1858,38 +1833,35 @@ namespace CrossEngineEditor
 
     QList<QAction*> EditorMainWindow::CollectCommands() const
     {
-        // Command palette data source (editor_polish.md P1-15): every QAction reachable from
-        // the GENERATED menu bar (which the ActionManager fills - all registered top-level
-        // commands) plus the three registered context menus (fetched straight from the
-        // MenuManager), so framework-registered actions that only live in context menus are
-        // discoverable too. Pointer-level dedup: the entity pool is bound into several menus,
-        // and one QAction* appearing four times in the palette would read as four commands.
+        // The palette and shortcut editor share one row per QAction, including
+        // actions that are reachable only from a toolbar or context menu.
         QList<QAction*> commands;
         QSet<QAction*> seen;
-        AZStd::function<void(QMenu*)> walk = [&](QMenu* menu)
+        AZStd::function<void(const QList<QAction*>&)> walk = [&](const QList<QAction*>& items)
         {
-            for (QAction* action : menu->actions())
+            for (QAction* action : items)
             {
-                if (action->menu())
+                if (action->isSeparator() || seen.contains(action))
                 {
-                    walk(action->menu());
+                    continue;
                 }
-                else if (!action->isSeparator() && !seen.contains(action))
+                seen.insert(action);
+                if (auto* menu = action->menu())
                 {
-                    seen.insert(action);
+                    walk(menu->actions());
+                }
+                else
+                {
                     commands.append(action);
                 }
             }
         };
 
-        for (QAction* topAction : menuBar()->actions())
+        walk(menuBar()->actions());
+        if (m_mainToolBar)
         {
-            if (topAction->menu())
-            {
-                walk(topAction->menu());
-            }
+            walk(m_mainToolBar->actions());
         }
-
         if (auto* menuManagerInternal = AZ::Interface<AzToolsFramework::MenuManagerInternalInterface>::Get())
         {
             for (const AZStd::string_view menuId :
@@ -1899,7 +1871,7 @@ namespace CrossEngineEditor
             {
                 if (QMenu* menu = menuManagerInternal->GetMenu(AZStd::string(menuId)))
                 {
-                    walk(menu);
+                    walk(menu->actions());
                 }
             }
         }

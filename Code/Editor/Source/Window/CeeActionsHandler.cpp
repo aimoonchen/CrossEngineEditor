@@ -6,6 +6,7 @@
 
 #include <Window/CeeActionsHandler.h>
 #include <Window/CeeActionIds.h>
+#include <Window/CeeHotKeys.h>
 #include <Window/EditorMainWindow.h>
 
 #include <AzCore/Interface/Interface.h>
@@ -74,6 +75,7 @@ namespace CrossEngineEditor
     CeeActionsHandler::CeeActionsHandler(EditorMainWindow* mainWindow)
         : m_mainWindow(mainWindow)
     {
+        HotKeys::Migrate();
         m_actionManagerInterface = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get();
         m_hotKeyManagerInterface = AZ::Interface<AzToolsFramework::HotKeyManagerInterface>::Get();
         m_menuManagerInterface = AZ::Interface<AzToolsFramework::MenuManagerInterface>::Get();
@@ -173,6 +175,8 @@ namespace CrossEngineEditor
         m_actionManagerInterface->SetActionName(toggleId, pane.m_title.toUtf8().constData());
         m_actionManagerInterface->SetActionCategory(openId, pane.m_category.toUtf8().constData());
         m_actionManagerInterface->SetActionIconPath(openId, pane.m_options.toolbarIcon);
+        auto* action = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get()->GetAction(openId);
+        HotKeys::RememberDefault(action, pane.m_options.shortcut);
         const QString binding = QSettings().value("HotKeys/" + QString::fromUtf8(openId.c_str()),
             pane.m_options.shortcut.toString(QKeySequence::PortableText)).toString();
         m_hotKeyManagerInterface->SetActionHotKey(openId, binding.toUtf8().constData());

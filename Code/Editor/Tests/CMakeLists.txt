@@ -17,7 +17,7 @@ set_tests_properties(documents PROPERTIES TIMEOUT 80)
 # Opt in to the outstanding Sandbox contracts independently of the green suite.
 # Move each stage into the default list once its assertions pass.
 set(CEE_SANDBOX_PROBES "" CACHE STRING "Additional Sandbox tests to run (semicolon-separated stages A2..A6)")
-set(stages A1 A2 A3 A4 ${CEE_SANDBOX_PROBES})
+set(stages A1 A2 A3 A4 A5 ${CEE_SANDBOX_PROBES})
 list(REMOVE_DUPLICATES stages)
 foreach(stage IN LISTS stages)
     if(NOT stage MATCHES "^A[1-6]$")
@@ -28,6 +28,10 @@ foreach(stage IN LISTS stages)
         "-DSTAGE=${stage}" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunDocuments.cmake")
     set_tests_properties(sandbox_${stage} PROPERTIES TIMEOUT 80 LABELS sandbox)
 endforeach()
+add_test(NAME sandbox_hotkeys COMMAND "${CMAKE_COMMAND}"
+    "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/RunHotKeys.cmake")
+set_tests_properties(sandbox_hotkeys PROPERTIES TIMEOUT 100 LABELS sandbox)
 add_test(NAME sandbox_layout COMMAND "${CMAKE_COMMAND}"
     "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLayouts.cmake")

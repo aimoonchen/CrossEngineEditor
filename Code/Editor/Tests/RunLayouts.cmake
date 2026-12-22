@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # Each launch runs on the isolated desktop with a common, disposable user root.
 string(RANDOM LENGTH 12 id)
-set(LAYOUT_ROOT "${CMAKE_CURRENT_BINARY_DIR}/layouts-${id}")
+set(SHARED_USER_ROOT "${CMAKE_CURRENT_BINARY_DIR}/layouts-${id}")
 set(STAGE A4)
 foreach(LAYOUT_CASE IN ITEMS save restart legacy damaged version missing geometry)
     if(NOT LAYOUT_CASE MATCHES "^(save|restart)$")
-        set(settings "${LAYOUT_ROOT}/CrossEngineEditor/CrossEngineEditor.ini")
-        file(COPY_FILE "${LAYOUT_ROOT}/${LAYOUT_CASE}.ini" "${settings}")
+        set(settings "${SHARED_USER_ROOT}/CrossEngineEditor/CrossEngineEditor.ini")
+        file(COPY_FILE "${SHARED_USER_ROOT}/${LAYOUT_CASE}.ini" "${settings}")
     endif()
     include("${CMAKE_CURRENT_LIST_DIR}/RunDocuments.cmake")
     if(LAYOUT_CASE MATCHES "^(damaged|version|missing|geometry)$")
         # Compare the session keys after the editor has shut down. Unrelated preferences may change.
         file(READ "${settings}" saved)
-        file(READ "${LAYOUT_ROOT}/${LAYOUT_CASE}.ini" original)
+        file(READ "${SHARED_USER_ROOT}/${LAYOUT_CASE}.ini" original)
         foreach(key IN ITEMS geometry state version instances)
             string(REGEX MATCH "\n${key}=[^\n]*" expected "${original}")
             string(FIND "${saved}" "${expected}" index)

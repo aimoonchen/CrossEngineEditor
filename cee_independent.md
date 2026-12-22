@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查。常规 CTest 8/8 |
-| 进行中与下一步 | 下一步 A5 先替换五个原版动作 ID，迁移旧 HotKeys 并验证二次启动，再处理菜单、工具栏与焦点路由。A5 仍有 10 项预期失败，A6 拒绝创建反例保留。A2/A4 真实拖靠、自动隐藏和混合 DPI 对照待验 |
-| 验证证据与阻塞 | 见 6.3 及 `build/sandbox-null/evidence/A3-window/`、`build/sandbox-native/evidence/A3-window/`，原生配置仅编译选定文件。真实后端的材质、分配、拖放和系统关联应用未验 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查（`af134c6`）、A4 初始化与面板生命周期（`4630c12`）、面板动作（`1781378`）、布局与回退（`8d7f824`）、固定 Inspector 当前会话与重启清理（`964c32b`）、A3 第 4 步原版资产窗口与多实例自动检查（`902c450`）、A5 首批五个动作 ID 与键位迁移。常规 CTest 10/10 |
+| 进行中与下一步 | A5 已注册原清单 6/44，下一步对照 `O/Core/EditorActionsHandler.cpp:1803–2027` 与 `Docs/SandboxReview/actions.csv` 逐项恢复菜单与工具栏，按动作记录状态。再统一材质、文本和场景焦点路由。场景 Undo/Redo 仍禁用，材质快捷键仍在 `EditorMainWindow` 单独注册。A6 创建拒绝反例保留。A2/A4 实际拖靠、自动隐藏与混合 DPI 对照待验 |
+| 验证证据与阻塞 | 见 6.3 及两套构建的 `evidence/A3-window/`、`evidence/A5/`。原生配置只编译选定编辑器源文件，未链接和运行。真实后端的材质、分配、拖放和系统关联应用未验 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,11 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A5 五个共用动作及快捷键迁移**　2026-12-22，`feature/sandbox-parity`。对照 `O/Core/EditorActionsHandler.cpp:244–414、610–661`，在 `C/Window/CeeActionIds.h` 使用原版新建、打开、保存、撤销、重做 ID。ActionManager 的同一 QAction 在主菜单和主工具栏各出现一次。迁移前 `build/sandbox-null/evidence/A5/before-editor.log` 记录 1/44、10 个失败。现有 ID 6/44，含 A4 出厂布局。这里只核对注册、绑定和指针复用，完整 44 项分类和按焦点实际触发待做。
+
+- `C/Window/CeeHotKeys.*` 在读取 HotKeys 前把旧值备份到 `HotKeysBackup/v0`，保留新键和用户显式清空的键，写入后同步，再移除旧键并置 `HotKeysVersion=1`。启动时已占用的默认快捷键优先，冲突的自定义值留在配置中，本次不绑定并写警告。首选项阻止重复键，只修改或恢复选中的命令。主窗先刷新注册菜单再收集命令，按 QAction 指针去重，加入主工具栏与上下文菜单。首选项两个 Card 使用 `setContentWidget`。
+- 按 6.1 重新配置、构建并运行全套 CTest、依赖检查与只读搬迁。Null 证据在 `build/sandbox-null/evidence/A5/`。首轮 `bindings-first-edit.log`、`empty-table.log`、`empty-table.png` 记录空表。填充菜单后，`commands-conflict.log` 证实测试中原选 Ctrl+Alt+P 已被首选项占用，优先级用例改用 Ctrl+Alt+F10，保留 Ctrl+Z 冲突用例。最终 `migration.log`、`migration-ctest.log`（10/10）、`migration-A5.log`、`migration-guard.log` 和 `migration-portable.log` 通过。`sandbox_hotkeys` 用同一临时用户目录启动四次，核对备份和优先级、重启、真实首选项单项恢复、拒绝冲突并改键、再次重启，见 `hotkeys_*.log` 与 `shortcuts.png`。原生按 6.2 重新配置并按 A1 执行 ClCompile。初次单编缺 RTTI 头，补齐后 `CeeHotKeys.cpp`、`CeePreferencesDialog.cpp`、`CeeActionsHandler.cpp`、`EditorMainWindow.cpp` 通过，见 `build/sandbox-native/evidence/A5/` 的 `bindings2-*.log`、`commands-*.log`、`migration-*.log`。另用 6.3 的 `cmake ... -DSTAGE=A6 -P Code/Editor/Tests/RunDocuments.cmake` 复查失败用例，见 Null `evidence/A5/followup-A6.log` 和 `sandbox_A6.log`，拒绝创建后 dirty 和标题未保持，仍有 1 项失败。
 
 **A3 第 4 步资产窗口**　2026-12-22，`feature/sandbox-parity`。按 `G:/o3de` 的 `8b6d1afa` 同路径迁入 `E/AzAssetBrowser/AzAssetBrowserWindow.{h,cpp,ui}`。接入 CMake 自动生成 UI 和 moc，验证后移除过渡面板。主窗保留材质和模型双击分流，其他本地文件由 Qt 6 打开。复用 `AssetBrowserDock` 和原版 1 至 9 的编号范围，额外窗口默认并排。按来源窗口处理收藏定位，额外窗口关闭释放内容，布局恢复重建。共享服务持有 TickBus，搜索结果高亮从当前列表取代理。文件源没有产品类型，保留文本搜索与收藏，未启用产品类型选择。项目根直接含文件，缩略图从实际根遍历，路径列以 `.` 表示项目根，子项由父目录生成路径。
 

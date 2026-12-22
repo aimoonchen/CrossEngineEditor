@@ -15,11 +15,11 @@
 namespace CrossEngineEditor::CeeActions
 {
     // Actions referenced from EditorMainWindow (toolbar).
-    inline constexpr AZStd::string_view FileNew = "cee.action.file.newLevel";
-    inline constexpr AZStd::string_view FileOpen = "cee.action.file.openLevel";
-    inline constexpr AZStd::string_view FileSave = "cee.action.file.saveLevel";
-    inline constexpr AZStd::string_view EditUndo = "cee.action.edit.undo";
-    inline constexpr AZStd::string_view EditRedo = "cee.action.edit.redo";
+    inline constexpr AZStd::string_view FileNew = "o3de.action.file.new";
+    inline constexpr AZStd::string_view FileOpen = "o3de.action.file.open";
+    inline constexpr AZStd::string_view FileSave = "o3de.action.file.save";
+    inline constexpr AZStd::string_view EditUndo = "o3de.action.edit.undo";
+    inline constexpr AZStd::string_view EditRedo = "o3de.action.edit.redo";
 
     // Updaters (enabled/checked state refresh triggers).
     inline constexpr AZStd::string_view SelectionUpdater = "cee.updater.selection";

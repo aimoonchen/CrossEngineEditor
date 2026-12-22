@@ -48,10 +48,6 @@ namespace CrossEngineEditor
         //! Fired after any settings value changed (the owner saves + applies).
         void PreferencesChanged();
 
-    protected:
-        void accept() override;
-        void reject() override;
-
     private:
         // AzToolsFramework::IPropertyEditorNotify...
         void BeforePropertyModified(AzToolsFramework::InstanceDataNode* node) override;
@@ -62,12 +58,10 @@ namespace CrossEngineEditor
 
         QWidget* BuildSettingsPage();
         QWidget* BuildShortcutsPage();
-        void SaveHotKeyBindings() const;
 
         CeePreferences* m_preferences = nullptr;
         QList<QAction*> m_commands;
         QTableWidget* m_shortcutTable = nullptr;
         AzToolsFramework::ReflectedPropertyEditor* m_propertyEditor = nullptr;
-        bool m_hotKeysChanged = false;
     };
 } // namespace CrossEngineEditor
