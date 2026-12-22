@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QWindow>
 #include <cmath>
+#include <cstdio>
 #include <BackendAPI/IAssetSource.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
 #include <AzCore/IO/FileIO.h>
@@ -1952,7 +1953,41 @@ namespace CrossEngineEditor
                     PropertyEditorEntityChangeNotificationBus::Event(second,
                         &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
                     AZ::TransformBus::Event(second, &AZ::TransformBus::Events::SetLocalTM, AZ::Transform::CreateTranslation(expected));
-                    Check(window.SaveLevel() && !window.IsSceneDirty(), "save Luban sample");
+                    const auto target = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("scene.lbp");
+                    const auto contents = [](const QString& path)
+                    {
+                        QFile file(path);
+                        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+                    };
+                    const auto originalBytes = contents(target);
+                    const auto title = window.windowTitle();
+                    auto* timer = window.findChild<QTimer*>("SceneAutosave");
+                    Check(timer && QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection), "native recovery timer");
+                    QDirIterator copies(QDir(qEnvironmentVariable("CEE_USER_ROOT")).filePath("Recovery"),
+                        { QStringLiteral("*.lbp") }, QDir::Files, QDirIterator::Subdirectories);
+                    const auto recovered = copies.hasNext() ? contents(copies.next()) : QByteArray{};
+                    Check(!originalBytes.isEmpty() && !recovered.isEmpty() && recovered != originalBytes && !copies.hasNext() &&
+                        window.IsSceneDirty() && window.windowTitle() == title && contents(target) == originalBytes,
+                        "recovery writes a separate product and preserves the manual save point");
+                    // The Windows CRT opens without delete sharing. The temporary
+                    // product can be written, but the final replacement must fail.
+                    FILE* locked = nullptr;
+                    if (_wfopen_s(&locked, target.toStdWString().c_str(), L"rb") == 0)
+                    {
+                        QList<QMessageBox::StandardButton> answers;
+                        QTimer responder;
+                        AnswerDocumentDialogs(responder, answers);
+                        const bool failed = !window.SaveLevel();
+                        std::fclose(locked);
+                        Check(failed && contents(target) == originalBytes && window.IsSceneDirty() && window.windowTitle() == title,
+                            "blocked native commit preserves the original bytes and dirty state");
+                    }
+                    else
+                    {
+                        Check(false, "lock the disposable scene for a commit failure");
+                    }
+                    Check(window.SaveLevel() && !window.IsSceneDirty() && contents(target) == recovered,
+                        "manual save after unlocking writes the recovery values to the original path");
                     PropertyEditorEntityChangeNotificationBus::Event(second,
                         &PropertyEditorEntityChangeNotificationBus::Events::OnEntityComponentPropertyChanged, node->GetId());
                     Check(!window.IsSceneDirty(), "same values preserve save point");

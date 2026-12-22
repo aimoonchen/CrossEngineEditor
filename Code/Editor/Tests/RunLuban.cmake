@@ -46,3 +46,11 @@ file(SHA256 "${work}/scene.lbp" after)
 if(NOT after STREQUAL before)
     message(FATAL_ERROR "Read-only verification changed the scene in ${work}")
 endif()
+
+file(GLOB_RECURSE copies "${work}/user-Luban/Recovery/*.lbp")
+list(LENGTH copies count)
+if(NOT count EQUAL 1)
+    message(FATAL_ERROR "Expected one Luban recovery product in ${work}, found ${count}")
+endif()
+execute_process(COMMAND "${FIXTURE}" --verify "${copies}" "${work}/nodes.txt"
+    WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
