@@ -319,6 +319,8 @@ namespace CrossEngineEditor
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockConsole), QStringLiteral("Console"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 500,
                                       CreateEditorConsole, true, QString::fromLatin1(k_dockAssetBrowser) });
+        m_paneRegistry.RegisterPane({ "ConsoleVariablesDock", tr("Console Variables"), "Core", Qt::BottomDockWidgetArea,
+            505, CreateConsoleVariables, false, QString::fromLatin1(k_dockConsole) });
         m_paneRegistry.RegisterPane({ "ErrorReportDock", tr("Error Report"), "Core", Qt::BottomDockWidgetArea, 510,
             [this] { return CreateErrorReport(DockContent(k_dockConsole)); }, false, QString::fromLatin1(k_dockConsole) });
 

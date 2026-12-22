@@ -5,5 +5,6 @@ class QWidget;
 namespace CrossEngineEditor
 {
     QWidget* CreateEditorConsole();
+    QWidget* CreateConsoleVariables();
     QWidget* CreateErrorReport(QWidget* console);
 }

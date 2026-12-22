@@ -1457,6 +1457,25 @@ namespace CrossEngineEditor
                     key(Qt::Key_Down);
                     Check(command->text().isEmpty(), "history returns to draft");
                 }
+                {
+                    AZ::ConsoleDataWrapper<int, ConsoleThreadSafety<int>> variable(7, nullptr, "cee_edit_probe_variable",
+                        "Check console variable editing", AZ::ConsoleFunctorFlags::Null);
+                    window.OpenViewPane("ConsoleVariablesDock");
+                    auto* variables = window.DockContent("ConsoleVariablesDock");
+                    auto* search = variables ? variables->findChild<QLineEdit*>("ConsoleVariableFilter") : nullptr;
+                    auto* table = variables ? variables->findChild<QTableView*>("ConsoleVariablesTable") : nullptr;
+                    Check(table && search, "console variables pane");
+                    if (table && search)
+                    {
+                        search->setText("cee_edit_probe_variable");
+                        auto* model = table->model();
+                        Check(model->rowCount() == 1 && model->setData(model->index(0, 1), "19") && variable == 19,
+                            "filtered AZ console variable edit and readback");
+                    }
+                    window.GetPaneRegistry().Close("ConsoleVariablesDock");
+                    window.OpenViewPane("ConsoleVariablesDock");
+                    Check(window.DockContent("ConsoleVariablesDock"), "reopen console variables");
+                }
                 auto* reportAction = internal->GetAction("o3de.action.game.debugging.errorDialog");
                 reportAction->trigger();
                 auto* report = window.DockContent("ErrorReportDock");

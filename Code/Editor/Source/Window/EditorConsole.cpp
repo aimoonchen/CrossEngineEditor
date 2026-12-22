@@ -10,6 +10,10 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTableView>
+#include <QHeaderView>
+#include <QLabel>
+#include <QStandardItemModel>
+#include <QSortFilterProxyModel>
 #include <QVBoxLayout>
 
 namespace CrossEngineEditor
@@ -210,6 +214,100 @@ namespace CrossEngineEditor
         QObject::connect(console, &BaseLogPanel::TabsReset, console, defaults);
         AddFilter(host, layout);
         layout->addWidget(new CommandLine(console));
+        return host;
+    }
+
+    QWidget* CreateConsoleVariables()
+    {
+        auto* host = new QWidget;
+        auto* layout = new QVBoxLayout(host);
+        auto* filter = new QLineEdit(host);
+        filter->setObjectName("ConsoleVariableFilter");
+        filter->setPlaceholderText(QObject::tr("Search variables"));
+        filter->setClearButtonEnabled(true);
+        auto* refresh = new QPushButton(QObject::tr("Refresh"), host);
+        auto* search = new QHBoxLayout;
+        search->addWidget(filter);
+        search->addWidget(refresh);
+        layout->addLayout(search);
+        auto* view = new QTableView(host);
+        view->setObjectName("ConsoleVariablesTable");
+        view->setSelectionBehavior(QAbstractItemView::SelectRows);
+        view->verticalHeader()->hide();
+        view->horizontalHeader()->setStretchLastSection(true);
+        auto* model = new QStandardItemModel(0, 2, view);
+        model->setHorizontalHeaderLabels({ QObject::tr("Name"), QObject::tr("Value") });
+        auto* proxy = new QSortFilterProxyModel(view);
+        proxy->setSourceModel(model);
+        proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        proxy->setFilterKeyColumn(0);
+        view->setModel(proxy);
+        view->setSortingEnabled(true);
+        view->sortByColumn(0, Qt::AscendingOrder);
+        QObject::connect(filter, &QLineEdit::textChanged, proxy, &QSortFilterProxyModel::setFilterWildcard);
+        layout->addWidget(view);
+        auto* message = new QLabel(host);
+        message->setWordWrap(true);
+        message->setTextFormat(Qt::PlainText);
+        layout->addWidget(message);
+
+        auto reload = [model, message]
+        {
+            model->removeRows(0, model->rowCount());
+            auto* service = AZ::Interface<AZ::IConsole>::Get();
+            if (!service)
+            {
+                message->setText(QObject::tr("Console service unavailable."));
+                return;
+            }
+            using Flags = AZ::ConsoleFunctorFlags;
+            service->VisitRegisteredFunctors([model](AZ::ConsoleFunctorBase* variable)
+            {
+                AZ::CVarFixedString text;
+                if (variable->GetTypeId().IsNull() || (variable->GetFlags() & Flags::IsInvisible) != Flags::Null ||
+                    variable->GetValue(text) != AZ::GetValueResult::Success)
+                {
+                    return;
+                }
+                auto* name = new QStandardItem(QString::fromUtf8(variable->GetName()));
+                name->setEditable(false);
+                name->setToolTip(QString::fromUtf8(variable->GetDesc()));
+                auto* value = new QStandardItem(QString::fromUtf8(text.c_str()));
+                value->setEditable((variable->GetFlags() & (Flags::ReadOnly | Flags::IsCheat)) == Flags::Null);
+                model->appendRow({ name, value });
+            });
+            message->setText(QObject::tr("%1 console variables").arg(model->rowCount()));
+        };
+        QObject::connect(refresh, &QPushButton::clicked, host, reload);
+        QObject::connect(model, &QStandardItemModel::itemChanged, host, [model, message](QStandardItem* value)
+        {
+            if (value->column() != 1 || !value->isEditable())
+            {
+                return;
+            }
+            const auto name = model->item(value->row())->text().toUtf8();
+            auto* service = AZ::Interface<AZ::IConsole>::Get();
+            auto* variable = service ? service->FindCommand(name.constData()) : nullptr;
+            using Flags = AZ::ConsoleFunctorFlags;
+            if (!variable || variable->GetTypeId().IsNull() ||
+                (variable->GetFlags() & (Flags::ReadOnly | Flags::IsCheat)) != Flags::Null)
+            {
+                message->setText(QObject::tr("Variable unavailable. Refresh to reload the list."));
+                return;
+            }
+            const auto line = name + ' ' + value->text().toUtf8();
+            const auto result = service->PerformCommand(line.constData());
+            AZ::CVarFixedString current;
+            if (service->GetCvarValue(name.constData(), current) == AZ::GetValueResult::Success)
+            {
+                const QSignalBlocker block(model);
+                value->setText(QString::fromUtf8(current.c_str()));
+            }
+            message->setText(result ? QObject::tr("Current value of %1 is %2").arg(QString::fromUtf8(name), value->text())
+                                    : QString::fromUtf8(result.GetError().c_str()));
+        });
+        reload();
+        view->resizeColumnToContents(0);
         return host;
     }
 
