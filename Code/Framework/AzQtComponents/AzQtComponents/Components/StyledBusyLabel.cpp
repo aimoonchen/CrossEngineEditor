@@ -89,7 +89,8 @@ namespace AzQtComponents
 
     bool StyledBusyLabel::GetIsBusy() const
     {
-        return m_useNewWidget ? m_busyIcon->isVisible() : m_oldBusyIcon->movie()->state() == QMovie::Running;
+        // DrawTo is also used by delegates without ever showing a label window.
+        return m_isBusy;
     }
 
     void StyledBusyLabel::SetIsBusy(bool busy)

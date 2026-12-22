@@ -8,6 +8,7 @@
 #include <Application/CrossEngineEditorApplication.h>
 #include <Application/PrefabLevelIO.h>
 #include <Application/EditorPaths.h>
+#include <Application/CeeAssetBrowserService.h>
 #include <BackendAPI/IEntityMirror.h>
 #include <Application/EntityMirrorBridge.h>
 #include <Framework/EngineNodeComponent.h>
@@ -213,8 +214,16 @@ namespace CrossEngineEditor
             EngineSession::Finish();
             return;
         }
+        if (AzToolsFramework::AssetBrowser::AssetBrowserComponentRequestBus::HasHandlers())
+        {
+            qCritical("Another asset browser provider is already registered.");
+            m_backend->Shutdown();
+            m_backend.reset();
+            EngineSession::Finish();
+            return;
+        }
         AZ::Interface<IEngineBackend>::Register(m_backend.get());
-        EditorPaths::SetWorkingProject(QString::fromUtf8(initParams.m_projectPath.c_str()));
+        EditorPaths::SetWorkingProject(QString::fromUtf8(initParams.m_projectPath.c_str()), QString::fromUtf8(m_backendName.c_str()));
         qInfo("CrossEngineEditor engine=%s", m_backendName.c_str());
 
         // Bridge editor edits back to the engine object model and pull engine objects in
@@ -244,7 +253,8 @@ namespace CrossEngineEditor
             }
         }
 
-        m_mainWindow = new EditorMainWindow(m_mirrorBridge.get());
+        m_assetBrowser = AZStd::make_unique<CeeAssetBrowserService>(m_backend->GetAssetSource());
+        m_mainWindow = new EditorMainWindow(m_mirrorBridge.get(), *m_assetBrowser);
 
         // Wrap the main window like the native O3DE editor does (CryEdit.cpp:1537-1543). Without
         // the wrapper the window keeps the native Windows title bar: its light-theme color clashes
@@ -366,6 +376,7 @@ namespace CrossEngineEditor
         // Reset the wrapper, not the guest: the wrapper deletes the guest.
         m_mainWindowWrapper.reset();
         m_mainWindow = nullptr;
+        m_assetBrowser.reset();
 
         // The bridge holds bus connections keyed off the entity context; drop it before
         // the backend it forwards to is unregistered.
@@ -477,13 +488,11 @@ namespace CrossEngineEditor
             &AzToolsFramework::EditorEntityContextRequests::AddRequiredComponents, *entity);
     }
 
-    void CrossEngineEditorApplication::BrowseForAssets(AzToolsFramework::AssetBrowser::AssetSelectionModel& /*selection*/)
+    void CrossEngineEditorApplication::BrowseForAssets(AzToolsFramework::AssetBrowser::AssetSelectionModel& selection)
     {
-        // v1 opens the Asset Browser dock without consuming the selection model
-        // (no asset picking pipeline yet, rbfx_migration.md §2.8).
-        if (m_mainWindow)
+        if (m_assetBrowser)
         {
-            m_mainWindow->ShowAssetBrowser();
+            m_assetBrowser->PickAssets(selection, m_mainWindow);
         }
     }
 

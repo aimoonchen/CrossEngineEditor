@@ -12,7 +12,7 @@ namespace CrossEngineEditor::EditorPaths
     bool MigrateSettings(QSettings& legacy, QSettings& current, const QString& oldBin, const QString& root);
     QString UserRoot();
     QString Preferences();
-    void SetWorkingProject(const QString& project);
+    void SetWorkingProject(const QString& project, const QString& backend);
     QString MaterialDirectory();
     QString RecoveryFile(const QString& backend, const QString& project, const QString& document,
         const QString& untitledId, const QString& defaultSuffix);

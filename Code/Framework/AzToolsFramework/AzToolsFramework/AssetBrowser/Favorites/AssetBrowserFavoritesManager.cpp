@@ -9,6 +9,7 @@
 #include "AssetBrowserFavoritesManager.h"
 
 #include <AzCore/Utils/Utils.h>
+#include <AzCore/Settings/SettingsRegistry.h>
 #include <AzCore/Module/Environment.h>
 #include <AzCore/std/smart_ptr/make_shared.h>
 
@@ -193,6 +194,13 @@ namespace AzToolsFramework
 
         QString AssetBrowserFavoritesManager::GetProjectName()
         {
+            // Standalone hosts can open several workspaces under one framework project.
+            AZStd::string workspace;
+            if (auto* registry = AZ::SettingsRegistry::Get();
+                registry && registry->Get(workspace, "/O3DE/AssetBrowser/Favorites/Workspace") && !workspace.empty())
+            {
+                return QString::fromUtf8(workspace.c_str());
+            }
             AZ::SettingsRegistryInterface::FixedValueString projectName = AZ::Utils::GetProjectName();
             if (!projectName.empty())
             {
@@ -211,7 +219,14 @@ namespace AzToolsFramework
 
             m_favoriteEntriesCache.clear();
 
-            m_favorites.erase(m_favorites.begin(), m_favorites.end());
+            // Drop view indexes before deleting items which refer to the old tree.
+            AZStd::vector<AssetBrowserFavoriteItem*> previous;
+            previous.swap(m_favorites);
+            AssetBrowserFavoritesNotificationBus::Broadcast(&AssetBrowserFavoritesNotificationBus::Events::FavoritesChanged);
+            for (auto* item : previous)
+            {
+                delete item;
+            }
         }
 
         void AssetBrowserFavoritesManager::LoadFavorites()

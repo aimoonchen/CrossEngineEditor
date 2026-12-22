@@ -13,6 +13,8 @@ set(FILES
     Source/Application/PrefabLevelIO.h
     Source/Application/EditorPaths.h
     Source/Application/EditorPaths.cpp
+    Source/Application/CeeAssetBrowserService.h
+    Source/Application/CeeAssetBrowserService.cpp
     Source/BackendAPI/EngineSession.h
     Source/MaterialEditor/MaterialSchemas.qrc
     Source/Profiling/CrossEngineProfiler.h

@@ -22,6 +22,12 @@
 #include <AzToolsFramework/AssetBrowser/AssetBrowserModel.h>
 #include <AzToolsFramework/AssetBrowser/AssetSelectionModel.h>
 #include <AzToolsFramework/AssetBrowser/AssetPicker/AssetPickerDialog.h>
+#include <AzToolsFramework/AssetBrowser/Views/AssetBrowserTreeView.h>
+#include <MaterialEditor/Vendor/AtomToolsFramework/Inspector/PropertyWidgets/PropertyStringBrowseEditCtrl.h>
+#include <AzToolsFramework/UI/PropertyEditor/Model/AssetCompleterModel.h>
+#include <QAbstractProxyModel>
+#include <QPainter>
+#include <QToolButton>
 #include <AzToolsFramework/AssetBrowser/Entries/RootAssetBrowserEntry.h>
 #include <DockAreaWidget.h>
 #include <DockManager.h>
@@ -499,6 +505,47 @@ namespace CrossEngineEditor
                 }
             }
 
+            template<class Open, class Interact>
+            void DrivePicker(const char* subject, bool accept, Open open, Interact interact)
+            {
+                bool shown = false;
+                QTimer responder;
+                QObject::connect(&responder, &QTimer::timeout, [&]()
+                {
+                    // The active modal window can be a WindowDecorationWrapper.
+                    for (auto* widget : QApplication::allWidgets())
+                    {
+                        auto* dialog = qobject_cast<AssetPickerDialog*>(widget);
+                        if (!dialog || !dialog->isVisible())
+                        {
+                            continue;
+                        }
+                        responder.stop();
+                        shown = true;
+                        auto* tree = dialog->findChild<AssetBrowserTreeView*>();
+                        Check(tree && tree->model()->rowCount() == 3, "only three matching JSON files displayed");
+                        if (tree)
+                        {
+                            interact(*tree);
+                        }
+                        auto* box = dialog->findChild<QDialogButtonBox*>();
+                        auto* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+                        if (accept && ok && ok->isEnabled())
+                        {
+                            ok->click();
+                        }
+                        else
+                        {
+                            dialog->close();
+                        }
+                        return;
+                    }
+                });
+                responder.start(100);
+                open();
+                Check(shown, subject);
+            }
+
             void Picker(EditorMainWindow& window, const StartupEvents& events)
             {
                 auto* provider = AssetBrowserComponentRequestBus::FindFirstHandler();
@@ -507,56 +554,139 @@ namespace CrossEngineEditor
                 Check(model && model->GetRootEntry(), "GetAssetBrowserModel root");
                 Check(provider && provider->AreEntriesReady() && events.ready == 1, "AreEntriesReady / OnAssetBrowserComponentReady");
                 Check(busy && busy->GetIsBusy(), "GetStyledBusyLabel");
+                if (busy)
+                {
+                    QImage frame(24, 24, QImage::Format_ARGB32_Premultiplied);
+                    frame.fill(Qt::transparent);
+                    const auto empty = frame;
+                    QPainter painter(&frame);
+                    busy->DrawTo(&painter, QRectF(frame.rect()));
+                    painter.end();
+                    Check(frame != empty, "busy icon draws into a thumbnail without a top-level window");
+                }
                 const QString path = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("Picker project/sample.json");
-                auto selection = AssetSelectionModel::SourceAssetTypeSelection(QRegularExpression(QStringLiteral(R"(\.json$)")));
+                auto* tree = window.findChild<AssetBrowserTreeView*>();
+                auto* proxy = tree ? qobject_cast<QAbstractProxyModel*>(tree->model()) : nullptr;
+                Check(proxy && proxy->sourceModel() == model, "dock proxy uses application model");
+                auto* refresh = window.findChild<QToolButton*>("RefreshAssets");
+                auto* favorites = AssetBrowserFavoriteRequestBus::FindFirstHandler();
+                Check(refresh && favorites, "asset refresh and favorites");
+                AssetCompleterModel completer;
+                completer.RefreshAssetList();
+                Check(completer.rowCount() == 0, "source-only project has no product suggestions");
+                completer.SetFetchEntryType(AssetBrowserEntry::AssetEntryType::Source);
+                completer.RefreshAssetList();
+                Check(completer.rowCount() == 4 && !completer.GetAssetIdFromIndex(completer.index(0, 0)).IsValid(),
+                    "source suggestions have no product IDs");
+                int resets = 0;
+                QObject observer;
+                if (model)
+                {
+                    QObject::connect(model, &QAbstractItemModel::modelReset, &observer, [&]() { ++resets; });
+                }
+                // RegExpFilter requires a match spanning the entire display name.
+                auto selection = AssetSelectionModel::SourceAssetTypeSelection(QRegularExpression(QStringLiteral(R"(^.*\.json$)")));
                 selection.SetSelectedFilePath(path.toUtf8().constData());
                 for (const bool accept : { true, false })
                 {
-                    bool shown = false;
-                    QTimer responder;
-                    QObject::connect(&responder, &QTimer::timeout, [&]()
+                    DrivePicker(accept ? "PickAssets dialog" : "BrowseForAssets dialog", accept, [&]()
                     {
-                        for (auto* widget : QApplication::allWidgets())
+                        if (accept && provider)
                         {
-                            auto* dialog = qobject_cast<AssetPickerDialog*>(widget);
-                            if (!dialog || !dialog->isVisible())
-                            {
-                                continue;
-                            }
-                            shown = true;
-                            auto* box = dialog->findChild<QDialogButtonBox*>();
-                            auto* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
-                            if (accept && ok && ok->isEnabled())
-                            {
-                                ok->click();
-                            }
-                            else
-                            {
-                                dialog->close();
-                            }
-                            return;
+                            provider->PickAssets(selection, &window);
+                        }
+                        else
+                        {
+                            EditorRequests::Bus::Broadcast(&EditorRequests::BrowseForAssets, selection);
+                        }
+                    }, [&](AssetBrowserTreeView& pickerTree)
+                    {
+                        auto* filter = qobject_cast<QAbstractProxyModel*>(pickerTree.model());
+                        Check(filter && filter->sourceModel() == model, "picker shares application model");
+                        Check(pickerTree.selectionMode() == QAbstractItemView::SingleSelection, "single selection mode");
+                        if (accept && refresh)
+                        {
+                            const auto image = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("picker.png");
+                            Check(pickerTree.window()->grab().save(image), "picker screenshot");
+                            QFile added(QFileInfo(path).dir().filePath("new.txt"));
+                            Check(added.open(QFile::WriteOnly), "new file during picker");
+                            added.close();
+                            refresh->click();
+                            refresh->click();
+                            Check(resets == 0, "picker defers refresh");
                         }
                     });
-                    responder.start(100);
-                    if (accept && provider)
-                    {
-                        provider->PickAssets(selection, &window);
-                    }
-                    else
-                    {
-                        EditorRequests::Bus::Broadcast(&EditorRequests::BrowseForAssets, selection);
-                    }
-                    Check(shown, accept ? "PickAssets dialog" : "BrowseForAssets dialog");
                     if (accept)
                     {
                         const auto* entry = selection.GetResult();
                         Check(selection.GetResults().size() == 1 && entry &&
                             QFileInfo(QString::fromUtf8(entry->GetFullPath().c_str())) == QFileInfo(path), "picker returned sample.json");
+                        Check(!resets, "selection survives until caller reads it");
+                        if (entry && favorites)
+                        {
+                            favorites->AddFavoriteAsset(entry);
+                        }
+                        selection.GetResults().clear();
+                        QApplication::processEvents();
+                        Check(resets == 1 && events.ready == 1 && provider && provider->GetAssetBrowserModel() == model,
+                            "one queued reset, no second ready signal");
+                        Check(completer.rowCount() == 5, "source suggestions reloaded after reset");
+                        if (tree && favorites)
+                        {
+                            tree->SelectFileAtPath(path.toUtf8().constData());
+                            const auto selected = tree->GetSelectedAssets();
+                            Check(selected.size() == 1 && favorites->GetIsFavoriteAsset(selected.front()),
+                                "favorite resolves to current tree entry");
+                            selection.GetResults() = selected; // A subsequent cancellation must clear this live result.
+                        }
                     }
                     else
                     {
                         Check(selection.GetResults().empty(), "cancel clears prior selection");
                     }
+                }
+                selection.SetMultiselect(true);
+                DrivePicker("multiple file picker", true, [&]()
+                {
+                    EditorRequests::Bus::Broadcast(&EditorRequests::BrowseForAssets, selection);
+                }, [&](AssetBrowserTreeView& pickerTree)
+                {
+                    Check(pickerTree.selectionMode() == QAbstractItemView::ExtendedSelection, "multiple selection mode");
+                    pickerTree.selectAll();
+                });
+                Check(selection.GetResults().size() == 3, "multiple selection returns all filtered files");
+                qInfo("Asset picker resets=%d, ready=%d, selected=%d, source suggestions=%d",
+                    resets, events.ready, int(selection.GetResults().size()), completer.rowCount());
+                TestMaterialPicker(path, window);
+            }
+
+            void TestMaterialPicker(const QString& path, EditorMainWindow& window)
+            {
+                PropertyStringFilePathCtrl field(&window);
+                AZ::AttributeData<AZStd::string> extension(AZStd::string("json"));
+                PropertyAttributeReader reader(nullptr, &extension);
+                field.ConsumeAttribute(AZ_CRC_CE("Extensions"), &reader);
+                for (bool accept : { true, false })
+                {
+                    DrivePicker("material file picker", accept, [&]() { field.EditValue(); }, [&](AssetBrowserTreeView& tree)
+                    {
+                        if (accept)
+                        {
+                            tree.SelectFileAtPath(path.toUtf8().constData());
+                        }
+                        const auto selected = tree.GetSelectedAssets();
+                        Check(selected.size() == 1 && selected.front()->GetName() == "sample.json",
+                            "material file selection or preselection");
+                        if (!accept)
+                        {
+                            const auto other = QFileInfo(path).dir().filePath("alpha.json");
+                            tree.SelectFileAtPath(other.toUtf8().constData());
+                            const auto changed = tree.GetSelectedAssets();
+                            Check(changed.size() == 1 && changed.front()->GetName() == "alpha.json", "change before cancel");
+                        }
+                    });
+                    Check(QFileInfo(QString::fromUtf8(GetPathWithoutAlias(field.GetValue()).c_str())) == QFileInfo(path),
+                        accept ? "material field accepted path" : "cancel preserves material field");
                 }
             }
 

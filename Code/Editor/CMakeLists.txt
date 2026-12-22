@@ -160,7 +160,9 @@ if(CEE_HAVE_TRACY)
     endif()
 endif()
 
-set_source_files_properties(Source/Application/CrossEngineEditorApplication.cpp
+set_source_files_properties(
+    Source/Application/CrossEngineEditorApplication.cpp
+    Source/Application/CeeAssetBrowserService.cpp
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 option(CEE_ENABLE_DOCUMENT_TESTS "Include the opt-in null backend document smoke test" OFF)

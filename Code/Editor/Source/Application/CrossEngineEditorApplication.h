@@ -36,6 +36,7 @@ namespace CrossEngineEditor
     class CeeMaterialPreviewPanel;
     class EditorMainWindow;
     class EntityMirrorBridge;
+    class CeeAssetBrowserService;
     class IEngineBackend;
 
     //! Material document system tool id (material_migration.md §6.3).
@@ -119,6 +120,7 @@ namespace CrossEngineEditor
         EditorMainWindow* m_mainWindow = nullptr;
 
         AZStd::unique_ptr<IEngineBackend> m_backend;
+        AZStd::unique_ptr<CeeAssetBrowserService> m_assetBrowser;
         AZStd::unique_ptr<EntityMirrorBridge> m_mirrorBridge;
 
         //! ActionManager bootstrap (editor_polish.md P0-4): registers the action context,

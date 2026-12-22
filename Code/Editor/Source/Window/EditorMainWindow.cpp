@@ -132,7 +132,7 @@ namespace CrossEngineEditor
     // Material document type id for the document system (material_migration.md §6.3).
     // NOTE: The canonical definition lives in CrossEngineEditorApplication.h as k_ceeMaterialToolId.
 
-    EditorMainWindow::EditorMainWindow(EntityMirrorBridge* mirrorBridge, QWidget* parent)
+    EditorMainWindow::EditorMainWindow(EntityMirrorBridge* mirrorBridge, CeeAssetBrowserService& assets, QWidget* parent)
         : AzQtComponents::DockMainWindow(parent)
         , m_mirrorBridge(mirrorBridge)
     {
@@ -161,7 +161,7 @@ namespace CrossEngineEditor
         m_preferences->Load();
         AzToolsFramework::SetHelpersVisible(m_preferences->m_showViewportHelpers);
 
-        BuildDockPanels();
+        BuildDockPanels(assets);
         EnsureMaterialPreviewPanel();
 
         // Connect to document notifications so the inspector knows which document is active.
@@ -210,7 +210,7 @@ namespace CrossEngineEditor
 
     // ------------------------------------------------------------------ panels
 
-    void EditorMainWindow::BuildDockPanels()
+    void EditorMainWindow::BuildDockPanels(CeeAssetBrowserService& assets)
     {
         // Engine-agnostic viewport surface (Plan §B2). Since P1-18 the gizmo controls live in a
         // header bar strip attached to the viewport instead of a main-window toolbar.
@@ -265,12 +265,9 @@ namespace CrossEngineEditor
                                       } });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockAssetBrowser), QStringLiteral("Asset Browser"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 400,
-                                      [this, backend]
+                                      [this, &assets]
                                       {
-                                          // backend is never null here: StartCommon registers it
-                                          // before this window is constructed (no fallback path
-                                          // to miscast - review round 1, R4).
-                                          return new CeeAssetBrowserPanel(&backend->GetAssetSource(), m_mirrorBridge, this);
+                                          return new CeeAssetBrowserPanel(assets, m_mirrorBridge, this);
                                       } });
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockConsole), QStringLiteral("Console"),
                                       QStringLiteral("Core"), Qt::BottomDockWidgetArea, 500,

@@ -60,13 +60,15 @@ namespace CrossEngineEditor::EditorPaths
         return QDir(UserRoot()).filePath("cee_preferences.setreg");
     }
 
-    void SetWorkingProject(const QString& project)
+    void SetWorkingProject(const QString& project, const QString& backend)
     {
         // Retain the backend's own VFS input. Publish a filesystem root only
         // when the explicitly supplied project resolves to a directory.
         const QFileInfo info(project);
         const QString path = !project.isEmpty() && info.isDir() ? info.canonicalFilePath() : QString{};
         AZ::SettingsRegistry::Get()->Set(ProjectKey, path.toUtf8().constData());
+        const QString workspace = Key(backend + "/" + Identity(project));
+        AZ::SettingsRegistry::Get()->Set("/O3DE/AssetBrowser/Favorites/Workspace", workspace.toUtf8().constData());
     }
 
     QString MaterialDirectory()

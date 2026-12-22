@@ -56,6 +56,7 @@ namespace CrossEngineEditor
     class CeePreferences;
     class EditorViewportWidget;
     class EntityMirrorBridge;
+    class CeeAssetBrowserService;
 
     //! Single editor viewport id shared by the viewport widget and the interaction system.
     inline constexpr AzFramework::ViewportId k_viewportId = 0;
@@ -78,10 +79,10 @@ namespace CrossEngineEditor
     public:
         //! The mirror bridge is the shell's engine <-> editor object sync (used by the
         //! create/delete UI to trigger full re-mirroring after engine-side object changes).
-        explicit EditorMainWindow(EntityMirrorBridge* mirrorBridge, QWidget* parent = nullptr);
+        explicit EditorMainWindow(EntityMirrorBridge* mirrorBridge, CeeAssetBrowserService& assets, QWidget* parent = nullptr);
         ~EditorMainWindow() override;
 
-        //! Bring a pane to the front (BrowseForAssets wiring and the Tools menu both land here).
+        //! Bring the requested tool pane to the front.
         void OpenViewPane(const QString& paneName);
         //! Legacy alias for the Asset Browser pane (rbfx_migration.md §2.8).
         void ShowAssetBrowser();
@@ -200,7 +201,7 @@ namespace CrossEngineEditor
         void OnTransformModeCombined();
 
     private:
-        void BuildDockPanels();
+        void BuildDockPanels(CeeAssetBrowserService& assets);
         void BuildStatusBar();
 
         //! Gizmo control cluster attached to the viewport (editor_polish.md P1-18 / S1): a

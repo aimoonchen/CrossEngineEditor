@@ -27,6 +27,7 @@ namespace AzToolsFramework
         m_assetBrowserFilterModel = AZStd::unique_ptr<AssetBrowserFilterModel>(aznew AssetBrowserFilterModel(this));
         m_assetBrowserFilterModel->setSourceModel(assetBrowserModel);
         m_assetBrowserFilterModel->sort(0, Qt::DescendingOrder);
+        connect(m_assetBrowserFilterModel.get(), &QAbstractItemModel::modelReset, this, &AssetCompleterModel::RefreshAssetList);
     }
 
     AssetCompleterModel::~AssetCompleterModel()
@@ -68,8 +69,6 @@ namespace AzToolsFramework
         FetchResources(QModelIndex());
 
         endResetModel();
-
-        emit dataChanged(index(0, 0), index(rowCount(), columnCount()));
     }
 
     void AssetCompleterModel::SearchStringHighlight(const QString& searchString)
@@ -144,13 +143,18 @@ namespace AzToolsFramework
             QModelIndex childIndex = m_assetBrowserFilterModel->index(i, 0, index);
             AssetBrowserEntry* childEntry = GetAssetEntry(m_assetBrowserFilterModel->mapToSource(childIndex));
 
+            if (!childEntry)
+            {
+                continue;
+            }
             if (childEntry->GetEntryType() == m_entryType)
             {
-                ProductAssetBrowserEntry* productEntry = static_cast<ProductAssetBrowserEntry*>(childEntry);
-                AZStd::string assetName;
-                AzFramework::StringFunc::Path::GetFileName(productEntry->GetFullPath().c_str(), assetName);
-                m_assets.push_back({ productEntry->GetName(), productEntry->GetFullPath(), productEntry->GetAssetId()
-                });
+                AZ::Data::AssetId productId;
+                if (m_entryType == AssetBrowserEntry::AssetEntryType::Product)
+                {
+                    productId = static_cast<ProductAssetBrowserEntry*>(childEntry)->GetAssetId();
+                }
+                m_assets.push_back({ childEntry->GetName(), childEntry->GetFullPath(), productId });
             }
 
             if (childEntry->GetChildCount() > 0) 

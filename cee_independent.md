@@ -29,9 +29,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
 | 最近核对 | 2026-12-22，`main` 和 `baseline-independent` 均为 `b7c2447`，实施分支 `feature/sandbox-parity`。本地保留 0.2 的原构建、SDK、预设与用户设置备份 |
-| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查。第 6.1 节通过，常规 CTest 5/5 |
-| 进行中与下一步 | A3 第 1 步。从 `C/Window/CeeAssetBrowserPanel.*` 将建树、图标与模型移到 `C/Application`，在创建面板前提供请求处理器。A3–A6 反例仍保留。A2 浮窗、拖靠、自动隐藏和混合 DPI 留到 A4 对照 |
-| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A2/` 和 `build/sandbox-native/evidence/A1/`、`A2/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
+| 已验收任务 | 0.2、A0（`4efd2bb`）、A1 的 Null 宿主与路径（`b165848`）、A2 首批资源和样式自动检查（`8c4a1de`）、A3 共享模型与原版选择器自动检查。第 6.1 节通过，常规 CTest 6/6 |
+| 进行中与下一步 | A4 初始化顺序。先在 `C/Application/CrossEngineEditorApplication.cpp` 和 `C/Window/EditorMainWindow.*` 将面板创建和布局恢复移到主窗赋值后，接通三次通知与 `ViewPaneRegistry`。测试面板通过后做 A3 第 4 步和 A2 的 ADS 交互验收。A4–A6 反例仍保留 |
+| 验证证据与阻塞 | `build/sandbox-null/evidence/A0/` 至 `A3/` 和 `build/sandbox-native/evidence/A1/` 至 `A3/`，详见 6.3。原生配置只做了选定源文件编译，未链接或运行原生编辑器 |
 
 ### 0.2 首次实施先保存现状
 
@@ -351,6 +351,13 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**A3 共享模型与选择器**　2026-12-22 按 6.1 增量构建。应用在创建主窗前注册唯一的 `C/Application/CeeAssetBrowserService`，保留一个根条目和模型。面板、选择器和属性自动补全共用后端文件树。原版选择器使用路径到文件条目的两张缓存表，编号只在本轮刷新中有效。收藏以规范工作项目和后端分组，按路径重建。未启用 AssetDatabase 或伪造产品 ID。
+
+- `build/sandbox-null/evidence/A3/` 下 `multi.log`、`ctest.log`、`guard.log` 和 `portable.log` 均通过。执行 `ctest --test-dir build/sandbox-null -C profile -R '^sandbox_A3$' --output-on-failure --no-tests=error` 可单独复测。只读搬迁也运行选择器。复核旧注册表导出内容与 A0 启动前一致。原生配置用 A1 的命令分别编译 `CrossEngineEditorApplication.cpp` 和 `CeeAssetBrowserService.cpp`，9 个工程的依赖检查通过。
+- `sandbox_A3.log` 与 `picker.png` 记录了三份 JSON 预选中间项、排除 TXT、多选三项、关闭清除结果和材质 `PropertyStringFilePathCtrl` 回填及取消。选择器内两次刷新合并到调用方读完结果后的一次模型重置，就绪通知仅一次，收藏重定位成功，源文件建议从 4 条变为 5 条，产品建议为 0。另以两个项目共用一份临时设置启动两次，`favorites.log` 记录两个不同的收藏分组。无本地设置提供方时，树视图只在内存保存快照。
+- 初次构建暴露了材质工具缺少 BehaviorContext 头文件的问题，已显式包含并单独编译新服务。早期测试的后缀表达式不满足 `RegExpFilter` 全名匹配，离屏忙碌图标依赖窗口可见性，材质测试等待装饰窗口超时。修复后验证完整文件名、实际绘制和装饰窗口内的对话框。
+- 仍使用过渡资产面板，保留旧树视图开关。原版多窗口、列表、表格、缩略图、搜索与展开状态跨重启、带真实产品的属性选择、浮动停靠和混合 DPI 未验收。主窗和选择器截图左上角的标题均有省略，A4 时核对。按 `RunDocuments.cmake` 单独重跑 A4–A6，仍有 6、10、1 个预期失败，见对应 `sandbox_A*.log`。
 
 **A2 首批资源与样式**　2026-12-22 从原版补齐 169 项，原文件未覆盖。按第 2 节再次预检为 0。另复制原版单行 `EditorCryEdit.rc`。按 6.1 增量构建和回归，增加常规 `sandbox_A2`，搬迁副本也执行该测试。日志和截图在 `build/sandbox-null/evidence/A2/`。原生配置按 A1 的命令重编应用源文件并重跑依赖检查，见 `build/sandbox-native/evidence/A2/`。
 

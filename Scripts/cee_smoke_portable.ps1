@@ -51,7 +51,9 @@ try {
     if ($LASTEXITCODE) { throw "Deployment failed. See $stage\documents.log" }
     & $cmake "-DPROBE=$probe" "-DBIN=$bin" -DSTAGE=A2 -P $runner
     if ($LASTEXITCODE) { throw "Resource checks failed. See $stage\sandbox_A2.log" }
-    Write-Host "PASS relocated Null host and documents in $bin"
+    & $cmake "-DPROBE=$probe" "-DBIN=$bin" -DSTAGE=A3 -P $runner
+    if ($LASTEXITCODE) { throw "Picker checks failed. See $stage\sandbox_A3.log" }
+    Write-Host "PASS relocated Null host, documents, resources and asset picker in $bin"
 } finally {
     Pop-Location
     $env:Path = $oldPath

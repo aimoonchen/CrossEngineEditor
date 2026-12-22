@@ -15,6 +15,7 @@
 #include <AzCore/Serialization/SerializeContext.h>
 #include <AzCore/Component/ComponentApplicationBus.h>
 #include <AzCore/UserSettings/UserSettings.h>
+#include <AzCore/UserSettings/UserSettingsProvider.h>
 
 namespace AzToolsFramework
 {
@@ -382,7 +383,11 @@ namespace AzToolsFramework
 
     QTreeViewStateSaver::QTreeViewStateSaver(AZ::u32 storageID, QObject* pParent)
         : QObject(pParent)
-        , m_data(AZ::UserSettings::CreateFind<QTreeViewStateSaverData>(storageID, AZ::UserSettings::CT_LOCAL))
+        // Hosts with only a global settings provider keep this view's snapshot
+        // in memory. Unrelated projects must not share local tree state.
+        , m_data(AZ::UserSettingsBus::GetNumOfEventHandlers(AZ::UserSettings::CT_LOCAL)
+              ? AZ::UserSettings::CreateFind<QTreeViewStateSaverData>(storageID, AZ::UserSettings::CT_LOCAL)
+              : AZStd::intrusive_ptr<QTreeViewStateSaverData>(aznew QTreeViewStateSaverData))
     {
     }
 
