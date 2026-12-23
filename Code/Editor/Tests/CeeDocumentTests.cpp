@@ -1310,6 +1310,11 @@ namespace CrossEngineEditor
                         auto* tree = dialog->findChild<AssetBrowserTreeView*>();
                         auto* search = dialog->findChild<QLineEdit*>("textSearch");
                         Check(search && dialog->window()->focusWidget() == search, "picker starts with search focus");
+                        // Hidden desktops need not activate a modal top-level.
+                        // Activate only the window, leaving its chosen focus child intact.
+                        QApplication::setActiveWindow(dialog->window());
+                        Check(search && search->hasFocus() && QApplication::focusWidget() == search,
+                            "active picker delivers keyboard focus to its search field");
                         Check(tree && tree->model()->rowCount() == 3, "only three matching JSON files displayed");
                         if (tree)
                         {
@@ -1317,6 +1322,12 @@ namespace CrossEngineEditor
                         }
                         auto* box = dialog->findChild<QDialogButtonBox*>();
                         auto* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+                        if (!accept && search && search->hasFocus())
+                        {
+                            QKeyEvent key(QEvent::KeyPress, Qt::Key_S, Qt::NoModifier, "s");
+                            QApplication::sendEvent(QApplication::focusWidget(), &key);
+                            Check(search->text() == "s", "first key filters without clicking the search box");
+                        }
                         if (accept && ok && ok->isEnabled())
                         {
                             ok->click();

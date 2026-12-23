@@ -296,6 +296,11 @@ namespace CrossEngineEditor
             // first keystroke filter the picker, as in the Sandbox dialog.
             if (auto* search = picker.findChild<QLineEdit*>("textSearch"))
             {
+                // Qt 6 paints the stylesheet border before the AzQtComponents
+                // focus fill. Keep the picker at the Sandbox 18 px height.
+                search->setStyleSheet(QStringLiteral(
+                    "QLineEdit#textSearch { border: 1px solid transparent; border-radius: 2px; }"
+                    "QLineEdit#textSearch:focus { background-color: #ffffff; color: #333333; }"));
                 // The window decoration is installed during show. Its focus
                 // chain can displace a request made before exec().
                 QTimer::singleShot(0, search, [search] { search->setFocus(Qt::OtherFocusReason); });
