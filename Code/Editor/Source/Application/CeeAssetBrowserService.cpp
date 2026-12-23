@@ -296,7 +296,9 @@ namespace CrossEngineEditor
             // first keystroke filter the picker, as in the Sandbox dialog.
             if (auto* search = picker.findChild<QLineEdit*>("textSearch"))
             {
-                search->setFocus(Qt::OtherFocusReason);
+                // The window decoration is installed during show. Its focus
+                // chain can displace a request made before exec().
+                QTimer::singleShot(0, search, [search] { search->setFocus(Qt::OtherFocusReason); });
             }
             if (picker.exec() != QDialog::Accepted)
             {

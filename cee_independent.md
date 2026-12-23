@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，仓库 G:/CrossEngineEditor，main 与 baseline-independent 均为 b7c2447，实施分支 feature/sandbox-parity 从干净的 247c160 续做。忽略规则、Qt 6.11.1、VS 18 和两套增量缓存已核对，原生程序哈希与 round3 一致。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，F6 5de90dd，F2 宽度 a096101。F3 已完整复跑改名换父与保存后撤销删除，人工第三份副本缺节点的触发命令未确认。继续 F2 细节、F4、F8。 |
+| 进行中与下一步 | 2026-12-23，F6 5de90dd，F3 127307b，F2 已复测宽度、工具栏、搜索和浮窗。继续材质、对照归档、F4、F8。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | 两套构建树 evidence/M1/round4，保留 round2 和 round3。命令与结果见 6.3 及验收报告。用 git log --oneline 247c160..HEAD 查本轮提交。 |
 
@@ -373,6 +373,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 宿主与浮窗**　2026-12-23。保留上游 Editor.qss，单独为 CEE 主窗三条工具栏补 2 像素分界线，状态栏分隔后端和选择，长项目路径中间省略，移除速度框末尾多余分隔。资产选择器显示后将焦点交给搜索框。round4/F2-shell-{100,150,200,mixed}，四次 RunDocuments A2 首启、A2 同目录重启、A3、RunGodot 创建重开均通过，见 F2-shell-run.log、F2-shell-dimensions.txt。两屏系统 150% / 200%，单倍率组 Qt 进程设 1.5;1.5 后乘 2/3、1、4/3，混合组 1;2。单次 setGeometry 跨系统 DPI 的旧测试会带入源屏边框，实得 398 × 493，改为先移到目标屏再设定尺寸，每次和重启均断言 400 × 500。程序几何对照与 F6 系统拖动分开。搜索框的窗口焦点目标通过，隐藏桌面截图仍为灰底。
 
 **F3 连续换父和撤销**　2026-12-23。人工仅 Luban。round4/Manual 首份副本原生读回保留三节点，第二次用户作废，Manual3 只剩 Scene 和 Parent，见 state.png、editor.err、node-missing.lbp 和 observed.txt，记录缺少触发命令。保留该文件，将第一份副本另存至 Manual3/restored/scene.lbp，LubanRuntimeTests --verify 读回 Parent 下的 Manual。按用户要求后续不重复人工操作。改名时禁用场景剪切和删除，撤销和重做提示实际命令，记录结构操作及回放。原生 profile 以 SystemInput.py --stage Reparent --fixture build/sandbox-native/evidence/M1/round3/Manual/Luban --switch-desktop 复跑，见 round4/F3-focus。隔离桌面 SendInput 操作 F2、全选、Delete、撤销文本、Esc、重新改名、拖到 Scene、直接 Ctrl+Z、工具栏 Redo、Edit 菜单 Undo。检查每步名称、父级、持久键、选中及可见性和原生快照。另做删除、保存、Ctrl+Z、保存并在进程外逐字段核对。主动删除的副本 F06C2D3F… 与人工缺节点文件完全相同，撤销后 07A5B4C9… 与三节点样本相同，不能据此推定历史操作。288 帧，0 违规。F3-focus-tests.log 中 A5、Luban、Godot 及各自的 Windows 消息用例、独占站剪贴板 7/7。
 

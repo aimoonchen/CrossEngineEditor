@@ -74,6 +74,7 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QIcon>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
 #include <QTimer>
 AZ_POP_DISABLE_WARNING
 
@@ -281,6 +282,11 @@ namespace CrossEngineEditor
         if (!AzQtComponents::StyleManager::setStyleSheet(m_mainWindow, QStringLiteral("style:Editor.qss")))
         {
             qWarning("Cannot load the Sandbox main window style.");
+        }
+        QFile shellRules(QStringLiteral(":/CrossEngineEditor/CeeMainWindow.qss"));
+        if (shellRules.open(QFile::ReadOnly))
+        {
+            m_mainWindow->setStyleSheet(m_mainWindow->styleSheet() + QString::fromUtf8(shellRules.readAll()));
         }
         AzToolsFramework::EditorWindowRequestBus::Handler::BusConnect();
 

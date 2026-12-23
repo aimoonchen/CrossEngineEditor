@@ -39,6 +39,7 @@ namespace AzToolsFramework
 
 namespace AzQtComponents
 {
+    class ElidingLabel;
     enum class ToastType : int;
 }
 
@@ -299,7 +300,7 @@ namespace CrossEngineEditor
 
         //! Status bar cells (P1-17): project path / backend name.
         QLabel* m_statusSelection = nullptr;
-        QLabel* m_statusProject = nullptr;
+        AzQtComponents::ElidingLabel* m_statusProject = nullptr;
         QLabel* m_statusBackend = nullptr;
 
         //! Main toolbar (P1-16), built from registered actions in OnActionManagerReady.

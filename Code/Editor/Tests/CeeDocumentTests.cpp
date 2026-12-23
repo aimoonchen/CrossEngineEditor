@@ -989,12 +989,17 @@ namespace CrossEngineEditor
                 {
                     inspector->setFloating();
                     auto* screen = QGuiApplication::screens().last();
-                    inspector->window()->setGeometry(QRect(screen->availableGeometry().center() - QPoint(200, 250), QSize(400, 500)));
+                    const QRect target(screen->availableGeometry().center() - QPoint(200, 250), QSize(400, 500));
+                    // Match a move followed by a resize. A single cross-screen
+                    // setGeometry computes its frame using the old Windows DPI.
+                    inspector->window()->move(target.topLeft());
+                    inspector->window()->setGeometry(target);
                 }
                 QEventLoop loop;
                 QTimer::singleShot(500, &loop, &QEventLoop::quit);
                 loop.exec();
                 auto* floating = inspector->window();
+                Check(floating->size() == QSize(400, 500), "retain the requested Inspector client size");
                 qInfo("Inspector %s DPR %.2f", qPrintable(floating->screen()->name()), floating->devicePixelRatioF());
                 const auto frame = floating->frameGeometry();
                 const auto visible = frame.intersected(floating->screen()->availableGeometry());
@@ -1262,6 +1267,8 @@ namespace CrossEngineEditor
                         responder.stop();
                         shown = true;
                         auto* tree = dialog->findChild<AssetBrowserTreeView*>();
+                        auto* search = dialog->findChild<QLineEdit*>("textSearch");
+                        Check(search && dialog->window()->focusWidget() == search, "picker starts with search focus");
                         Check(tree && tree->model()->rowCount() == 3, "only three matching JSON files displayed");
                         if (tree)
                         {

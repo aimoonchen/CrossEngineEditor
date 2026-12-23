@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: Apache-2.0 OR MIT */
+/* Editor.qss addresses the Sandbox EditorWindow class. Apply its border
+   to the shell toolbars only, leaving embedded pane toolbars alone. */
+#MainWindow QToolBar#MainToolBar, #MainWindow QToolBar#ToolsToolBar,
+#MainWindow QToolBar#PlayControlsToolBar {
+    border-bottom: 2px solid #111111;
+}
+QStatusBar#CeeStatusBar {
+    border-top: 2px solid #111111;
+}
+#CeeStatusBar QLabel#ActiveBackend, #CeeStatusBar QLabel#SceneSelectionCount {
+    border-left: 1px solid #686868;
+    padding: 0 6px;
+}

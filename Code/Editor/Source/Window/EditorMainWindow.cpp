@@ -70,6 +70,7 @@
 
 #include <AzQtComponents/Components/ToastNotificationConfiguration.h>
 #include <AzQtComponents/Components/Widgets/FileDialog.h>
+#include <AzQtComponents/Components/Widgets/ElidingLabel.h>
 #include <AzQtComponents/Components/Widgets/SegmentBar.h>
 
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
@@ -715,7 +716,6 @@ namespace CrossEngineEditor
         });
         speed->setValue(QSettings().value("Viewport/CameraSpeed", 5.0).toDouble());
         bar->addWidget(speed);
-        bar->addSeparator();
 
         // The shared snap actions are registered after viewport initialization.
         return bar;
@@ -727,10 +727,13 @@ namespace CrossEngineEditor
         QStatusBar* status = statusBar();
         status->setObjectName(QStringLiteral("CeeStatusBar"));
         status->setFixedHeight(29);
-        m_statusProject = new QLabel(status);
+        m_statusProject = new AzQtComponents::ElidingLabel(status);
+        m_statusProject->setObjectName("ProjectPath");
+        m_statusProject->setElideMode(Qt::ElideMiddle);
         m_statusProject->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         m_statusProject->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_statusBackend = new QLabel(QStringLiteral("-"), status);
+        m_statusBackend->setObjectName("ActiveBackend");
         m_statusSelection = new QLabel(status);
         m_statusSelection->setObjectName("SceneSelectionCount");
         UpdateSelectionStatus();
