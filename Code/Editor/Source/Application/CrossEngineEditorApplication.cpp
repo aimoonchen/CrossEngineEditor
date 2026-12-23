@@ -503,7 +503,7 @@ namespace CrossEngineEditor
             choice = "filament";
         }
 #if defined(CEE_HAVE_LUBAN)
-        if (choice == "luban")
+        if (!key || choice == "luban")
         {
             m_backendName = "luban";
             return AZStd::make_unique<LubanBackend>();
@@ -534,7 +534,7 @@ namespace CrossEngineEditor
 #if defined(CEE_HAVE_DILIGENT)
         if (choice == "diligent" || choice.empty())
         {
-            // Diligent is the default "no-engine" demo backend when nothing is requested.
+            // Standalone demo builds without Luban retain their default.
             m_backendName = "diligent";
             return AZStd::make_unique<DiligentBackend>();
         }

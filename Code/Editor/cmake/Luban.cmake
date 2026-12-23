@@ -1,5 +1,5 @@
 # Luban and rbfx both vendor Diligent. Keep their headers, static libraries and
-# process globals in different link units. Only --engine=luban loads this DLL.
+# process globals in different link units. Only the Luban backend loads this DLL.
 set(CEE_LUBAN_ROOT "$ENV{CEE_LUBAN_ROOT}" CACHE PATH "Luban source tree")
 set(CEE_LUBAN_PREBUILT "${CEE_LUBAN_ROOT}/build/windows-ninja" CACHE PATH "Matching Luban Ninja Multi-Config build")
 set(_luban_default OFF)

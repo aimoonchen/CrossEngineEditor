@@ -29,12 +29,12 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
-| 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`。里程碑一后从 `ae56d21` 核对交接记录、原生构建缓存和源码目录。Qt 6.11.1、VS 18 x64。旧树 `G:/o3de` 只读。Luban 头快照和引擎工作树版本不同，详见 0.4。 |
+| 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`，进入时 `67505d6` 干净，两枚基线标签正常。Qt 6.11.1、VS 18 x64。只读核对 `G:/o3de`、Qt、`I:/luban`。旧 SDK 与引擎版本不同。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 里程碑一 A7、B4 已通过，基线 `66d7a5e`，本地标签 `milestone-1-sandbox-parity`。M2-1 待实施。先在 [启动冒烟脚本](Scripts/cee_smoke_luban.ps1) 增加无参数和仅指定工程、场景的用例，记录当前结果。再改 [启动工厂](Code/Editor/Source/Application/CrossEngineEditorApplication.cpp) 的 `CreateBackendFromCommandLine()`，按 5.2 验证默认启动 Luban。 |
+| 进行中与下一步 | 里程碑一 `66d7a5e` 保留。M2-1 已通过。M2-2 已在 CEE 内重建 `7a0562f`，新树 `build/m2-native`。先修正 `Luban.cmake` 对 NVAPI 的固定路径和新版链接依赖，再核对同父排序与场景读回。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
-| 验证证据与阻塞 | 里程碑一见 6.3、[验收报告](Docs/SandboxReview/M1/acceptance.md) 和两套构建树 `evidence/M1/round5`。保留 Manual3，触发原因未知，有新证据再查。新证据从各构建树 `evidence/M2/round1` 开始，使用独立副本。 |
+| 验证证据与阻塞 | M1 见 [验收报告](Docs/SandboxReview/M1/acceptance.md)。保留 Manual3。M2 见 6.3 和各构建树 `evidence/M2/round1`。原生旧产物、哈希及 M2-1 实测在 `sandbox-native`，新 SDK 构建与后续记录在 `m2-native`。 |
 | Luban 引擎支持 | 尚无已确认需用户补齐的事项。待核实 [LubanRuntime.cpp](Code/Editor/Source/Backends/LubanRuntime.cpp) 的场景格式保护，以及 [LubanBackend.h](Code/Editor/Source/Backends/LubanBackend.h) 未枚举材质类型、`RaycastScene` 返回 false 的原因。仅凭 CEE 适配现状无法断定引擎缺少实现。按 5.2 核实后在本行更新状态，详细复现和复验写入 6.3。 |
 
 ### 0.2 首次实施先保存现状
@@ -409,6 +409,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**M2-1 默认启动通过 · 2026-12-23**　按 6.1、6.2 增量构建 profile。下文日志均相对于相应构建树的 `evidence/M2/round1`。`sandbox-native` 的 `baseline.txt` 和同目录 EXE/DLL 留存原版本。先加脚本断言，旧程序 `cee-luban-1dd70600…/{default,projectScene}.err` 均选 Null，无参数探针因未加载 Luban 失败。仅在编入 Luban 且未指定引擎时默认创建 Luban，保留参数验证和原有显式后端。`Scripts/cee_smoke_luban.ps1 -Bin build/sandbox-native/bin/profile -Documents` 通过，见 `build1.log`、`launch-after.log` 与 `cee-luban-4bd55a4c…`。隔离桌面无参数、仅工程、仅场景、工程加场景、显式 Luban 和兼容参数分别 26、11、28、25、58、44 帧，镜像 1、1、3、3、3、3 节点，一次启停、零违规，场景哈希未改。无工程按 `m_browseProject` 禁止根枚举。两种显式 Null、非法参数、缺场景返回 2 与释放、三节点独立读回、文档测试均通过。`sandbox-null` 增量构建后 CTest `-R '^(session|documents|invalid_paths|sandbox_A1)$'` 4/4，见 `build1.log`、`M2-1.log`。
 
 **2026-12-23 收尾范围更新。** 里程碑一验收提交为 `66d7a5e`。用户将本期里程碑二限定为 Luban，要求编辑器默认启动 Luban。已核对启动工厂和两套构建缓存，`sandbox-native` 启用 Luban、关闭独立 Diligent，`sandbox-null` 两者均关闭。当前源码只有显式选择 Luban 才创建该后端。此次仅更新方案与交接记录，默认启动尚待实施和实测。下方历史记录中的其他后端生产化安排由 0.4 和 5.2 取代。
 
