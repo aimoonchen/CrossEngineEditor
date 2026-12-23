@@ -2,13 +2,15 @@
 
 2026-12-23 · Windows x64 · feature/sandbox-parity · 续做起点 f0649dd
 
-**F3、F2、F4 当前版本通过。A7 和 B4 待 F8 复核。** 人工第三份副本仍按历史异常保留，未确定当时触发命令。
+**里程碑一通过。A7 与 B4 均已验收。** 当前版本以 F3 结构不变量、F2 官方对照、F4 实际编辑与独立读回、F8 两套完整回归评定。人工第三份副本仍按历史异常保留，未确定当时触发命令。
+
+本地验收标签为 `milestone-1-sandbox-parity`。实现与验证提交依次为 F3 afeb729、F2 f7d3f9d、F4 44f5618、F8 并行测试日志隔离 165457c，最终验收提交由标签定位。未推送。
 
 ## 验收依据
 
 | 验收项 | 结果与证据 |
 | --- | --- |
-| A7 宿主、路径、部署 | 两套 profile 均已配置和构建，CTest、依赖和只读搬迁结果见下表。只读搬迁覆盖两套部署中的 Null 宿主 |
+| A7 宿主、路径、部署 | 通过。A0–A6 出口、两套 profile 的依赖检查、只读搬迁、动作面板、界面对照、持久化与实际样本均已核对。搬迁覆盖两套部署的 Null 宿主。 |
 | A7 原版对照 | 见[四档成对截图与差异](comparison.md)。官方 O3DE 26.05、Qt 5.15.1 与 CEE Qt 6.11.1。100%、150%、200%、混合档首启左右栏均符合用户确认的官方宽度。普通窗口另查比例。原生 round5/F2-index 复验资产筛选、取消与创建材质、目录刷新和 Godot 新文件索引。浮窗目标尺寸和重启后的可达性通过。保留 ADS、工作区、工具分组、字形与独立材质工具差异。 |
 | A7 资产、面板、动作 | 资产选择与取消、过滤、双实例、动态工厂、损坏布局恢复、焦点与动作路由见 F8。沿用未改动的 [44 个动作](../actions-cee.csv) 核对，绑定 29 项、禁用 14 项、1 项只见于上游菜单。原始 URL 可读 174/291，首批 172/172，部署资源 452 项 |
 | F3 剪贴板 | 非交互 Windows 窗口站，窗口消息驱动 Ctrl+C、Ctrl+V、Ctrl+X、两次 Ctrl+Z，各一次动作，节点数 3、4、3、4、3。另测剪切、保存、撤销、再保存，退出后独立校验两份原生文件和 Win32 自定义格式字节。交互站上有一次失败尝试，见下。 |
@@ -17,7 +19,7 @@
 | B1、B2 Luban | 窗口消息和系统输入分别在 Parent 下连建两层，F2 改名、Disabled、Translate 三轴分别设为 3、-4、5，通过 Outliner 换父，再 Ctrl+D、Delete。共 10 步逐次比对历史和原生快照，第 7 步为保存点。取消关闭两次，Ctrl+S 失败后解锁重试，独立编辑器重开，再由 LubanRuntimeTests 只读核对原件和恢复副本各 5 个节点的键、顺序、父级、名称、禁用和局部变换。保留 7 步直接调用测试 |
 | 失败保护 | 短写、提交中断、锁定目标、丢失镜像、回放和回滚同时失败。核对原件、恢复副本、选择、历史、脏状态和重试。未填盘或断电 |
 | B4 Godot 材质 | 窗口消息和系统输入分别通过工具栏和 Qt 文件对话框新建 StandardMaterial3D，输入 Metallic 0.75，关闭并取消、撤销、重做、锁定保存失败、重试、关闭、独立编辑器进程用 Open 重读。锁定时保留 61 字节原件、历史和脏状态。两次预览一致。Windows 系统原生文件对话框未验 |
-| B4 综合 | 当前版本 Luban 实际样本和 Godot 材质已通过 F4，待 A7、B1–B3 最终回归后评定。 |
+| B4 综合 | 通过。A7 及 B1–B3 已核对。Luban 编辑、历史、保存、故障保护、独立重读和 Godot 原生材质链均通过。 |
 
 **输入层级**　普通测试使用直接调用和 Qt 合成事件。`sandbox_windows_*` 及剪贴板长链在隔离桌面定向派发 Windows 消息，经过 qwindows。另行启用的 SystemInput.py 通过 Windows SendInput 发送系统级鼠标和按键，校验独立桌面、测试进程、前台及物理像素坐标，与常规 CTest 分开统计。部分焦点激活、菜单弹出、关闭请求、目录选择、视角、故障与场景布置由测试设置，错误提示由测试应答。round5/F3-order-b 的失败试验曾用 SendInput 发出 Ctrl+X，锁定剪贴板未能阻止实际剪切，交互剪贴板序号变化，原内容可能被测试节点覆盖。已移除该路径。正向剪贴板验收仅用非交互窗口站。人工物理操作只记录 round4 的 Luban 副本和用户反馈。
 
@@ -50,22 +52,22 @@
 
 ## F4 当前版本
 
-本次 F4 以 f7d3f9d 的 profile 产物执行。round5/F4-luban 用 SystemInput.py --stage Luban --mixed，Qt 倍率 1 和 2。Luban 编辑进程接收 218 次系统输入请求，包含结构编辑、手柄、跨屏和故障用例。十步往返的第七步为干净保存点，换父一次投放。LubanRead 独立进程自动验证，未注入按键。原生运行时再分别核对原件和唯一恢复副本，均为 5 节点，SHA256 3876850FCC223959291DC03CCD1F516775FD16F667D47FFF471CB85C88B0379F。round5/F4-godot 用 --stage Godot，新建及重开两个进程分别接收 31、19 次系统输入请求。锁定失败保留原件，重试后 Metallic 为 0.75，材质 541EDA50EEBA…，两份预览 138497E75408…，创建和重开都能查到资产。四个编辑器阶段零失败、零会话违规。核对见 round5/F4-digests.log。
+本次 F4 以 f7d3f9d 的 profile 产物执行，系统输入请求数包括鼠标移动和按键，不代表历史命令数。round5/F4-luban 用 SystemInput.py --stage Luban --mixed，Qt 倍率 1 和 2。Luban 编辑进程接收 218 次系统输入请求，包含结构编辑、手柄、跨屏和故障用例。十步往返的第七步为干净保存点，换父一次投放。LubanRead 独立进程自动验证，未注入按键。原生运行时再分别核对原件和唯一恢复副本，均为 5 节点，SHA256 3876850FCC223959291DC03CCD1F516775FD16F667D47FFF471CB85C88B0379F。round5/F4-godot 用 --stage Godot，新建及重开两个进程分别接收 31、19 次系统输入请求。锁定失败保留原件，重试后 Metallic 为 0.75，材质 541EDA50EEBA…，两份预览 138497E75408…，创建和重开都能查到资产。四个编辑器阶段零失败、零会话违规。核对见 round5/F4-digests.log。
 
-## F8 首轮与修正
+## F8 首轮失败与修正
 
 原生 round5/F8-first 首轮 18/19，sandbox_windows_godot 因 user://logs/godot.log 打开失败而拒绝验收。Godot core/os/os.cpp 按项目名派生 user://，main/main.cpp 默认在该目录轮转日志，两个临时工程同名。RunGodot.cmake 为每份临时工程设置独立的 debug/file_logging/log_path，并检查日志实际生成，保留 ERROR 检查。F8-godot-isolated 的 Qt 与窗口消息两个项目并发创建和重开，分别生成独立日志，材质与预览哈希相同。未改变用户工程的 Godot 日志配置。
 
-## F8 回归（上轮）
+## F8 最终回归
 
 | 构建 | 实际通过 | 跳过 | 失败 | 依赖检查 | 只读搬迁 |
 | --- | ---: | ---: | ---: | --- | --- |
 | sandbox-null | 13/13 | 0 | 0 | 通过 | 通过 |
 | sandbox-native | 19/19 | 0 | 0 | 通过 | 通过 |
 
-回归使用 324e8cb 的完整产物。两套 CTest 均零失败、零跳过。原生部署的首次只读搬迁在 A3 等待完成标记时达到探针时限，日志未出现完成标记，保留 F8-portable-first.log 和 F8-portable-first-A3.log。以同一构建、原超时和原断言重新完整运行 Scripts/cee_smoke_portable.ps1，两个部署最终均通过。只读搬迁只覆盖 Null 宿主。
+本轮用 windows 和 windows-native 重新配置，构建 profile。Null 在 44f5618 通过。仅 Godot 临时项目日志配置和检查发生变化后，原生在 165457c 重新配置、构建并完整执行。Null 用时 57.54 秒，原生 135.09 秒。两套 CTest 均零失败、零跳过。两套部署的只读搬迁均覆盖 Null 宿主。原生首轮 18/19 的失败保留在 F8-first。最终按原并发度 2 和原错误判定执行。
 
-F8-last.log 记录编辑器退出后独立读回匹配的 CEE 子树。Windows 消息用例的 Luban 原件和唯一恢复副本 SHA256 都为 CA63C359D1925C6FD379DF6C39CF3BFD170766F971FCFA5F6D7F48C1401D12C3。Godot 文件为 StandardMaterial3D，含 metallic = 0.75，重开前后哈希为 541EDA50EEBA…，两张 512 × 512 原生预览均为 138497E75408…。首次汇总脚本仍按旧用户目录查找 Godot 文件，已按 RunGodot.cmake 的项目 ID 重算并比对，见 F8-digests.txt、F8-digest-ui.log。
+原生 F8-last.log 含退出后剪贴板子树逐字节匹配，以及 Luban 的 6 次原生读回。剪切保存、撤销重存各一次，常规场景和 Windows 消息用例各核对原件与恢复副本。Windows 消息用例原件和唯一恢复副本的 SHA256 均为 911614E86302F1E5DDD455829EBA80C7C9BFB12AAE9D4DA73B75CBDA2DCEB977。Godot StandardMaterial3D 的 metallic 为 0.75，重开材质 541EDA50EEBA…，两份 512 × 512 预览均为 138497E75408…。独立核对记录见 F8-digests.txt、F8-digest-ui.log 和 F8-verify.log。
 
 ## 后端能力清单
 
@@ -78,14 +80,16 @@ F8-last.log 记录编辑器退出后独立读回匹配的 CEE 子树。Windows �
 | rbfx、独立 Diligent | 当前配置关闭。未验 rbfx 完整链接、VFS 和 XML 往返 |
 | o3de | 未实现的参数以退出码 2 拒绝。官方 Editor 只用于比对 |
 
-Luban、Godot、Filament 冒烟分别为 45、59、511 帧，三个实际会话均启动、关闭各一次，协议违规数均为 0。会话负例日志的七次违规及无效场景的拒绝为预期。源控、Asset Processor、Track View 等缺少服务的功能按[主文档第 5 节](../../../cee_independent.md)后置。
+Luban、Godot、Filament 冒烟分别为 50、85、572 帧，三个实际会话均启动、关闭各一次，协议违规数均为 0。会话负例日志的七次违规及无效场景的拒绝为预期。源控、Asset Processor、Track View 等缺少服务的功能按[主文档第 5 节](../../../cee_independent.md)后置。
 
 - **性能与限制**　复用已通过的 B1 [三档实测](../../../cee_independent.md#63-新增断言与人工对照)。万节点变换撤销和重做由优化前 41.61 和 45.26 秒降至 12.647 和 13.082 毫秒。十万节点首次镜像 7.808 秒，撤销、重做 166.590 和 165.729 毫秒，完整重建 36.995 秒。100 次编辑私有内存增量依次为 15,945,728、100,741,120、881,872,896 字节。测量使用临时样本和单次计时。十万节点历史内存和结构重建仍然昂贵，未限制历史长度。
 - **缺服务后置**　游戏、模拟、音频、完整产品资产索引和预览、多视口、电影与脚本等服务。117 个未部署 URL 分属 TrackView 102、多视口 9、关卡选择及新建各 2、启动图 2。未逐一人工访测外链、系统文件选择器或旧插件 ABI。
 
+**未通过与未验证范围**　最终必验项无失败或跳过。F3-before、F3-order、F3-order-b、F3-check 的同批按键试验、F2-current、F2-menu 和原生 F8-first 的失败保留原记录。历史人工异常、Qt 线程优先级警告、官方独立工具普通退出异常均未判为已修复。运行中物理断开显示器和屏幕断电按用户要求取消。其余后端生产化按主文档 5.2 进入里程碑二。
+
 ## 复现与证据
 
-在本机 VS 18 x64 开发者 PowerShell 中，从仓库根目录执行。两套构建树的本轮日志均在 `evidence/M1/round4/`。本轮通过环境变量强制要求系统剪贴板可用。系统剪贴板专项测试仅在非交互窗口站内执行，要求剪贴板为空或为逐字节匹配的无主 CEE 测试数据。无法确认时拒绝运行。请勿绕过检查或清空用户剪贴板。
+在本机 VS 18 x64 开发者 PowerShell 中，从仓库根目录执行。两套构建树的本轮日志均在 `evidence/M1/round5/`。本轮通过环境变量强制要求非交互站的系统剪贴板可用。系统剪贴板专项测试仅在非交互窗口站内执行，要求剪贴板为空或为逐字节匹配的无主 CEE 测试数据。无法确认时拒绝运行。请勿绕过检查或清空用户剪贴板。
 
 ```powershell
 Set-Location G:/CrossEngineEditor
@@ -104,7 +108,7 @@ foreach ($tree in 'build/sandbox-null', 'build/sandbox-native') {
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portable.ps1 -BuildDir $tree
 }
 $bin = (Resolve-Path build/sandbox-native/bin/profile).Path
-$sample = Get-Content build/sandbox-native/evidence/M1/round4/F8-samples.txt -First 1
+$sample = Get-Content build/sandbox-native/evidence/M1/round5/F8-samples.txt -First 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_luban.ps1 -Bin $bin -Documents -GodotProject "$sample/Godot" -FilamentScene "$sample/Box with spaces.glb"
 ```
 
