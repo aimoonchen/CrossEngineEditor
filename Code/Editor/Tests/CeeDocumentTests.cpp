@@ -3772,6 +3772,14 @@ namespace CrossEngineEditor
                         native.CaptureScene() == unsaved && selected() == second && window.IsSceneDirty() &&
                         window.windowTitle() == title && window.CanEditHistory(false) && !window.CanEditHistory(true),
                         "unsupported Luban load and overwrite preserve the product and live edits");
+                    const auto copy = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("manual-copy.lbp");
+                    Check(native.SaveScene(copy.toUtf8().constData()) && contents(copy) == recovered &&
+                        contents(target) == originalBytes && window.IsSceneDirty() && window.windowTitle() == title &&
+                        selected() == second && window.CanEditHistory(false) && !window.CanEditHistory(true),
+                        "manual copy preserves the original document and unsaved edits");
+                    Check(timer && QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection) &&
+                        contents(recoveryPath) == recovered && contents(target) == originalBytes &&
+                        native.CaptureScene() == unsaved && window.IsSceneDirty(), "repeat recovery uses the same product");
                     const auto cancelClose = [&]
                     {
                         QList<QMessageBox::StandardButton> answers{ QMessageBox::Cancel };
@@ -3827,6 +3835,23 @@ namespace CrossEngineEditor
                             native.CaptureScene() == unsaved && window.CanEditHistory(false) && !window.CanEditHistory(true),
                             fault == LubanFaults::Save::ShortWrite ? "short write preserves files and live state"
                                 : "commit interruption preserves files and live state");
+                    }
+                    const auto path = target.toStdWString();
+                    const DWORD attributes = GetFileAttributesW(path.c_str());
+                    if (attributes != INVALID_FILE_ATTRIBUTES &&
+                        SetFileAttributesW(path.c_str(), attributes | FILE_ATTRIBUTE_READONLY))
+                    {
+                        const bool failed = failedSave();
+                        const bool restored = SetFileAttributesW(path.c_str(), attributes) != 0;
+                        Check(failed && restored && contents(target) == originalBytes && contents(copy) == recovered &&
+                            contents(recoveryPath) == recovered && native.CaptureScene() == unsaved &&
+                            window.IsSceneDirty() && selected() == second && window.windowTitle() == title &&
+                            window.CanEditHistory(false) && !window.CanEditHistory(true),
+                            "read-only scene preserves original, copies, history and selection");
+                    }
+                    else
+                    {
+                        Check(false, "mark the disposable scene read-only");
                     }
                     // The Windows CRT opens without delete sharing. The temporary
                     // product can be written, but the final replacement must fail.

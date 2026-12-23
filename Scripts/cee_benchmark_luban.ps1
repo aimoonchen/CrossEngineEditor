@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # Run from a native profile build with document tests. Never accepts an existing scene.
 param(
-    [string]$BuildDir = 'build/sandbox-native',
+    [string]$BuildDir = 'build/m2-native',
     [ValidateSet(1000,10000,100000)][int]$Nodes = 1000
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $BuildDir).Path
 $bin = Join-Path $root 'bin/profile'
 $tests = Join-Path $root 'tests/profile'
-$work = Join-Path $root ("evidence/M1/B1-$Nodes-" + [guid]::NewGuid())
+$work = Join-Path $root ("evidence/M2/round1/benchmark-$Nodes-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 Write-Output $work
 $old = @{}
