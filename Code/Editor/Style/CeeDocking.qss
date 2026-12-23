@@ -54,6 +54,14 @@ ads--CDockWidgetTab QLabel#dockWidgetTabLabel {
 ads--CDockWidget#OutlinerDock, ads--CDockWidget#InspectorDock {
     padding: 4px 5px 0px 5px;
 }
+ads--CDockWidgetTab#MaterialDocumentTab {
+    min-width: 150px;
+    min-height: 25px;
+    border-bottom: 3px solid transparent;
+}
+ads--CDockWidgetTab#MaterialDocumentTab[activeTab="true"] {
+    border-bottom-color: #0095e6;
+}
 ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel:disabled,
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel:disabled, ads--CAutoHideTab:disabled {
     color: #808080;

@@ -65,15 +65,19 @@ namespace CrossEngineEditor
         void OnRedoClicked();
 
     private:
+        void UpdateDocumentControls();
         QComboBox* m_combo = nullptr;
+        QToolButton* m_saveButton = nullptr;
+        QToolButton* m_closeButton = nullptr;
         QToolButton* m_undoButton = nullptr;
         QToolButton* m_redoButton = nullptr;
 
         struct DocumentEntry
         {
             AZStd::string m_path;
-            AZStd::string m_displayName;  //!< base file name; the "* " modified marker is combo-text only
+            bool m_modified = false;
             AZ::Uuid m_documentId;
+            QString Label() const;
         };
         AZStd::vector<DocumentEntry> m_documents;
     };

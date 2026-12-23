@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，仓库 G:/CrossEngineEditor，main 与 baseline-independent 均为 b7c2447，实施分支 feature/sandbox-parity 从干净的 247c160 续做。忽略规则、Qt 6.11.1、VS 18 和两套增量缓存已核对，原生程序哈希与 round3 一致。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，已复现无效拖放后撤销回到 Node。有效换父保留 Manual。继续 F2 材质和焦点复测、F4、F8。 |
+| 进行中与下一步 | 2026-12-23，F2 材质与预览通过，继续选择器焦点和四档归档、F4、F8。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | 两套构建树 evidence/M1/round4，保留 round2 和 round3。命令与结果见 6.3 及验收报告。用 git log --oneline 247c160..HEAD 查本轮提交。 |
 
@@ -373,6 +373,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 材质工具**　2026-12-23。修正两文档刷新丢失修改标记、路径提示、无文档仍能保存和关闭、旧预览残留。使用 UI20 的 Load 和小号的关闭图标。切换文档后重绘，ADS 在首次赋予材质标签名称后重新应用样式。预览增加透明网格、适应窗口和按显示像素缩放。两套构建最初在 F2-material 丢失星号，F2-refresh 的提示核对误把 AzQtComponents 换行用的 HTML 标签算进路径，改为核对原数据和显示文本。原生 F2-marker 2/2。Null 的 F2-active 仍运行重叠编译生成的旧测试对象，见 pre-marker-CeeDocumentTests.obj，移出构建目录后 F2-relinked 6/6。round4/F2-active 四组 Godot 的创建与重开均核对 512 × 512 原图、网格和缩放后内容区绘制变化及干净状态，八次均通过。
 
 **F3 非法换父对照**　2026-12-23。复用 127307b 的 Reparent 和同一份三节点初始样本。初次连续点选和拖动同一行被 Windows 当作双击，F3-rejected 没有进入拖放，按失败保留。SystemInput.py 对起点相同的点击和拖动等待系统双击间隔。F3-rejected-b 通过，365 帧，0 违规。有效拖到 Scene 时进入 1 次，移动 7 次，放下 1 次，撤销 Reparent 后仍为 Manual。另将 Parent 拖向自己的子节点，进入 1 次，移动 6 次，放下 0 次，保存点、选择和重做分支不变。此时 Ctrl+Z 撤销 Rename，恢复 Node 和原始三节点快照，工具栏重做回到 Manual 及干净保存点。前后两个文件仍与对应的人工副本逐字节一致。能复现名称变化，不能把被拒拖放当作两节点文件的成因。
 

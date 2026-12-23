@@ -15,9 +15,11 @@
 #include <AzCore/base.h>
 #include <AzCore/std/containers/vector.h>
 
+#include <QImage>
 #include <QWidget>
 
-class QImage;
+class QComboBox;
+class QToolButton;
 
 namespace CrossEngineEditor
 {
@@ -30,6 +32,7 @@ namespace CrossEngineEditor
 
         //! Update the displayed image. pixels must be RGBA8, tightly packed (w*h*4).
         void SetImageData(uint32_t w, uint32_t h, const AZStd::vector<AZ::u8>& pixels);
+        void ClearImage();
 
         //! True when the panel has been modified and needs a refresh from the backend.
         [[nodiscard]] bool IsDirty() const { return m_dirty; }
@@ -44,10 +47,10 @@ namespace CrossEngineEditor
         void paintEvent(QPaintEvent* event) override;
 
     private:
-        AZStd::vector<AZ::u8> m_pixels;
-        QImage m_image;           //!< QImage backed by m_pixels data (implicit sharing)
-        uint32_t m_width = 0;
-        uint32_t m_height = 0;
+        QWidget* m_controls = nullptr;
+        QToolButton* m_checker = nullptr;
+        QComboBox* m_zoom = nullptr;
+        QImage m_image;
         bool m_dirty = true;
         AZ::s64 m_lastAcquireTime = 0;
     };

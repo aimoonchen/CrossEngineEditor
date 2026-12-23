@@ -76,6 +76,7 @@
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <DockManager.h>
 #include <DockWidget.h>
+#include <DockWidgetTab.h>
 #include <QSplitter>
 #include <DockAreaWidget.h>
 #include <FloatingDockContainer.h>
@@ -1416,6 +1417,7 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OnDocumentUndoStateChanged(const AZ::Uuid& documentId)
     {
+        UpdateMaterialDocModifiedMarker(documentId);
         if (documentId == m_activeDocumentId)
         {
             RefreshHistoryActions();
@@ -1551,6 +1553,10 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OnDocumentOpened(const AZ::Uuid& documentId)
     {
+        if (m_materialPreviewPanel && m_activeDocumentId != documentId)
+        {
+            m_materialPreviewPanel->ClearImage();
+        }
         m_activeDocumentId = documentId;
         RefreshHistoryActions();
         OpenViewPane(k_dockMaterialInspector);
@@ -1628,7 +1634,7 @@ namespace CrossEngineEditor
         }
         if (m_materialPreviewPanel)
         {
-            m_materialPreviewPanel->MarkDirty();
+            m_materialPreviewPanel->ClearImage();
         }
 
         // Disable undo/redo buttons when no document is active.
@@ -1726,6 +1732,14 @@ namespace CrossEngineEditor
             if (preview && !path.empty())
             {
                 const QFileInfo file(QString::fromUtf8(path.c_str()));
+                // ADS has already polished the tab by the time a document
+                // first opens. Invalidate its cached selector once.
+                if (auto* tab = preview->tabWidget(); tab->objectName() != QStringLiteral("MaterialDocumentTab"))
+                {
+                    tab->setObjectName(QStringLiteral("MaterialDocumentTab"));
+                    tab->updateStyle();
+                    tab->updateGeometry();
+                }
                 preview->setWindowTitle((isModified ? QStringLiteral("* ") : QString{}) + file.fileName());
                 preview->setTabToolTip(file.absoluteFilePath());
             }

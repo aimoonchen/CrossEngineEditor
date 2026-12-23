@@ -32,6 +32,7 @@
 #include <QMenu>
 #include <QToolBar>
 #include <QComboBox>
+#include <QTextDocumentFragment>
 #include <QMenuBar>
 #include <QDoubleSpinBox>
 #include <QScrollArea>
@@ -385,6 +386,19 @@ namespace CrossEngineEditor
             CEE_CHECK(window->FindMaterialPreviewPanel());
             auto* toolbar = window->findChild<CeeMaterialToolbar*>();
             CEE_CHECK(toolbar && toolbar->CurrentDocumentId() == b);
+            window->RefreshMaterialToolbar();
+            auto* documents = toolbar->findChild<QComboBox*>("MaterialDocuments");
+            if (documents)
+            {
+                qInfo("Refresh material documents count=%d first='%s' active='%s'", documents->count(),
+                    qPrintable(documents->itemText(0)), qPrintable(documents->currentText()));
+            }
+            CEE_CHECK(documents && documents->count() == 2 && documents->itemText(0) == "* a.json" &&
+                documents->currentText() == "* b.json" && toolbar->CurrentDocumentId() == b);
+            // AzQtComponents forces rich text for word wrapping on ToolTipChange.
+            const auto path = documents->currentData(Qt::ToolTipRole).toString();
+            CEE_CHECK(QFileInfo(path) == QFileInfo(QString::fromUtf8(pathB.c_str())));
+            CEE_CHECK(QTextDocumentFragment::fromHtml(documents->toolTip()).toPlainText() == path);
             auto* actions = AZ::Interface<AzToolsFramework::ActionManagerInternalInterface>::Get();
             auto* undo = actions->GetAction("o3de.action.edit.undo");
             auto* redo = actions->GetAction("o3de.action.edit.redo");
@@ -421,8 +435,17 @@ namespace CrossEngineEditor
             answers = { QMessageBox::Save, QMessageBox::Save };
             CEE_CHECK(docs->CloseAllDocuments() && answers.isEmpty() && events.saved == 4);
             CEE_CHECK(docs->GetDocumentCount() == 0);
+            CEE_CHECK(!documents->isEnabled() && documents->toolTip().isEmpty());
+            for (const auto name : { "MaterialSave", "MaterialClose", "MaterialUndo", "MaterialRedo" })
+            {
+                auto* button = toolbar->findChild<QToolButton*>(name);
+                CEE_CHECK(button && !button->isEnabled());
+            }
             const auto reopened = docs->OpenDocument(pathA);
             CEE_CHECK(!reopened.IsNull() && events.opened == 3);
+            CEE_CHECK(documents->isEnabled() && documents->currentText() == "a.json" &&
+                toolbar->findChild<QToolButton*>("MaterialSave")->isEnabled() &&
+                toolbar->findChild<QToolButton*>("MaterialClose")->isEnabled());
             auto* loaded = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(reopened));
             CEE_CHECK(loaded && loaded->GetCurrentValues().at("metallic") == MaterialPropertyValue(0.75f));
             CEE_CHECK(docs->CloseDocument(reopened));
@@ -645,6 +668,23 @@ namespace CrossEngineEditor
             if (qEnvironmentVariableIsSet("CEE_VISUAL_CASE"))
             {
                 previewPanel->SetImageData(512, 512, pixels);
+                auto* zoom = previewPanel->findChild<QComboBox*>("MaterialPreviewZoom");
+                auto* checker = previewPanel->findChild<QToolButton*>("MaterialTransparencyGrid");
+                CEE_CHECK(zoom && zoom->isVisible() && zoom->isEnabled() && zoom->currentData().toInt() == 0);
+                CEE_CHECK(checker && checker->isVisible() && checker->isEnabled() && !checker->icon().isNull());
+                const auto previewBody = [previewPanel]
+                {
+                    return previewPanel->grab(previewPanel->rect().adjusted(0, 39, 0, 0)).toImage();
+                };
+                const auto fitted = previewBody();
+                checker->click();
+                const auto grid = previewBody();
+                CEE_CHECK(fitted != grid);
+                zoom->setCurrentIndex(zoom->findData(25));
+                CEE_CHECK(zoom->currentData().toInt() == 25 && grid != previewBody());
+                zoom->setCurrentIndex(0);
+                checker->click();
+                CEE_CHECK(!doc->IsModified());
                 auto* inspector = window.GetPaneRegistry().Dock("MaterialInspectorDock");
                 CEE_CHECK(inspector && inspector->isVisible() && inspector->width() >= 256);
                 CEE_CHECK(previewPanel->isVisible() && previewPanel->width() >= 180);
@@ -662,6 +702,7 @@ namespace CrossEngineEditor
                 CEE_CHECK(window.window()->grab().save(project.filePath(readBack ? "material-reopen.png" : "material.png")));
             }
             CEE_CHECK((desktop ? clickTool("MaterialClose") : docs->CloseDocument(id)) && docs->GetDocumentCount() == 0);
+            CEE_CHECK(!previewPanel->findChild<QComboBox*>("MaterialPreviewZoom")->isEnabled());
             for (const char* name : { "OutlinerDock", "InspectorDock" })
             {
                 auto* pane = window.GetPaneRegistry().Dock(name);

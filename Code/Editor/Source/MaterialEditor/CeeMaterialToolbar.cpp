@@ -38,6 +38,7 @@ namespace CrossEngineEditor
             button->setToolTip(text);
             button->setAccessibleName(text);
             button->setIcon(icon);
+            button->setIconSize(QSize(16, 16));
             button->setAutoRaise(true);
             button->setFixedSize(24, 24);
             connect(button, &QToolButton::clicked, this, slot);
@@ -46,17 +47,36 @@ namespace CrossEngineEditor
         };
         addButton("MaterialNew", tr("New"), QIcon(":/stylesheet/img/UI20/add-16.svg"),
             &CeeMaterialToolbar::OnNewClicked);
-        addButton("MaterialOpen", tr("Open"), QIcon(":/Gallery/Folder.svg"),
+        addButton("MaterialOpen", tr("Open"), QIcon(":/stylesheet/img/UI20/toolbar/Load.svg"),
             &CeeMaterialToolbar::OpenDocumentRequested);
-        addButton("MaterialSave", tr("Save"), QIcon(":/stylesheet/img/UI20/toolbar/Save.svg"),
+        m_saveButton = addButton("MaterialSave", tr("Save"), QIcon(":/stylesheet/img/UI20/toolbar/Save.svg"),
             &CeeMaterialToolbar::OnSaveClicked);
-        addButton("MaterialClose", tr("Close"), QIcon(":/stylesheet/img/close.svg"),
+        m_closeButton = addButton("MaterialClose", tr("Close"), QIcon(":/stylesheet/img/close_small.svg"),
             &CeeMaterialToolbar::OnCloseClicked);
         m_undoButton = addButton("MaterialUndo", tr("Undo"), QIcon(":/stylesheet/img/UI20/toolbar/undo.svg"),
             &CeeMaterialToolbar::OnUndoClicked);
         m_redoButton = addButton("MaterialRedo", tr("Redo"), QIcon(":/stylesheet/img/UI20/toolbar/Redo.svg"),
             &CeeMaterialToolbar::OnRedoClicked);
-        UpdateUndoRedoState(false, false);
+        RefreshDocumentList();
+    }
+
+    QString CeeMaterialToolbar::DocumentEntry::Label() const
+    {
+        const auto name = QFileInfo(QString::fromUtf8(m_path.c_str())).fileName();
+        return m_modified ? QStringLiteral("* ") + name : name;
+    }
+
+    void CeeMaterialToolbar::UpdateDocumentControls()
+    {
+        const bool open = !CurrentDocumentId().IsNull();
+        m_combo->setEnabled(open);
+        m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
+        m_saveButton->setEnabled(open);
+        m_closeButton->setEnabled(open);
+        if (!open)
+        {
+            UpdateUndoRedoState(false, false);
+        }
     }
 
     void CeeMaterialToolbar::RefreshDocumentList()
@@ -65,10 +85,16 @@ namespace CrossEngineEditor
         const int active = m_combo->currentIndex();
         m_combo->clear();
 
-        // Rebuild the combo from the tracked document list.
-        for (const auto& entry : m_documents)
+        // Programmatic edits and saves need not pass through a property
+        // widget. Read each document, including inactive ones, on refresh.
+        for (auto& entry : m_documents)
         {
-            m_combo->addItem(QString::fromUtf8(entry.m_displayName.c_str()));
+            if (auto* document = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(entry.m_documentId))
+            {
+                entry.m_path = document->GetAbsolutePath();
+                entry.m_modified = document->IsModified();
+            }
+            m_combo->addItem(entry.Label());
             m_combo->setItemData(m_combo->count() - 1, QString::fromUtf8(entry.m_path.c_str()), Qt::ToolTipRole);
         }
 
@@ -78,8 +104,9 @@ namespace CrossEngineEditor
         }
         else
         {
-            m_combo->setCurrentIndex(active);
+            m_combo->setCurrentIndex(qBound(0, active, m_combo->count() - 1));
         }
+        UpdateDocumentControls();
     }
 
     void CeeMaterialToolbar::AddDocument(const AZ::Uuid& documentId, const AZStd::string& path)
@@ -89,8 +116,11 @@ namespace CrossEngineEditor
         {
             if (m_documents[i].m_documentId == documentId)
             {
+                m_documents[i].m_path = path;
+                m_combo->setItemText(i, m_documents[i].Label());
+                m_combo->setItemData(i, QString::fromUtf8(path.c_str()), Qt::ToolTipRole);
                 m_combo->setCurrentIndex(i);
-                m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
+                UpdateDocumentControls();
                 return;
             }
         }
@@ -98,18 +128,15 @@ namespace CrossEngineEditor
         DocumentEntry entry;
         entry.m_documentId = documentId;
         entry.m_path = path;
-        entry.m_displayName = QFileInfo(QString::fromUtf8(path.c_str())).fileName().toUtf8().constData();
-        m_documents.push_back(AZStd::move(entry));
-        m_combo->addItem(QString::fromUtf8(m_documents.back().m_displayName.c_str()));
-
-        // Remove the placeholder "(no document)" if present.
-        if (m_combo->count() == 2 && m_combo->itemText(0) == QStringLiteral("(no document)"))
+        if (m_documents.empty())
         {
-            m_combo->removeItem(0);
+            m_combo->clear();
         }
+        m_documents.push_back(AZStd::move(entry));
+        m_combo->addItem(m_documents.back().Label());
         m_combo->setItemData(m_combo->count() - 1, QString::fromUtf8(path.c_str()), Qt::ToolTipRole);
         m_combo->setCurrentIndex(m_combo->count() - 1);
-        m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
+        UpdateDocumentControls();
     }
 
     void CeeMaterialToolbar::RemoveDocument(const AZ::Uuid& documentId)
@@ -121,7 +148,6 @@ namespace CrossEngineEditor
             {
                 m_documents.erase(m_documents.begin() + i);
                 m_combo->removeItem(i);
-                m_combo->setToolTip(m_combo->currentData(Qt::ToolTipRole).toString());
                 break;
             }
         }
@@ -130,6 +156,7 @@ namespace CrossEngineEditor
         {
             m_combo->addItem(QStringLiteral("(no document)"));
         }
+        UpdateDocumentControls();
     }
 
     AZ::Uuid CeeMaterialToolbar::CurrentDocumentId() const
@@ -208,8 +235,8 @@ namespace CrossEngineEditor
         {
             if (m_documents[i].m_documentId == documentId)
             {
-                const QString name = QString::fromUtf8(m_documents[i].m_displayName.c_str());
-                m_combo->setItemText(i, modified ? QStringLiteral("* ") + name : name);
+                m_documents[i].m_modified = modified;
+                m_combo->setItemText(i, m_documents[i].Label());
                 return;
             }
         }
