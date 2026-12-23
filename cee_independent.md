@@ -1,6 +1,6 @@
 # CrossEngineEditor 独立迁移执行方案
 
-2026-12-22 · Windows x64 · Qt 6.11 · 实施主树 `G:/CrossEngineEditor`
+2026-12-23 · Windows x64 · Qt 6.11 · 实施主树 `G:/CrossEngineEditor`
 
 **目标是让用户打开 CEE 就能按原版 O3DE Sandbox 的方式工作。** 主窗、默认布局、菜单与快捷键、通用面板、视口操作、编辑流程、Qt 样式、字体、图标和依赖的公共模块都按原版核对。渲染和原生场景交给选中的后端。继续采用 CEE 已落地的 Qt 6.11、AzQtComponents、Qt Advanced Docking System（ADS）及 ActionManager。缺少专用引擎服务的功能按第 5 节单列。
 
@@ -8,7 +8,7 @@
 
 ## 0. AI 执行入口与续做记录
 
-**下次只需说“按 `G:/CrossEngineEditor/cee_independent.md` 第 0 节核对现场，按 0.4 继续完成里程碑一”。** 收到实施指令后，先核对本节记录与磁盘现状，随即修改代码、构建、测试并记录结果。若从 `G:/o3de/cee_independent.md` 进入，先打开独立项目的同名主文档，后续进度只在主文档维护。用户仅要求评审、答疑或改文档时，按该次要求执行。
+**当前收尾目标为 Luban 后端生产化，交付版须默认启动 Luban。** 下次会话使用 [prompt.md](prompt.md)。先核对 0.1、[当前进度与引擎支持记录](Progress.md) 和 Git 现场，再按 0.4 推进里程碑二。收到实施指令后直接修改代码、构建、测试并记录结果。用户仅要求评审、答疑或改文档时，按该次要求执行。
 
 **保留现有 `G:/CrossEngineEditor`，在原目录增量迁移。** 不删除或重建项目，不重新导入整个 Gem。保留五个公共框架、独立 CMake、Qt 6.11、ADS、后端和材质编辑器。在现有主窗上分步改造 `EditorMainWindow`、`ViewPaneRegistry`、`CeeActionsHandler`。原版通用源码可解耦时，优先同路径迁入并替换简化实现。先验证既有跨引擎功能，再移除被替代的代码。
 
@@ -19,7 +19,8 @@ Set-Location -LiteralPath G:/CrossEngineEditor -ErrorAction Stop
 git rev-parse --show-toplevel
 git status --short --branch
 git branch --list
-git tag --list baseline-independent
+git tag --list baseline-independent milestone-1-sandbox-parity
+git log -1 --oneline milestone-1-sandbox-parity
 git log -6 --oneline --all
 git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 ```
@@ -31,9 +32,9 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，G:/CrossEngineEditor，feature/sandbox-parity 从干净的 f0649dd 续做。main 与 baseline-independent 均为 b7c2447。已核对忽略项、Qt 6.11.1、VS 18 x64、两套缓存和后端开关。G:/o3de 8b6d1afa 保持只读。Luban SDK 为 cd2ed21，核对 I:/luban 对应提交的 Scene.cpp 和 Bake.cpp。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，里程碑一 A7、B4 通过。F3 afeb729、F2 f7d3f9d、F4 44f5618、F8 日志隔离 165457c，本地验收标签 milestone-1-sandbox-parity，不推送。后续按 5.2 推进里程碑二。Manual3 是保留的历史异常，触发原因未知。 |
+| 进行中与下一步 | 2026-12-23，里程碑一 A7、B4 已通过，基线 `66d7a5e`，本地标签 `milestone-1-sandbox-parity`。里程碑二仅验收 Luban。本次更新规则，M2-1 待实施。先复现原生构建省略引擎参数仍选择 Null，再实现并验证默认启动 Luban。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
-| 验证证据与阻塞 | 本轮证据在两套构建树 evidence/M1/round5，保留历史副本与旧轮次。命令和结果见 6.3 与[验收报告](Docs/SandboxReview/M1/acceptance.md)。git log --oneline f0649dd..milestone-1-sandbox-parity 可查本轮提交。当前里程碑无未通过的必验项。 |
+| 验证证据与阻塞 | 里程碑一见 6.3、[验收报告](Docs/SandboxReview/M1/acceptance.md) 和两套构建树 `evidence/M1/round5`。保留 Manual3，触发原因未知，有新证据再查。新证据从各构建树 `evidence/M2/round1` 开始，使用独立副本。引擎缺口见 [Progress.md](Progress.md)，尚无已确认需用户补齐的事项。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -51,7 +52,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 
 ### 0.4 已确认的收尾顺序与两个里程碑
 
-**里程碑一是通用编辑器迁移验收。** 以 Luban 验收真实场景编辑，以 Godot `StandardMaterial3D` 验收原生材质。F1–F8 对应第 1 至 6 节尚缺的工作，沿用 A7、B4 的通过条件。按下表从第一项尚未通过且可执行的任务开始。先读 0.1 和 6.3 的最新证据，复用已通过且未受影响的结果。每项按 0.3 验证、更新记录并独立提交。遇到阻塞就记录证据并继续其他独立项。
+**里程碑一已通过。** 下表保留通用编辑器的验收依据。Luban 场景和 Godot `StandardMaterial3D` 是当时的真实样本。仅在改动影响已有能力时复测相应路径。
 
 | 顺序 | 任务 | 操作与验收依据 |
 | --- | --- | --- |
@@ -65,7 +66,17 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 8 | F4 编辑往返 | 按 A6、B1、B2 用 Luban 样本实际完成建子节点、改属性、移动、换父、复制、删除、逐步撤销重做，再测取消关闭、保存失败及重试。退出后用独立进程重读核对。按 B4 复核 Godot 材质创建、预览、撤销、保存与重开。 |
 | 9 | F8 最终验收 | 按第 6 节完成 Null 和原生全量回归、依赖检查、只读搬迁及后端冒烟。归档验收报告和后端能力清单，分列通过、失败、缺服务后置和未验证项。仅在 A7、B4 均通过后，给验收提交建立本地里程碑标签，不移动已有标签，不自动推送。 |
 
-**里程碑二是各原生后端生产化。** 按 5.2 分别验证 Godot 纹理、嵌套实例和 UID，Filament 多场景及复杂 glTF 写回，rbfx 完整链接、VFS 和 XML 往返等。未验证的格式限制覆盖写入。未承担本期验收的后端不阻塞里程碑一。第 5.1 节缺服务项继续后置。
+**里程碑二只做 Luban 生产化。** 2026-12-23 用户确认，本期方案以 Luban 默认启动和第 5.2 节验收通过为收尾条件。保留跨引擎契约、已有后端和显式选择能力。Godot、Filament、rbfx、独立 Diligent 等后端的生产化暂缓，不作为本期前置或验收门槛。第 5.1 节继续后置。
+
+从下表第一项尚未通过且可执行的工作开始。每项按 0.3 先复现、修复、验证，再同步 0.1、6.3 和 [Progress.md](Progress.md) 并独立提交。复用未受影响的证据。遇到引擎阻塞按 5.2 交接，同时继续其他可执行项。
+
+| 顺序 | 任务 | 验收要点 |
+| --- | --- | --- |
+| M2-1 | 默认启动 Luban | 在含 Luban 的构建中验证无参数启动、只指定工程和场景、显式选引擎、错误参数和启动失败。保留 Null 专用测试构建。 |
+| M2-2 | 核对并统一 Luban SDK | 记录 SDK、源码和运行时版本，保留可运行基线。用匹配版本构建、链接、启动并复测原生往返。 |
+| M2-3 | 验证 Luban 原生编辑与数据保真 | 对照实际 SDK 和真实样本核清可读、可编辑、可写范围。修复 CEE 接入问题，验证场景编辑、引用、历史与独立读回。 |
+| M2-4 | 保存保护与运行稳定性 | 复核失败恢复、自动保存、表面重建、跨屏输入和性能。对变更影响的路径补测。 |
+| M2-5 | 最终验收 | 按第 6 节执行 Null 与含 Luban 的原生配置回归、依赖检查、只读搬迁、默认启动和 Luban 实际往返。汇总支持范围、版本、命令、日志、未通过与后置项。仅在必验项全部通过后收尾，保留里程碑一标签，不自动推送。 |
 
 需要确认库行为时查阅实际源码，路径为 `I:/filament`、`I:/godot`、`I:/UnrealEngine`、`I:/luban`、`I:/rbfx`。先核对当前使用的 SDK 与源码版本。
 
@@ -77,13 +88,13 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | A3 → A4 | 先接通共享资产模型和选择器，再验证通知、面板、默认布局与恢复，最后挂原版资产窗口 | 面板扩展和资源选择契约可用 |
 | A5 → A6 → A7 | 统一命令，修正编辑结果与文档路由，用 Null 和真实样本验收 | **阶段 A（P0）** 主窗与基础编辑契约通过 |
 | B1 → B2 → B3 → B4 | 属性和变换撤销、结构撤销、通用工具、交互与原生读回 | **阶段 B（P1）** 通用编辑层通过，并列明实际通过的后端与格式 |
-| 各后端独立验收 | 第 5 节的原生写回、重绑、数据保真及 SDK 验证 | 只对已验证的后端、格式和操作声明可用 |
+| M2-1 → M2-5 | Luban 默认启动、SDK、原生写回、数据保真、表面重绑与最终回归 | 本期方案收尾，只对已验证的 Luban 格式和操作声明可用 |
 
 首次完成 0.2 后从 A0 开始，后续按 0.1 续做。上一项的失败用例保留到下一项，禁止为通过测试删除断言。遇到某个引擎缺少能力时隔离该入口，继续做无关的通用工作。A 和 B 均通过才完成本期通用编辑器迁移。场景撤销仍禁用、没有真实后端往返或缺原版界面对照时，明确列出未过项。
 
 ### 1.1 基准、归属与构建边界
 
-- `G:/CrossEngineEditor` 是唯一产品开发树。`G:/o3de` 及 `Gems/CrossEngineEditor` 是只读源码参照，按需核对版本后单向复制。原仓库根的同名文档为评审副本，产品不回写 Gem，不使用联接、子模块或 O3DE SDK。旧 `Plan.md`、`Progress.md`、`editor_polish.md` 和各后端迁移记录保留历史上下文。旧决策与本文冲突时，以本文为准。
+- `G:/CrossEngineEditor` 是唯一产品开发树。`G:/o3de` 及 `Gems/CrossEngineEditor` 是只读源码参照，按需核对版本后单向复制。原仓库根的同名文档为评审副本，产品不回写 Gem，不使用联接、子模块或 O3DE SDK。[Plan.md](Plan.md) 和 [Progress.md](Progress.md) 的开头记录当前范围与进度，旧阶段正文、`editor_polish.md` 和各后端迁移记录保留历史上下文。旧决策与本文冲突时，以本文为准。
 - **行为基准**按 2026-12-22 用户确认改为官方 Windows O3DE 26.05 的 Qt 5.15 系列预编译版。保留 `359c297830` 作版本核对，不要求精确匹配该提交或 Qt 补丁号。**源码基准**为 `G:/o3de` 的 `8b6d1afa618d44462524d50c91483e2df3f16821` 工作树，包含 Qt 6 升级和 HiDPI 修正。复制前核查未提交差异。Qt 6.11.1 用同套私有头、DLL、插件和 moc/uic/rcc。保留 `AzQtApplication::InitializeDpiScaling`、`WindowDecorationWrapper` 和 Qt 6 事件签名，坐标在 Qt 与渲染边界只换算一次。
 - **一套进程服务。** 一个 Qt 事件循环、一个 ToolsApplication、一个选中的后端。换引擎重启。`main.cpp` 保留 `m_loadDynamicModules=false`。宿主与各后端禁止链接或加载 Atom RHI/RPI、CrySystem、旧 EditorLib 或未选引擎运行时。现有材质文档、动态属性和 Inspector 所用 `Vendor/AtomToolsFramework` 子集保留并核查实际依赖。
 - **文档归属。** 原生场景由后端读写，AZ 实体、反射和工具 Prefab 承载编辑交互。按 `UsesEditorPrefab()` 分流。原生场景保存失败、无可写路径或未实现保存时，禁止退回壳 Prefab 写盘。材质文档独立处理脏状态、撤销和关闭。
@@ -304,19 +315,36 @@ A 全量回归，B1–B3 均通过，再执行第 6.3 节完整操作与独立�
 - **兼容性。** 本期保持已有 CEE 工作区和插件源码层可适配的契约。原版 `XmlNodeRef` 布局导入、必须拿到 `QDockWidget*` 的旧插件和旧二进制 ABI 单独评估。只有出现具体兼容需求并具备样本时才扩展，不为此恢复旧运行时。
 - **`--engine=o3de`。** 当前未实现，按未知后端验退出码 2。若未来决定立项，再评估 O3DE 适配器和 C1 边界。现方案未授权引入 Atom。若将来允许，只能隔离在该适配器内部，不能给宿主或其他后端增加渲染依赖，也不能二次启动 Qt 或 ToolsApplication。
 
-### 5.2 继承的原生数据风险
+### 5.2 本期收尾条件，仅 Luban
 
-这些项来自 `review_new_editor_gpt.md` 第 4、6、7 节和原版独立构建记录。未验证的格式先限制覆盖写入，全部测试使用可丢弃副本。若该后端承担 A7 或 B4 样本，相关操作必须实际通过。无关后端的问题不阻断其他后端的通用界面验收。
+**默认启动。** 交付版须包含 Luban。在编入 Luban 的编辑器中，双击或不带参数启动，以及只传 `--project`、`--scene` 等参数时，均默认选择 Luban。显式 `--engine` 或兼容参数 `--backend` 优先，保留 `--engine=null` 和其他已编入后端的显式入口。缺值、重复、冲突、未知或不可用的显式选项继续报错并返回 2。Luban 初始化失败要明确报错并释放会话，禁止静默切换后端。专用 Null 构建不引入 Luban 依赖。
+
+从 `Code/Editor/Source/Application/CrossEngineEditorApplication.cpp` 的 `CreateBackendFromCommandLine()` 和 `Scripts/cee_smoke_luban.ps1` 入手。对照无参数、带场景但省略引擎、显式 Luban 和显式 Null 的进程日志。核对实际后端、首帧、镜像、启动和退出次数。无项目时不递归扫描启动目录，不覆盖用户文件。显式启动 Luban 的旧证据不能替代默认启动测试。
+
+**SDK 与数据。** 核对 `Code/Editor/cmake/Luban.cmake`、本机构建缓存、`CeeLubanRuntime.dll` 和 `I:/luban` 的实际版本。按匹配提交核对头、库、工具、生成文件及配套依赖。历史头快照用于复现，发布前用一致版本重建并回归。新产物与证据留在独立项目内，保留原基线。
 
 | 对象 | 当前限制与验证操作 | 通过条件 |
 | --- | --- | --- |
 | Luban | 首选真实样本。用 `LubanRuntimeTests.cpp` 产生三节点 `.lbp`，覆盖旧文件升级、同名节点、父子、持久键、非正或非均匀缩放、未知组件、损坏输入 | 受支持子集可编辑并由新运行时读回。无法保留的组件或变换明确拒绝，旧文件及当前场景不受损 |
+| 编辑与写回 | 对真实工程副本执行创建、改名、改属性、变换、换父、同级排序、复制、删除、撤销重做、保存和重开。核查组件、资产引用和未修改节点 | 逐步核对持久键、父级、顺序、选择、历史、脏状态和原生结果。退出后由独立 Luban 运行时重读。未验证或不能保真的格式禁止覆盖写入 |
+| 可靠性 | 针对可写路径验证只读、受控短写、取消、提交中断、保存副本、自动保存与恢复。未保存编辑时跨屏浮动、最小化、重建表面各 20 次，再正常退出 | 保持场景、选择、历史、脏状态和输入映射。重绑不得静默重载场景。失败保留原件或可恢复副本。实际会话启动和关闭各一次，无违规 |
+
+**Luban 引擎支持交接。** `I:/luban` 只读，用户负责补齐引擎实现。先区分 CEE 适配遗漏、SDK 版本不匹配和引擎本身能力不足。前两类在独立项目内处理。只有查过对应版本的源码、接口和可复现样本后，才把确认的引擎缺口写入 [Progress.md](Progress.md) 并及时告诉用户。列出所需的最小行为、影响、证据、当前保护和补齐后的复验方法。未查实的只列为待核实。用户补齐后重新核对版本、构建、接入并独立读回，再更新状态。必验项受阻时不得签收，也不停止其他可执行任务。
+
+**证据与边界。** 全部写入测试使用可丢弃副本。区分 Qt 合成事件、Windows 窗口消息、SendInput 和人工操作。优先自动化，剪贴板测试只用非交互窗口站，不改用户剪贴板。屏幕断电和运行中物理断开显示器已取消，不纳入验收。最终在 `Docs/SandboxReview/M2/acceptance.md` 记录实测能力、受限写入、引擎待补、失败、跳过与未验证项。不得用跳过或未验证结果签收。
+
+### 5.3 后续后端储备，暂缓实施
+
+以下保留 `review_new_editor_gpt.md` 第 4、6、7 节和原版独立构建记录中的验证要求。只有将来恢复相应后端生产化时才据此验收。现有自动化回归继续保留，共享代码改动造成的退化仍需修复。
+
+| 对象 | 当前限制与验证操作 | 通过条件 |
+| --- | --- | --- |
 | Filament | `FilamentBackend.cpp` 核对非活动场景和匹配失败节点。测试两个不相交场景、缺省场景缺失、GLB、同名同变换兄弟、蒙皮、动画、扩展、外部 URI | 打开即保存和仅改一个节点都不丢其他根或引用，无法匹配时禁止误写。完整写入同目录临时文件并独立重解析后提交 |
 | Godot | `GodotBackend.cpp` 对照 `I:/godot/scene/main/node.cpp`、`packed_scene.cpp` 和 `resource_saver.cpp`。测试普通子节点与嵌套实例、owner、`res://`、临时扩展名、UID 与依赖 | 用新 Godot 进程加载，新增和修改均保留，实例边界与 UID 未受损，不混用逻辑路径和系统文件路径 |
 | rbfx | `RbfxBackend.cpp` 对照 `I:/rbfx/Source/Urho3D/Resource/Resource.cpp`。先全量链接，再测多挂载点、同名资源、只读包、错误场景、XML 格式和中断 | 加载失败不进入可写态。按原 VFS 独立读回，只有预期源文件改变，无编辑器相机污染，无关闭重入崩溃 |
 | 所有声明可写的后端 | 覆盖只读、写满、取消、提交中断、保存副本和自动保存。编辑未保存时跨屏浮动、最小化、重建表面各 20 次，再正常退出 | 保持场景、选择、历史、dirty 和输入映射。表面重绑不能静默重载场景。失败保留原件或可恢复副本。选中运行时启动和关闭各一次，无会话违规 |
 
-SDK 按同一版本组合核对头、库、工具、生成文件与运行时。现有 Filament、Luban 头快照仅用于复现，发布前用一致提交重建并回归。rbfx 的指定源文件编译不能替代链接和真实运行。具体快照和开关在附录。
+后续各后端也要按同一版本组合核对 SDK。现有 Filament 头快照仅用于复现，发布前用一致提交重建并回归。rbfx 的指定源文件编译不能替代链接和真实运行。具体快照和开关在附录。
 
 ## 6. 执行命令和验收证据
 
@@ -344,7 +372,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portab
 ```powershell
 Set-Location -LiteralPath G:/CrossEngineEditor -ErrorAction Stop
 $nativeBuild = 'build/sandbox-native'
-cmake --preset windows-native -B $nativeBuild
+cmake --preset windows-native -B $nativeBuild -DCEE_ENABLE_DOCUMENT_TESTS=ON
 if ($LASTEXITCODE -ne 0) { throw '原生后端配置失败' }
 cmake --build $nativeBuild --config profile --target CrossEngineEditor --parallel 1
 if ($LASTEXITCODE -ne 0) { throw '原生后端构建失败' }
@@ -373,6 +401,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**2026-12-23 收尾范围更新。** 里程碑一验收提交为 `66d7a5e`。用户将本期里程碑二限定为 Luban，要求编辑器默认启动 Luban。已核对启动工厂和两套构建缓存，`sandbox-native` 启用 Luban、关闭独立 Diligent，`sandbox-null` 两者均关闭。当前源码只有显式选择 Luban 才创建该后端。此次仅更新方案与交接记录，默认启动尚待实施和实测。下方历史记录中的其他后端生产化安排由 0.4 和 5.2 取代。
 
 **F8 里程碑一验收通过**　2026-12-23。从 f0649dd 继续，F3 afeb729、F2 f7d3f9d、F4 44f5618。本轮结论优先于下方 round4 和更早的记录。本轮用 windows 和 windows-native 重新配置，构建 profile。Null 在 44f5618 通过。仅 Godot 临时项目日志配置和检查发生变化后，原生在 165457c 重新配置、构建并完整执行。Null 用时 57.54 秒，原生 135.09 秒。两套 CTest 均零失败、零跳过。两套部署的只读搬迁均覆盖 Null 宿主。原生首轮 18/19 的失败保留在 F8-first。最终按原并发度 2 和原错误判定执行。Null 13/13、原生 19/19，check_no_atom 均通过。Luban、Godot、Filament 分别运行 50、85、572 帧，启动和关闭各一次，0 违规。原生 F8-last.log 独立读回剪贴板和场景，窗口消息原件与恢复副本 911614E86302… 一致，Godot 材质与两张预览一致。已复核[验收报告和后端清单](Docs/SandboxReview/M1/acceptance.md)与[四档对照](Docs/SandboxReview/M1/comparison.md)。A7、B4 按当前版本通过。历史 Manual3 的命令序列仍未知。未把物理断屏、缺服务功能或未测后端记为通过。
 

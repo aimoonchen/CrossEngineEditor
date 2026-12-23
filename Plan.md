@@ -1,5 +1,15 @@
 # CrossEngineEditor 最终方案（Plan）
 
+## 当前收尾范围（2026-12-23）
+
+里程碑一已在 `66d7a5e` 验收。**里程碑二仅推进 Luban 后端生产化，交付版默认启动 Luban。** 省略引擎选项时选择 Luban，显式 `--engine` 或 `--backend` 优先。保留 Null 测试构建及其他后端现有入口。Godot、Filament、rbfx 和独立 Diligent 的生产化均暂缓，不阻塞本期收尾。
+
+实施顺序和通过条件以 [独立迁移执行方案](cee_independent.md) 第 0.4、5.2 节为准。先验证默认启动，再完成 SDK 一致性、原生数据保真、失败恢复和最终回归。CEE 接入问题在 `G:/CrossEngineEditor` 解决。确认需要 Luban 引擎新增支持时，写入 [Progress.md](Progress.md) 并告知用户，由用户补齐引擎实现。下次会话使用 [prompt.md](prompt.md)。
+
+## 原项目设计与实施记录
+
+下文保留原项目的设计背景和当时的实施状态。旧仓库路径、后端优先级及待办清单不作为独立项目的当前执行指令。
+
 > 跨引擎 All-in-One 游戏引擎编辑器：以 O3DE `AzToolsFramework` 为编辑器内核，引擎经"后端契约"可替换接入。
 > 本文 = 项目**初始方案**（Part A，设计原则与领域模型，历久不变）+ **当前落地方案**（Part B，反映当前仓库代码实现）。
 > 全部内容已与 `Gems/CrossEngineEditor/Code/Source` 逐一核对，消除与实现不符的历史表述。
@@ -90,14 +100,13 @@
   - `ISceneRenderer` — 表面生命周期（`OnSurfaceCreated` / `OnSurfaceResized`(uint32,uint32；跨线程原子快照走 `PackViewportSize` 辅助) / `OnSurfaceAboutToBeDestroyed`）+ overlay 3 原语（`SubmitLines` / `SubmitTriangles` / `SetDepthTest`，包在 `Begin/EndOverlayFrame` 内）；
   - `IEntityMirror` — 场景树镜像、双向编辑、`GetWorldBounds`、`RaycastNode`、`SaveScene`、`CreateObject`/`DestroyObject`；
   - `IAssetSource` — 资产枚举 + 缩略图。
-- 启动 `--backend rbfx|godot|diligent|null` + `--project <path>` + `--scene <相对资源根路径>`。
+- 当前交付目标为默认启动 Luban，允许显式选择已编入的后端。启动规则详见独立迁移执行方案第 5.2 节。
 - 坐标系转换单点收口 `EngineTransformConverter`（§B6），后端只在边缘调用。
 
 **目录布局（实际）**：`Code/Source/{Application, Window, Viewport, Backends, BackendAPI, Framework, Profiling}`
 （初始方案设想的 `EditorShell/`、`RenderCore/` 未采用——`GenericDebugDisplay` 在 `Viewport/`，命令面板/Workspaces 在 `Window/`）。
 
-**工程构建**：CMake 开关 `CEE_ENABLE_RBFX / CEE_ENABLE_GODOT / CEE_ENABLE_DILIGENT / CEE_ENABLE_TRACY`（默认全 ON）。
-**rbfx 与 Diligent 编译期互斥**（rbfx 开启时 Diligent 自动关，默认走 rbfx；`External/CMakeLists.txt:103`）。
+**工程构建**　独立项目交付配置需启用 `CEE_ENABLE_LUBAN`。专用 Null 配置保留。rbfx 与独立 Diligent 编译期互斥，编译开关和运行时引擎选择分别核对。
 - rbfx：`add_subdirectory(I:/rbfx)`，target `Urho3D`（C++17）；剥 O3DE `/WX`、预置 `O3DE_DEPENDENCIES_CACHED_*`；关 NAVIGATION/SYSTEMUI/RMLUI/PROFILING/NETWORK、只留 D3D12；EASTL（`ea::`）容器在后端边缘转 AZStd。
 - Godot：out-of-tree scons 产 `godot.<cfg>.dll`，**运行时 `LoadLibrary` + `GetProcAddress` 加载**（构建期不链接，仅需 checkout 头存在）；C-API 入口 `libgodot_create_godot_instance(argc, argv, init)`（Godot 4.8）。
 - Diligent：作"无引擎演示后端"；O3DE 运行时依赖遍历器预缓存 hack 规避静态库循环依赖爆栈（依赖 O3DE 内部属性名，升级有碎裂风险，已注释）。
@@ -230,7 +239,7 @@ BackendAPI 边界恒 O3DE(Z-up/RH/米)；`EngineTransformConverter` 单点收口
 - ✅ 拖放 → 视口 spawn（2026-08-17 落地）：`HandleAssetDrop` 落点 → `CreateObject` → 全量重镜像（`RefreshFromEngine`）；`.mat/.material/.ani` 走选中赋值。
 - ⏳ Godot 源资源导入依赖 `EditorFileSystem`：文档流程缓解（首次先跑 `godot --headless --editor --quit-after 1` 生成导入缓存）；进程内跑 EditorFileSystem 为独立项。IAssetSource 升 SQLite 留后续。
 
-## B10. 待办与验收（唯一清单）
+## B10. 原项目待办与验收（历史记录）
 
 **实测验收（最优先）**：
 1. 点选全链路（rbfx + Godot）：点 mesh 精确选中、橙框、Outliner/Inspector 联动、gizmo 拖拽框跟随、Ctrl 多选、Select 模式纯净点选；确认修 8/9/10 后天空盒/灯光/旋转大盒不再抢选（含 "Geometry 100" 茶壶本体命中而旁边空白不误选）。
