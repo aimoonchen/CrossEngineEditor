@@ -110,7 +110,16 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
         {
             break;
         }
-        luban += _wcsicmp(name, L"CeeLubanRuntime.dll") == 0;
+        if (!_wcsicmp(name, L"CeeLubanRuntime.dll"))
+        {
+            if (_wcsicmp(entry.szExePath, (bin + L"\\CeeLubanRuntime.dll").c_str()) != 0)
+            {
+                std::fwprintf(stderr, L"External Luban runtime: %ls\n", entry.szExePath);
+                valid = false;
+                break;
+            }
+            ++luban;
+        }
         godot += !_wcsnicmp(name, L"libgodot", 8) || !_wcsnicmp(name, L"godot.", 6);
         if (!_wcsnicmp(name, L"Atom_", 5) || !_wcsnicmp(name, L"CommonFeaturesAtom", 18) ||
             !_wcsnicmp(name, L"LmbrCentral", 11) || !_wcsnicmp(name, L"CrySystem", 9) ||

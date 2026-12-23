@@ -29,12 +29,12 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
-| 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`，进入时 `67505d6` 干净，两枚基线标签正常。Qt 6.11.1、VS 18 x64。只读核对 `G:/o3de`、Qt、`I:/luban`。旧 SDK 与引擎版本不同。 |
+| 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`，进入时 `67505d6` 干净。保留 `baseline-independent`、`milestone-1-sandbox-parity`。Qt 6.11.1、VS 18 x64。`G:/o3de`、Qt 源码和 `I:/luban` 只读，交付 SDK 使用本树内匹配副本。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 里程碑一 `66d7a5e` 保留。M2-1 `97b32f9`、M2-2 `5d94386`、M2-3 `8785780`、M2-4 通过。M2-5 正在跑新树全量原生 CTest，收集两套搬迁、默认启动、依赖检查与读回结果。交付构建 `build/m2-native/bin/profile`。 |
+| 进行中与下一步 | 本期已收尾。M1 `66d7a5e`，M2-1 `97b32f9`、M2-2 `5d94386`、M2-3 `8785780`、M2-4 `9c5b1a3`、M2-5 通过，验收提交用 `git log -1 --oneline --grep=^M2-5` 查询。默认启动 `build/m2-native/bin/profile/CrossEngineEditor.exe`。无未完成的本期必验项，不自动扩大后端或写入范围。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
-| 验证证据与阻塞 | M1 见 [验收报告](Docs/SandboxReview/M1/acceptance.md)。保留 Manual3。M2 见 6.3 和各构建树 `evidence/M2/round1`。原生旧产物、哈希及 M2-1 实测在 `sandbox-native`，新 SDK 构建与后续记录在 `m2-native`。 |
+| 验证证据与阻塞 | [M1 验收报告](Docs/SandboxReview/M1/acceptance.md) 和 [M2 验收报告](Docs/SandboxReview/M2/acceptance.md)。M2 见 6.3 和各树 `evidence/M2/round1`。Null 13/13、原生 19/19，零跳过。十万节点完整重建 56.77 秒，未承诺大场景实时性。历史 Manual3 留存。 |
 | Luban 引擎支持 | 无已确认需用户补齐的引擎能力。`7a0562f` 同父排序由 CEE 通过队列解除再挂回复原。材质导入、物理射线 API 存在，当前可写场景没有这两类组件。现有样例工程未找到场景产品，使用 SDK 构造场景并保留真实工程资产，详见 6.3。 |
 
 ### 0.2 首次实施先保存现状
@@ -84,7 +84,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 用途 | 路径与核对方法 |
 | --- | --- |
 | CEE 适配与测试 | `Code/Editor/Source/Backends/LubanBackend.cpp`、`LubanRuntime.cpp`，以及 [RunLuban.cmake](Code/Editor/Tests/RunLuban.cmake)、[LubanRuntimeTests.cpp](Code/Editor/Tests/LubanRuntimeTests.cpp) |
-| Luban 源码及 SDK | 只读参照 `I:/luban`。本次核对 HEAD 为 `7a0562f`。原生缓存使用 `3rdParty/luban-sdk-cd2ed21`、`3rdParty/luban-diligent-bb821b7` 和 `I:/luban/build/windows-ninja`。先核实库的实际版本，不用最新源码推断旧 SDK 的行为。 |
+| Luban 源码及 SDK | 只读参照 `I:/luban`，核对 HEAD 为 `7a0562f`。交付使用 `3rdParty/luban-7a0562f`、其 DiligentCore 与 `build/luban-7a0562f`。原 `sandbox-native` 的 cd2ed21、bb821b7 与 `I:/luban/build/windows-ninja` 只留历史复现。配置时按 6.2 覆盖旧预设。 |
 | Qt 与 O3DE | 只读参照 `G:/Qt/6.11.1/Src`、`G:/o3de`。官方界面对照样本在 `I:/CEE-F1-Official-2605`。 |
 | 其他只读参考 | `I:/filament`、`I:/godot`、`I:/UnrealEngine`、`I:/rbfx`。按需查阅，不扩大本期生产化范围。 |
 
@@ -414,6 +414,12 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**M2-5 最终验收通过 · 2026-12-23**　见 [实测范围、限制与复现命令](Docs/SandboxReview/M2/acceptance.md)。按 6.1 用 `windows` 增量构建 `build/sandbox-null`。按 6.2 用 `windows-native` 在独立 `build/m2-native` 先构建不依赖 Luban 的框架，再用匹配路径开启 Luban 并构建完整 `CrossEngineEditor`，两套 profile 均使用 `--parallel 1`。全量 CTest 均加 `-j 2 --output-on-failure --no-tests=error`。Null `M2-null-all.log` 13/13、123.09 秒，原生 `M2-native-all.log` 19/19、134.71 秒，零失败、零跳过。`M2-native-all-last.log` 证实非交互窗口站只复用已核对的 CEE 测试数据，退出后剪贴板和剪切前后产品分别独立读回。Qt 和窗口消息两套 Luban 编辑后分别读回三个相同产品，哈希 `666d51ac41d1…` 和 `fcfd407e2896…`。`-VerifyScene` 再验混合倍率轮原件通过，见 `M2-final-{verify,hashes}.log`。
+
+两套 `Scripts/check_no_atom.ps1` 和 `Scripts/cee_smoke_portable.ps1` 通过，日志前缀 `null-`、`M2-native-`。Null 搬迁 `relocation-e3fcae33…` 未引入 Luban，原生 `relocation-2533c138…` 缺 DLL 时退出 2，恢复本地 DLL 后只读无参数 16 帧。`Scripts/cee_smoke_luban.ps1 -Bin build/m2-native/bin/profile -Documents` 全部通过，`M2-final-launch.log` 和 `cee-luban-4e7b8675…` 的无参数、仅工程、仅场景、工程与场景、显式与兼容 Luban 分别为 10、29、34、30、43、48 帧。PowerShell 合并重定向时会将 SDK 的版本横幅标记为 NativeCommandError，已按实际退出码、逐进程日志和单独重定向的 `M2-final-verify.err` 核实。保留原构建、用户预设和里程碑一标签，无远程推送。
+
+**本机临时文件**　初次复制 SDK 时误带上游构建缓存到 `3rdParty/luban-7a0562f/build`，共 5,235 个文件，约 9.65 GiB。自动审批以策略限制拒绝了目录清理及按哈希仅清理重复文件的操作，均未执行。核对结果在 `m2-native/evidence/M2/round1/temporary-copy-check.csv`，其中 5,233 个与上游文件相同。该目录已忽略，不参与构建、提交和交付。配套 SDK 产物实际在 `build/luban-7a0562f`。
 
 **M2-4 保存保护、表面与性能通过 · 2026-12-23**　按 M2-3 同命令在 `M2-4-stress` 增设 `CEE_WINDOWS_INPUT=1`、`CEE_LUBAN_STRESS=1`，在 `M2-4-mixed` 再设 `CEE_MIXED_DPI=1`、`QT_SCREEN_SCALE_FACTORS=1;2`。LG HDR 4K 与 DELL P2715Q 的系统倍率 1.50/1.50，混合倍率 1.00/2.00。未保存时跨屏移动浮动 Inspector、主窗最小化和销毁重建表面各 20、60 轮，通过每轮重拾取、场景字节、选择、脏状态和可撤销检查，分别 21、61 次 D3D12 ready，含首次。编辑与重开 751/104、1898/92 帧，每进程一次启停、零违规。Windows 消息输入十步重做第七步回到干净保存点，Qt 合成路径七步。取消关闭、保存副本、重复自动保存、只读属性、锁定替换、受控短写、取消提交、失败重试、回放拒绝后恢复均通过。每轮三份文件新进程读回 5 节点，哈希组内一致，`roundtrip.log` 记录 `5c22fca661ee…`、`119771049bbc…` 和 M2-3 对照。两轮均比对真实工程 90 个文件。未执行物理断屏、硬件断电、实际填满磁盘或用户桌面输入。
 
