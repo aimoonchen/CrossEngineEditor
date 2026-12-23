@@ -13,7 +13,7 @@
 //! main window is reparented (SetParent + WS_CHILD) into the viewport, so it presents straight
 //! into the editor viewport. (Godot's --wid alone does NOT produce a WS_CHILD, so the reparent
 //! step is required — see the EmbedGodotWindow note and PROGRESS.md.) Godot is embedded via the
-//! libgodot C-API that ships in the checkout:
+//! libgodot C API exposed by the SDK:
 //!
 //!   GDExtensionObjectPtr libgodot_create_godot_instance(int argc, char* argv[],
 //!                                                        GDExtensionInitializationFunction init);
@@ -21,17 +21,14 @@
 //!
 //! Per-frame we pump GodotInstance::iteration() (godot_migration.md §2).
 //!
-//! IMPORTANT (build vs. runtime): libgodot is built OUT OF TREE with scons into a shared
-//! library (godot.<cfg>.dll). This backend loads that DLL at RUNTIME via LoadLibrary +
-//! GetProcAddress, so it does NOT link Godot at build time and needs no generated Godot
-//! headers to compile. The object-mirror / property / asset work (godot_migration.md §2) is driven through
-//! the GDExtension interface obtained from the created instance (all implemented below).
+//! Compile with the published GDExtension header. Load the matching libgodot.dll
+//! from the editor directory at runtime and obtain the API from the created instance.
 //!
 //! Coordinates cross the BackendAPI boundary in O3DE convention (Z-up / right-handed / metres)
 //! and are converted at the edge by EngineTransformConverter (Godot = Y-up / right-handed /
 //! -Z forward), i.e. O3DE [x,y,z] -> Godot [x, z, -y] (Plan §B6).
 //!
-//! Compiled only when the Godot checkout is available (CEE_HAVE_GODOT).
+//! Compiled only when the Godot SDK is available (CEE_HAVE_GODOT).
 
 #include <BackendAPI/IAssetSource.h>
 #include <BackendAPI/IEngineBackend.h>

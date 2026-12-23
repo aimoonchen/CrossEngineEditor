@@ -70,6 +70,18 @@ try {
         throw "Unexpected unavailable engine diagnostic. See $reject"
     }
     if ($luban) {
+        Copy-Item -LiteralPath (Join-Path $source 'Luban.dll') -Destination $bin
+        $launch.RedirectStandardError = Join-Path $stage 'missing-adapter.log'
+        $process = Start-Process @launch
+        try {
+            $null = $process.Handle
+            if (!$process.WaitForExit(20000) -or $process.ExitCode -ne 2 -or
+                ![IO.File]::ReadAllText($launch.RedirectStandardError).Contains('Luban runtime unavailable')) {
+                throw "Missing CEE adapter should be rejected. See $stage"
+            }
+        } finally {
+            if (!$process.HasExited) { $process.Kill() }
+        }
         Copy-Item -LiteralPath (Join-Path $source 'CeeLubanRuntime.dll') -Destination $bin
     }
     [IO.Directory]::SetAccessControl($bin, $acl)
@@ -88,7 +100,7 @@ try {
         $session = if ($luban) { 'luban starts=1 stops=1 frames=[1-9][0-9]*' } else { 'null starts=0 stops=0 frames=0' }
         if ($output -notmatch "CEE session $session violations=0" -or
             $output -match 'Trace::Assert|Trace::Error|CEE session violation' -or
-            ($luban -and (!$output.Contains('Luban mirrored 1 nodes.') -or !$output.Contains('CEE D3D12 first present completed.')))) {
+            ($luban -and (!$output.Contains('Luban mirrored 1 nodes.') -or !$output.Contains('CEE Luban first present completed.')))) {
             throw "Unexpected default startup. See $log"
         }
         Write-Host "PASS relocated default $engine and unavailable Luban rejection"

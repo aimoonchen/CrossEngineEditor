@@ -63,6 +63,12 @@ if (!$SourceOnly) {
         'Framework/AzFramework/AzFramework', 'Framework/AzFramework/AzFramework.NativeUI',
         'Framework/AzQtComponents/AzQtComponents', 'Framework/AzToolsFramework/AzToolsFramework',
         'Framework/AzToolsFramework/AzToolsFramework.Static')
+    $targets += 'Editor/CeeBackendNull'
+    foreach ($backend in 'Luban','Diligent','Rbfx','Filament','Godot') {
+        if ($cache -match "(?m)^CEE_ENABLE_${backend}:BOOL=ON\s*$") {
+            $targets += "Editor/CeeBackend$backend"
+        }
+    }
     if ($cache -match '(?m)^CEE_ENABLE_LUBAN:BOOL=ON\s*$') {
         $targets += 'Editor/CeeLubanRuntime'
     }
@@ -71,6 +77,13 @@ if (!$SourceOnly) {
         $project = Get-Content -LiteralPath $file -Raw
         if ($project -match '(?i)[A-Z]:[\\/]o3de[\\/]') {
             $failures.Add("Upstream repository path in $target")
+        }
+        if ($target -eq 'Editor/CrossEngineEditor') {
+            foreach ($settings in [regex]::Matches($project, '<AdditionalIncludeDirectories[^>]*>(.*?)</AdditionalIncludeDirectories>')) {
+                if ($settings.Value -match '(?i)[\\/](?:luban(?:-[^\\/;]+)?|DiligentCore|Urho3D|gltfio|filament|godot)[\\/]') {
+                    $failures.Add("Backend SDK header paths leaked into $target")
+                }
+            }
         }
         foreach ($match in [regex]::Matches($project, '<AdditionalDependencies[^>]*>(.*?)</AdditionalDependencies>|<ProjectReference [^>]+>')) {
             if ($match.Value -match $blocked) {

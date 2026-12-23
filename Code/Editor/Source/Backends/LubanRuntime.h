@@ -50,5 +50,5 @@ namespace CrossEngineEditor
         virtual bool SetChildOrder(uint64_t parent, std::span<const uint64_t> children) = 0;
     };
     using CreateLubanRuntime = LubanRuntime* (*)(const wchar_t* project, uint64_t guid);
-    inline constexpr char LubanRuntimeEntry[] = "CreateCeeLubanV4";
+    inline constexpr char LubanRuntimeEntry[] = "CreateCeeLubanV5";
 }

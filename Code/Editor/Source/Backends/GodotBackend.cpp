@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <BackendAPI/BackendFactory.h>
 #include <BackendAPI/EngineSession.h>
 #include <Backends/GodotBackend.h>
 #include <Framework/EngineNodeComponent.h>
@@ -26,6 +27,7 @@
 #include <cstdlib>
 
 AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileInfoList>
@@ -37,6 +39,11 @@ AZ_POP_DISABLE_WARNING
 
 namespace CrossEngineEditor
 {
+    AZStd::unique_ptr<IEngineBackend> CreateGodotBackend()
+    {
+        return AZStd::make_unique<GodotBackend>();
+    }
+
     namespace
     {
         constexpr EngineSpace k_space = EngineSpace::Godot;
@@ -49,14 +56,6 @@ namespace CrossEngineEditor
         using PFN_libgodot_create =
             GDExtensionObjectPtr (*)(int argc, char* argv[], GDExtensionInitializationFunction init_func);
         using PFN_libgodot_destroy = void (*)(GDExtensionObjectPtr instance);
-
-        constexpr const char* kLibGodotNames[] = {
-            "godot.windows.editor.dev.x86_64.dll",
-            "godot.windows.editor.x86_64.dll",
-            "libgodot.windows.editor.dev.x86_64.dll",
-            "libgodot.windows.editor.x86_64.dll",
-            "libgodot.dll",
-        };
 
         //! The GDExtension init callback libgodot invokes during create. It hands us the
         //! GDExtensionInterfaceGetProcAddress we need to talk to the engine. We stash the resolved
@@ -258,20 +257,14 @@ namespace CrossEngineEditor
     bool GodotBackend::LoadLibGodot()
     {
 #if defined(AZ_PLATFORM_WINDOWS)
-        for (const char* name : kLibGodotNames)
+        const QString path = QCoreApplication::applicationDirPath() + QStringLiteral("/libgodot.dll");
+        m_state.m_libgodotModule = ::LoadLibraryExW(path.toStdWString().c_str(), nullptr,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        if (m_state.m_libgodotModule)
         {
-            HMODULE module = ::LoadLibraryA(name);
-            if (module != nullptr)
-            {
-                m_state.m_libgodotModule = module;
-                return true;
-            }
+            return true;
         }
-        AZ_Warning("CrossEngineEditor", false,
-            "Godot backend: no libgodot DLL found (looked for godot.windows.editor.*.dll / "
-            "libgodot.dll on PATH / next to the executable). Build it with: "
-            "scons platform=windows target=editor library_type=shared_library. "
-            "Cannot start the requested Godot runtime.");
+        AZ_Warning("CrossEngineEditor", false, "Godot SDK runtime unavailable at %s", qPrintable(path));
 #endif
         return false;
     }
@@ -338,38 +331,25 @@ namespace CrossEngineEditor
         // iteration follows immediately (Plan §B3 single-loop).
         if (!m_state.m_started)
         {
-#if defined(CEE_GODOT_HEADER_VERSION_MAJOR) && defined(CEE_GODOT_HEADER_VERSION_MINOR)
-            // Header/runtime handshake: the GDExtension headers come from the CEE_GODOT_ROOT
-            // checkout while the engine comes from its bin/ libgodot DLL, and the two can drift
-            // apart (checkout updated without rebuilding the DLL -> silently mixed ABI). Compare
-            // major.minor once at startup; the constants are injected by the CMake facade from
-            // the checkout's git tag.
+            // A stale or unidentifiable DLL must never start the engine loop.
+            AZStd::string version;
             if (GDExtensionObjectPtr engine = m_state.m_api.GetSingleton("Engine"))
             {
-                const GodotVariant versionInfo = m_state.m_api.Call(engine, "get_version_info");
-                if (m_state.m_api.TypeOf(versionInfo) == GDEXTENSION_VARIANT_TYPE_DICTIONARY)
+                const GodotVariant info = m_state.m_api.Call(engine, "get_version_info");
+                if (m_state.m_api.TypeOf(info) == GDEXTENSION_VARIANT_TYPE_DICTIONARY)
                 {
-                    const AZStd::string runtimeVersion = m_state.m_api.VariantStringToAz(
-                        m_state.m_api.DictGet(versionInfo, "string"));
-                    const size_t dot = runtimeVersion.find('.');
-                    if (dot != AZStd::string::npos)
-                    {
-                        const int runtimeMajor = atoi(runtimeVersion.substr(0, dot).c_str());
-                        const int runtimeMinor = atoi(runtimeVersion.substr(dot + 1).c_str());
-                        if (runtimeMajor != CEE_GODOT_HEADER_VERSION_MAJOR ||
-                            runtimeMinor != CEE_GODOT_HEADER_VERSION_MINOR)
-                        {
-                            AZ_Warning("CrossEngineEditor", false,
-                                "Godot backend: runtime libgodot is '%s' but the headers were built from "
-                                "Godot %d.%d. Rebuild the DLL (scons platform=windows target=editor "
-                                "library_type=shared_library) or point -DCEE_GODOT_ROOT at the matching checkout.",
-                                runtimeVersion.c_str(),
-                                CEE_GODOT_HEADER_VERSION_MAJOR, CEE_GODOT_HEADER_VERSION_MINOR);
-                        }
-                    }
+                    version = m_state.m_api.VariantStringToAz(m_state.m_api.DictGet(info, "string"));
                 }
             }
-#endif
+            const auto expected = AZStd::string::format("%d.%d", CEE_GODOT_HEADER_VERSION_MAJOR, CEE_GODOT_HEADER_VERSION_MINOR);
+            if (version != expected && !version.starts_with(expected + ".") && !version.starts_with(expected + "-"))
+            {
+                AZ_Error("CrossEngineEditor", false, "Godot runtime '%s' does not match SDK %s.",
+                    version.c_str(), expected.c_str());
+                m_state.m_running = false;
+                UnloadLibGodot();
+                return;
+            }
             m_state.m_api.Call(m_state.m_instance, "start");
             m_state.m_started = true;
 

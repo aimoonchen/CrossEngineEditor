@@ -75,8 +75,7 @@ set(FILES
     Source/Viewport/GizmoManager.cpp
     Source/Viewport/CrossEngineViewportSelection.h
     Source/Viewport/CrossEngineViewportSelection.cpp
-    Source/Backends/NullBackend.h
-    Source/Backends/NullBackend.cpp
+    Source/BackendAPI/BackendFactory.h
     Source/BackendAPI/BackendTypes.h
     Source/BackendAPI/IEngineBackend.h
     Source/BackendAPI/ISceneRenderer.h
@@ -142,7 +141,6 @@ set(FILES
 # AzToolsFramework AssetBrowser widget headers it includes are fragile there.
 set(SKIP_UNITY_BUILD_INCLUSION_FILES
     Source/Window/CeeHotKeys.cpp
-    Source/Backends/NullBackend.cpp
     AzAssetBrowser/AzAssetBrowserWindow.cpp
     Source/MaterialEditor/Vendor/AtomToolsFramework/Inspector/PropertyWidgets/PropertyStringBrowseEditCtrl.cpp
 )

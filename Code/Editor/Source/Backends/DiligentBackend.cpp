@@ -4,10 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <BackendAPI/BackendFactory.h>
 #include <Backends/DiligentBackend.h>
 
 namespace CrossEngineEditor
 {
+    AZStd::unique_ptr<IEngineBackend> CreateDiligentBackend()
+    {
+        return AZStd::make_unique<DiligentBackend>();
+    }
+
     std::expected<void, BackendError> DiligentBackend::Initialize(const BackendInitParams& params)
     {
         // Device + swapchain are created lazily on first surface expose (Plan §B2); the entity /

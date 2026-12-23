@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <BackendAPI/BackendFactory.h>
 #include <BackendAPI/EngineSession.h>
 #include "FilamentBackend.h"
 
@@ -29,14 +30,6 @@
 #include <AzCore/std/sort.h>
 #include <AzToolsFramework/Entity/EditorEntityContextBus.h>
 
-// cgltf_write implementation - define in exactly one TU. Its fopen() trips C4996 under
-// /WX (third-party CRT choice), so park that warning for the include.
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#define CGLTF_WRITE_IMPLEMENTATION
-#include <cgltf_write.h>
-#pragma warning(pop)
-
 // resgen-embedded blobs (CEE .mat pipeline in External/CMakeLists.txt; prefix cee_filamat).
 #include <cee_filamat.h>             // CEE_FILAMAT_CEE_OVERLAY_DATA/SIZE etc.
 #include <materials/uberarchive.h>   // UBERARCHIVE_DEFAULT_DATA/SIZE
@@ -47,18 +40,23 @@
 
 namespace CrossEngineEditor
 {
+    AZStd::unique_ptr<IEngineBackend> CreateFilamentBackend()
+    {
+        return AZStd::make_unique<FilamentBackend>();
+    }
+
     namespace
     {
         constexpr EngineSpace k_space = EngineSpace::Filament; //!< Y-up RH, -Z forward (as Godot).
         constexpr const char* k_logTag = "CrossEngineEditor";
 
-        //! High bit marking a mirror node handle as a created-node id (not a cgltf index).
+        //! High bit marking a mirror node handle as a created-node id (not a glTF index).
         constexpr AZ::u64 k_createdHandleBit = 0x8000'0000'0000'0000ull;
 
-        //! Column-major cgltf matrix -> AZ::Matrix4x4. Same memory interpretation, no transpose:
+        //! Column-major glTF matrix -> AZ::Matrix4x4. Same memory interpretation, no transpose:
         //! a column-vector operator M equals the row-vector operator M^T, which is exactly the
         //! row-major read of the same 16 floats (translation ends up in the last AZ row).
-        AZ::Matrix4x4 MatrixFromCgltf(const cgltf_float m[16])
+        AZ::Matrix4x4 MatrixFromGltf(const float m[16])
         {
             AZ::Matrix4x4 out;
             for (int r = 0; r < 4; ++r)
@@ -71,7 +69,7 @@ namespace CrossEngineEditor
             return out;
         }
 
-        //! Row-vector point transform (v * M), matching MatrixFromCgltf's convention.
+        //! Row-vector point transform (v * M), matching MatrixFromGltf's convention.
         AZ::Vector3 TransformPointRow(const AZ::Matrix4x4& m, const AZ::Vector3& p)
         {
             return AZ::Vector3(
@@ -80,11 +78,11 @@ namespace CrossEngineEditor
                 p.GetX() * m.GetElement(0, 2) + p.GetY() * m.GetElement(1, 2) + p.GetZ() * m.GetElement(2, 2) + m.GetElement(3, 2));
         }
 
-        //! Extract rotation/scale from a MatrixFromCgltf result. Its AZ rows are the true
+        //! Extract rotation/scale from a MatrixFromGltf result. Its AZ rows are the true
         //! matrix's basis vectors (the read transposes), and AZ stores basis images in
         //! COLUMNS (Matrix3x3: GetBasisX == GetColumn(0)) - so the basis must go into
         //! columns, else the extracted quaternion is the inverse rotation.
-        AZ::Quaternion RotationFromCgltfMatrix(
+        AZ::Quaternion RotationFromGltfMatrix(
             const AZ::Matrix4x4& m, float& outUniformScale)
         {
             const AZ::Vector3 basisX(m.GetElement(0, 0), m.GetElement(0, 1), m.GetElement(0, 2));
@@ -101,11 +99,11 @@ namespace CrossEngineEditor
             return AZ::Quaternion::CreateFromMatrix3x3(rot).GetNormalized();
         }
 
-        //! Engine-space local mat4 for a cgltf node, for TransformManager::setTransform.
-        filament::math::mat4f EngineLocalMatrix(const cgltf_node* node)
+        //! Engine-space local mat4 for a glTF node, for TransformManager::setTransform.
+        filament::math::mat4f EngineLocalMatrix(const filament::gltfio::SceneNode* node)
         {
-            cgltf_float lm[16];
-            cgltf_node_transform_local(node, lm);
+            float lm[16];
+            node->localTransform(lm);
             using filament::math::float4;
             using filament::math::mat4f;
             return mat4f(
@@ -115,39 +113,19 @@ namespace CrossEngineEditor
                 float4(lm[12], lm[13], lm[14], lm[15]));
         }
 
-        //! World AABB of one cgltf node's own mesh (accessor min/max x world matrix), O3DE space.
-        AZ::Aabb WorldBoundsOfNode(const cgltf_node* node)
+        //! World AABB of one glTF node's own mesh (accessor min/max x world matrix), O3DE space.
+        AZ::Aabb WorldBoundsOfNode(const filament::gltfio::SceneNode* node)
         {
-            if (!node || !node->mesh)
+            float minimum[3], maximum[3];
+            if (!node || !node->localBounds(minimum, maximum))
             {
                 return AZ::Aabb::CreateNull();
             }
-            AZ::Aabb engineBox = AZ::Aabb::CreateNull();
-            for (cgltf_size p = 0; p < node->mesh->primitives_count; ++p)
-            {
-                for (cgltf_size a = 0; a < node->mesh->primitives[p].attributes_count; ++a)
-                {
-                    const cgltf_attribute& attr = node->mesh->primitives[p].attributes[a];
-                    if (attr.type != cgltf_attribute_type_position)
-                    {
-                        continue;
-                    }
-                    const cgltf_accessor* acc = attr.data;
-                    if (acc->has_min && acc->has_max)
-                    {
-                        engineBox.AddPoint(AZ::Vector3(acc->min[0], acc->min[1], acc->min[2]));
-                        engineBox.AddPoint(AZ::Vector3(acc->max[0], acc->max[1], acc->max[2]));
-                    }
-                    break;
-                }
-            }
-            if (!engineBox.IsValid())
-            {
-                return AZ::Aabb::CreateNull();
-            }
-            cgltf_float wm[16];
-            cgltf_node_transform_world(node, wm);
-            const AZ::Matrix4x4 world = MatrixFromCgltf(wm);
+            const auto engineBox = AZ::Aabb::CreateFromMinMax(
+                AZ::Vector3(minimum[0], minimum[1], minimum[2]), AZ::Vector3(maximum[0], maximum[1], maximum[2]));
+            float wm[16];
+            node->worldTransform(wm);
+            const AZ::Matrix4x4 world = MatrixFromGltf(wm);
             const AZ::Vector3 lo = engineBox.GetMin();
             const AZ::Vector3 hi = engineBox.GetMax();
             AZ::Aabb out = AZ::Aabb::CreateNull();
@@ -167,7 +145,7 @@ namespace CrossEngineEditor
         //! the heuristic falloff (I/0.05)^(1/4) - mirrored from AssetLoader.cpp:1361-1387 so
         //! edit-time matches load-time.
         void ApplyLightToRender(filament::Engine& engine, utils::Entity entity,
-            cgltf_light_type type, const float color[3], float intensity, float range,
+            filament::gltfio::LightKind type, const float color[3], float intensity, float range,
             float innerCone, float outerCone)
         {
             auto& lm = engine.getLightManager();
@@ -177,7 +155,7 @@ namespace CrossEngineEditor
                 return;
             }
             lm.setColor(inst, filament::LinearColor{ color[0], color[1], color[2] });
-            if (type == cgltf_light_type_directional)
+            if (type == filament::gltfio::LightKind::Directional)
             {
                 lm.setIntensity(inst, intensity);
             }
@@ -186,7 +164,7 @@ namespace CrossEngineEditor
                 lm.setIntensityCandela(inst, intensity);
             }
             lm.setFalloff(inst, range > 0.0f ? range : std::pow(intensity / 0.05f, 0.25f));
-            if (type == cgltf_light_type_spot)
+            if (type == filament::gltfio::LightKind::Spot)
             {
                 lm.setSpotLightCone(inst, innerCone, outerCone);
             }
@@ -251,7 +229,7 @@ namespace CrossEngineEditor
     {
         m_sceneRenderer.Teardown();
 
-        // gltfio teardown order: asset (frees the live cgltf doc) -> loaders -> providers
+        // gltfio teardown order: asset (frees the live glTF doc) -> loaders -> providers
         // (docs: providers outlive the ResourceLoader that references them).
         if (m_state.assetLoader)
         {
@@ -260,7 +238,7 @@ namespace CrossEngineEditor
                 m_state.assetLoader->destroyAsset(m_state.asset);
                 m_state.asset = nullptr;
             }
-            m_state.cgltfData = nullptr;
+            m_state.document = nullptr;
             filament::gltfio::AssetLoader::destroy(&m_state.assetLoader);
         }
         delete m_state.resourceLoader;
@@ -720,149 +698,24 @@ namespace CrossEngineEditor
         }
         m_s.scene->addEntities(m_s.asset->getEntities(), m_s.asset->getEntityCount());
 
-        // The live cgltf document is the scene truth (plan §6.1). Never call
-        // releaseSourceData() - the doc stays resident for editing + saving.
-        m_s.cgltfData = const_cast<cgltf_data*>(
-    static_cast<const cgltf_data*>(m_s.asset->getSourceAsset()));
+        m_s.document = filament::gltfio::getSceneDocument(*m_s.asset);
+        if (!m_s.document)
+        {
+            AZ_Error(k_logTag, false, "Filament SDK did not return an editable scene document.");
+            return;
+        }
         AZ_Printf(k_logTag, "filament: loaded %s (%u nodes)\n", m_s.scenePath.c_str(),
-            m_s.cgltfData ? static_cast<unsigned>(m_s.cgltfData->nodes_count) : 0u);
+            static_cast<unsigned>(m_s.document->nodeCount()));
         BuildNodeEntityMap();
     }
 
     void FilamentBackend::FilamentSceneRenderer::BuildNodeEntityMap()
     {
-        if (!m_s.cgltfData || !m_s.asset || !m_s.engine)
+        m_s.nodeEntities.resize(m_s.document->nodeCount());
+        for (size_t i = 0; i < m_s.nodeEntities.size(); ++i)
         {
-            return;
+            m_s.nodeEntities[i] = m_s.document->entityAt(i);
         }
-        cgltf_data* data = m_s.cgltfData;
-        auto& tm = m_s.engine->getTransformManager();
-        auto& rm = m_s.engine->getRenderableManager();
-        auto& lm = m_s.engine->getLightManager();
-
-        m_s.nodeEntities.assign(data->nodes_count, utils::Entity{});
-
-        // Root set = default-scene roots + un-scened parentless nodes (the same set gltfio
-        // recurses from, AssetLoader.cpp:517-536). Their entities are the children of the
-        // asset's root, but gltfio iterates its root set through a robin_map, so the root
-        // creation order is arbitrary: match roots to entities by (name, TRS, mesh, light
-        // type) signature. Identical signatures are interchangeable nodes.
-        AZStd::vector<cgltf_node*> roots;
-        AZStd::vector<bool> isRoot(data->nodes_count, false);
-        const cgltf_scene* scene = data->scene ? data->scene
-            : (data->scenes_count > 0 ? &data->scenes[0] : nullptr);
-        if (scene)
-        {
-            for (cgltf_size i = 0; i < scene->nodes_count; ++i)
-            {
-                const size_t idx = static_cast<size_t>(scene->nodes[i] - data->nodes);
-                if (idx < data->nodes_count && !isRoot[idx])
-                {
-                    isRoot[idx] = true;
-                    roots.push_back(scene->nodes[i]);
-                }
-            }
-        }
-        for (size_t i = 0; i < data->nodes_count; ++i)
-        {
-            if (data->nodes[i].parent == nullptr && !isRoot[i])
-            {
-                isRoot[i] = true;
-                roots.push_back(&data->nodes[i]);
-            }
-        }
-
-        const utils::Entity assetRoot = m_s.asset->getInstance()->getRoot();
-        const auto rootInst = tm.getInstance(assetRoot);
-        AZStd::vector<utils::Entity> rootEntities(tm.getChildCount(rootInst));
-        tm.getChildren(rootInst, rootEntities.data(), rootEntities.size());
-        AZStd::vector<bool> taken(rootEntities.size(), false);
-
-        auto lightTypeOf = [&lm](utils::Entity entity) -> int
-        {
-            const auto inst = lm.getInstance(entity);
-            if (!inst.isValid())
-            {
-                return -1;
-            }
-            switch (lm.getType(inst))
-            {
-            case filament::LightManager::Type::SUN:
-            case filament::LightManager::Type::DIRECTIONAL: return 0;
-            case filament::LightManager::Type::POINT: return 1;
-            default: return 2; // spot flavours
-            }
-        };
-
-        // Recursive association: TransformManager PREPENDS children, so each parent's child
-        // list is the cgltf child order reversed (FTransformManager::insertNode).
-        AZStd::function<void(cgltf_node*, utils::Entity)> associate =
-            [&](cgltf_node* node, utils::Entity entity)
-        {
-            m_s.nodeEntities[static_cast<size_t>(node - data->nodes)] = entity;
-            const size_t count = static_cast<size_t>(node->children_count);
-            if (!count)
-            {
-                return;
-            }
-            AZStd::vector<utils::Entity> children(tm.getChildCount(tm.getInstance(entity)));
-            tm.getChildren(tm.getInstance(entity), children.data(), children.size());
-            const size_t n = AZStd::min(count, children.size());
-            for (size_t i = 0; i < n; ++i)
-            {
-                associate(node->children[i], children[count - 1 - i]);
-            }
-        };
-
-        int unmatched = 0;
-        for (cgltf_node* root : roots)
-        {
-            cgltf_float rootLocal[16];
-            cgltf_node_transform_local(root, rootLocal);
-            const char* rootName = root->name ? root->name : "";
-
-            bool matched = false;
-            for (size_t i = 0; i < rootEntities.size() && !matched; ++i)
-            {
-                if (taken[i])
-                {
-                    continue;
-                }
-                const utils::Entity candidate = rootEntities[i];
-                const char* candidateName = m_s.asset->getName(candidate);
-                const bool nameOk = (candidateName ? strcmp(candidateName, rootName) == 0
-                    : rootName[0] == '\0');
-                if (!nameOk || rm.hasComponent(candidate) != (root->mesh != nullptr)
-                    || lightTypeOf(candidate) != (root->light
-                        ? (root->light->type == cgltf_light_type_directional ? 0
-                            : root->light->type == cgltf_light_type_point ? 1 : 2)
-                        : -1))
-                {
-                    continue;
-                }
-                const filament::math::mat4f& local = tm.getTransform(tm.getInstance(candidate));
-                bool transformOk = true;
-                for (int e16 = 0; e16 < 16 && transformOk; ++e16)
-                {
-                    transformOk = std::abs(local[e16 / 4][e16 % 4] - rootLocal[e16]) < 0.001f;
-                }
-                if (!transformOk)
-                {
-                    continue;
-                }
-                taken[i] = true;
-                matched = true;
-                associate(root, candidate);
-            }
-            if (!matched)
-            {
-                ++unmatched;
-            }
-        }
-        AZ_Warning(k_logTag, unmatched == 0,
-            "filament: %d root node(s) could not be matched to render entities "
-            "(duplicate identical roots); their viewport edits will not drive the renderer.",
-            unmatched);
     }
 
     // =====================================================================
@@ -870,13 +723,13 @@ namespace CrossEngineEditor
     // =====================================================================
 
     void FilamentBackend::FilamentEntityMirror::MirrorNodeRecursive(
-        cgltf_node* node, AZ::EntityId parentId, AZStd::vector<AZ::Entity*>& out)
+        filament::gltfio::SceneNode* node, AZ::EntityId parentId, AZStd::vector<AZ::Entity*>& out)
     {
-        if (!node || !m_s.cgltfData)
+        if (!node || !m_s.document)
         {
             return;
         }
-        const size_t nodeIndex = static_cast<size_t>(node - m_s.cgltfData->nodes);
+        const size_t nodeIndex = node->index();
 
         // Deleted nodes stay in the doc until save; they are detached from the hierarchy, so
         // the walk cannot reach them. Un-scened bones would be walked as roots here - skip
@@ -891,46 +744,46 @@ namespace CrossEngineEditor
 
         PropertyBag bag;
         const char* className = "Node";
-        if (node->light)
+        if (node->light())
         {
-            className = node->light->type == cgltf_light_type_directional ? "DirectionalLight"
-                : node->light->type == cgltf_light_type_point ? "PointLight" : "SpotLight";
+            className = node->light()->type == filament::gltfio::LightKind::Directional ? "DirectionalLight"
+                : node->light()->type == filament::gltfio::LightKind::Point ? "PointLight" : "SpotLight";
             auto* color = aznew EnginePropertyColor();
             color->m_name = k_propColor;
             color->m_category = "Light";
             color->m_value = AZ::Color(
-                node->light->color[0], node->light->color[1], node->light->color[2], 1.0f);
+                node->light()->color[0], node->light()->color[1], node->light()->color[2], 1.0f);
             bag.m_items.push_back(color);
 
             auto* intensity = aznew EnginePropertyDouble();
             intensity->m_name = k_propIntensity;
             intensity->m_category = "Light";
-            intensity->m_value = node->light->intensity;
+            intensity->m_value = node->light()->intensity;
             bag.m_items.push_back(intensity);
 
             auto* range = aznew EnginePropertyDouble();
             range->m_name = k_propRange;
             range->m_category = "Light";
-            range->m_value = node->light->range;
+            range->m_value = node->light()->range;
             bag.m_items.push_back(range);
 
-            if (node->light->type == cgltf_light_type_spot)
+            if (node->light()->type == filament::gltfio::LightKind::Spot)
             {
                 auto* inner = aznew EnginePropertyDouble();
                 inner->m_name = k_propInnerCone;
                 inner->m_category = "Light";
-                inner->m_value = node->light->spot_inner_cone_angle;
+                inner->m_value = node->light()->spotInnerCone;
                 bag.m_items.push_back(inner);
                 auto* outer = aznew EnginePropertyDouble();
                 outer->m_name = k_propOuterCone;
                 outer->m_category = "Light";
-                outer->m_value = node->light->spot_outer_cone_angle;
+                outer->m_value = node->light()->spotOuterCone;
                 bag.m_items.push_back(outer);
             }
         }
 
         AZ::Entity* entity = aznew AZ::Entity(
-            node->name && node->name[0] ? node->name : (node->light ? className : "Node"));
+            node->name() && node->name()[0] ? node->name() : (node->light() ? className : "Node"));
         auto* nodeComp = entity->CreateComponent<EngineNodeComponent>();
         nodeComp->SetMirrorData(className, AZStd::move(bag));
         nodeComp->SetNodeHandle(static_cast<AZ::u64>(nodeIndex));
@@ -943,9 +796,9 @@ namespace CrossEngineEditor
         }
         out.push_back(entity);
 
-        for (cgltf_size i = 0; i < node->children_count; ++i)
+        for (size_t i = 0; i < node->childCount(); ++i)
         {
-            MirrorNodeRecursive(node->children[i], entityId, out);
+            MirrorNodeRecursive(node->childAt(i), entityId, out);
         }
     }
 
@@ -954,8 +807,8 @@ namespace CrossEngineEditor
     {
         const EngineState::CreatedNode& created = m_s.createdNodes[createdIndex];
         const char* className = created.isLight
-            ? (created.lightType == cgltf_light_type_directional ? "DirectionalLight"
-                : created.lightType == cgltf_light_type_point ? "PointLight" : "SpotLight")
+            ? (created.lightType == filament::gltfio::LightKind::Directional ? "DirectionalLight"
+                : created.lightType == filament::gltfio::LightKind::Point ? "PointLight" : "SpotLight")
             : "Node";
 
         PropertyBag bag;
@@ -976,7 +829,7 @@ namespace CrossEngineEditor
             range->m_category = "Light";
             range->m_value = created.range;
             bag.m_items.push_back(range);
-            if (created.lightType == cgltf_light_type_spot)
+            if (created.lightType == filament::gltfio::LightKind::Spot)
             {
                 auto* inner = aznew EnginePropertyDouble();
                 inner->m_name = k_propInnerCone;
@@ -995,7 +848,7 @@ namespace CrossEngineEditor
             created.name.empty() ? className : created.name.c_str());
         auto* nodeComp = entity->CreateComponent<EngineNodeComponent>();
         nodeComp->SetMirrorData(className, AZStd::move(bag));
-        // Created-node handle: high bit marks "not a cgltf node index"; the payload is the
+        // Created-node handle: high bit marks "not a glTF node index"; the payload is the
         // node's stable id (vector indices shift when DestroyObject erases).
         nodeComp->SetNodeHandle(k_createdHandleBit | created.id);
 
@@ -1014,21 +867,14 @@ namespace CrossEngineEditor
         m_entityToCreatedIndex.clear();
         m_pendingParent.clear();
 
-        if (!m_s.cgltfData)
+        if (!m_s.document)
         {
             return;
         }
-        cgltf_data* data = m_s.cgltfData;
-        const cgltf_scene* scene = data->scene ? data->scene
-            : (data->scenes_count > 0 ? &data->scenes[0] : nullptr);
-
         AZStd::vector<AZ::Entity*> docEntities;
-        if (scene)
+        for (size_t i = 0; i < m_s.document->rootCount(); ++i)
         {
-            for (cgltf_size i = 0; i < scene->nodes_count; ++i)
-            {
-                MirrorNodeRecursive(scene->nodes[i], AZ::EntityId(), docEntities);
-            }
+            MirrorNodeRecursive(m_s.document->rootAt(i), AZ::EntityId(), docEntities);
         }
         out.insert(out.end(), docEntities.begin(), docEntities.end());
 
@@ -1063,15 +909,15 @@ namespace CrossEngineEditor
         // gizmo / Outliner show it in place (rbfx same pattern, RbfxBackend.cpp:877-905).
         for (const auto& [entityId, nodeIndex] : m_entityToNodeIndex)
         {
-            if (nodeIndex >= m_s.cgltfData->nodes_count)
+            if (nodeIndex >= m_s.document->nodeCount())
             {
                 continue;
             }
-            cgltf_float wm[16];
-            cgltf_node_transform_world(&m_s.cgltfData->nodes[nodeIndex], wm);
-            const AZ::Matrix4x4 world = MatrixFromCgltf(wm);
+            float wm[16];
+            m_s.document->nodeAt(nodeIndex)->worldTransform(wm);
+            const AZ::Matrix4x4 world = MatrixFromGltf(wm);
             float scale = 1.0f;
-            const AZ::Quaternion engineRot = RotationFromCgltfMatrix(world, scale);
+            const AZ::Quaternion engineRot = RotationFromGltfMatrix(world, scale);
             AZ::TransformBus::Event(entityId, &AZ::TransformBus::Events::SetWorldTM,
                 AZ::Transform::CreateFromQuaternionAndTranslation(
                     EngineTransformConverter::RotationFromEngine(k_space, engineRot),
@@ -1103,7 +949,7 @@ namespace CrossEngineEditor
     void FilamentBackend::FilamentEntityMirror::EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out)
     {
         // Curated table: empty node + the three creatable glTF light types (plan §6.4;
-        // cgltf has no "focused spot" distinction - that is a Filament runtime nuance).
+        // glTF has no "focused spot" distinction - that is a Filament runtime nuance).
         out.push_back({ "Filament", "empty_node", "Empty Node" });
         out.push_back({ "Filament/Lights", "directional", "Directional Light" });
         out.push_back({ "Filament/Lights", "point", "Point Light" });
@@ -1145,8 +991,8 @@ namespace CrossEngineEditor
             return EditResult::Changed;
         }
 
-        cgltf_node* node = ResolveNode(entityId);
-        if (!node || !m_s.cgltfData)
+        filament::gltfio::SceneNode* node = ResolveNode(entityId);
+        if (!node || !m_s.document)
         {
             return EditResult::Rejected;
         }
@@ -1161,7 +1007,7 @@ namespace CrossEngineEditor
         // Engine-space world matrix T*R*S, assembled column-major by hand (row-vector AZ math
         // would need a transpose; this is 3 basis vectors + origin).
         AZ::Matrix3x3 rotM = AZ::Matrix3x3::CreateFromQuaternion(rot);
-        cgltf_float world[16] = {};
+        float world[16] = {};
         for (int c = 0; c < 3; ++c)
         {
             world[c * 4 + 0] = rotM.GetElement(0, c) * scale;
@@ -1173,43 +1019,38 @@ namespace CrossEngineEditor
         world[14] = pos.GetZ();
         world[15] = 1.0f;
 
-        const AZ::Matrix4x4 worldAz = MatrixFromCgltf(world);
-        cgltf_float current[16];
-        cgltf_node_transform_world(node, current);
-        if (MatrixFromCgltf(current).IsClose(worldAz))
+        const AZ::Matrix4x4 worldAz = MatrixFromGltf(world);
+        float current[16];
+        node->worldTransform(current);
+        if (MatrixFromGltf(current).IsClose(worldAz))
         {
             return EditResult::Unchanged;
         }
         AZ::Matrix4x4 localAz = worldAz;
-        if (node->parent)
+        if (node->parent())
         {
-            cgltf_float parentWorld[16];
-            cgltf_node_transform_world(node->parent, parentWorld);
-            localAz = worldAz * MatrixFromCgltf(parentWorld).GetInverseFull();
+            float parentWorld[16];
+            node->parent()->worldTransform(parentWorld);
+            localAz = worldAz * MatrixFromGltf(parentWorld).GetInverseFull();
         }
 
         // Decompose the engine-space local matrix into TRS and write the document fields.
         float lscale = 1.0f;
-        const AZ::Quaternion q = RotationFromCgltfMatrix(localAz, lscale);
+        const AZ::Quaternion q = RotationFromGltfMatrix(localAz, lscale);
 
-        node->has_matrix = 0; // An edited matrix node becomes TRS (shear is not editable in v1).
-        node->translation[0] = localAz.GetElement(3, 0);
-        node->translation[1] = localAz.GetElement(3, 1);
-        node->translation[2] = localAz.GetElement(3, 2);
-        node->has_translation = 1;
-        node->rotation[0] = q.GetX();
-        node->rotation[1] = q.GetY();
-        node->rotation[2] = q.GetZ();
-        node->rotation[3] = q.GetW();
-        node->has_rotation = 1;
-        node->scale[0] = node->scale[1] = node->scale[2] = lscale;
-        node->has_scale = 1;
+        const float translation[] = { localAz.GetElement(3, 0), localAz.GetElement(3, 1), localAz.GetElement(3, 2) };
+        const float rotation[] = { q.GetX(), q.GetY(), q.GetZ(), q.GetW() };
+        const float localScale[] = { lscale, lscale, lscale };
+        if (!node->setLocalTransform(translation, rotation, localScale))
+        {
+            return EditResult::Rejected;
+        }
 
         // Render layer dual write (M7): recompute the local mat4 from the edited TRS.
         if (m_s.engine)
         {
             auto& tm = m_s.engine->getTransformManager();
-            const size_t idx = static_cast<size_t>(node - m_s.cgltfData->nodes);
+            const size_t idx = node->index();
             if (idx < m_s.nodeEntities.size())
             {
                 if (auto inst = tm.getInstance(m_s.nodeEntities[idx]); inst.isValid())
@@ -1223,7 +1064,7 @@ namespace CrossEngineEditor
 
     EditResult FilamentBackend::FilamentEntityMirror::OnEditorPropertyChanged(AZ::EntityId entityId)
     {
-        // Curated light table -> cgltf fields + LightManager setters (plan §6.3/§6.4).
+        // Curated light table -> glTF fields + LightManager setters (plan §6.3/§6.4).
         AZ::Entity* entity = nullptr;
         AZ::ComponentApplicationBus::BroadcastResult(
             entity, &AZ::ComponentApplicationBus::Events::FindEntity, entityId);
@@ -1271,7 +1112,7 @@ namespace CrossEngineEditor
             }
             readDouble(k_propIntensity, created->intensity);
             readDouble(k_propRange, created->range);
-            if (created->lightType == cgltf_light_type_spot)
+            if (created->lightType == filament::gltfio::LightKind::Spot)
             {
                 readDouble(k_propInnerCone, created->spotInnerCone);
                 readDouble(k_propOuterCone, created->spotOuterCone);
@@ -1289,8 +1130,8 @@ namespace CrossEngineEditor
             return EditResult::Changed;
         }
 
-        cgltf_node* node = ResolveNode(entityId);
-        cgltf_light* light = node ? node->light : nullptr;
+        filament::gltfio::SceneNode* node = ResolveNode(entityId);
+        auto* light = node ? node->light() : nullptr;
         if (!light)
         {
             return EditResult::Rejected;
@@ -1306,10 +1147,10 @@ namespace CrossEngineEditor
         }
         readDouble(k_propIntensity, light->intensity);
         readDouble(k_propRange, light->range);
-        if (light->type == cgltf_light_type_spot)
+        if (light->type == filament::gltfio::LightKind::Spot)
         {
-            readDouble(k_propInnerCone, light->spot_inner_cone_angle);
-            readDouble(k_propOuterCone, light->spot_outer_cone_angle);
+            readDouble(k_propInnerCone, light->spotInnerCone);
+            readDouble(k_propOuterCone, light->spotOuterCone);
         }
 
         if (!changed)
@@ -1320,14 +1161,14 @@ namespace CrossEngineEditor
         {
             return EditResult::Changed;
         }
-        const size_t idx = static_cast<size_t>(node - m_s.cgltfData->nodes);
+        const size_t idx = node->index();
         if (idx >= m_s.nodeEntities.size())
         {
             return EditResult::Changed;
         }
         ApplyLightToRender(*m_s.engine, m_s.nodeEntities[idx], light->type,
             light->color, light->intensity, light->range,
-            light->spot_inner_cone_angle, light->spot_outer_cone_angle);
+            light->spotInnerCone, light->spotOuterCone);
         return EditResult::Changed;
     }
 
@@ -1348,21 +1189,21 @@ namespace CrossEngineEditor
         if (spec.m_typeId == "directional")
         {
             created.isLight = true;
-            created.lightType = cgltf_light_type_directional;
+            created.lightType = filament::gltfio::LightKind::Directional;
             created.intensity = 1.0f; // Lux.
             created.name = "Directional Light";
         }
         else if (spec.m_typeId == "point")
         {
             created.isLight = true;
-            created.lightType = cgltf_light_type_point;
+            created.lightType = filament::gltfio::LightKind::Point;
             created.intensity = 10000.0f; // Candela; glTF sample-range default.
             created.name = "Point Light";
         }
         else if (spec.m_typeId == "spot")
         {
             created.isLight = true;
-            created.lightType = cgltf_light_type_spot;
+            created.lightType = filament::gltfio::LightKind::Spot;
             created.intensity = 10000.0f;
             created.name = "Spot Light";
         }
@@ -1387,14 +1228,14 @@ namespace CrossEngineEditor
         if (created.isLight)
         {
             filament::LightManager::Builder builder(
-                created.lightType == cgltf_light_type_directional
+                created.lightType == filament::gltfio::LightKind::Directional
                     ? filament::LightManager::Type::DIRECTIONAL
-                    : created.lightType == cgltf_light_type_point
+                    : created.lightType == filament::gltfio::LightKind::Point
                         ? filament::LightManager::Type::POINT
                         : filament::LightManager::Type::FOCUSED_SPOT);
             builder.direction({0.0f, 0.0f, -1.0f}); // Node forward; the transform drives it.
             builder.color({created.color[0], created.color[1], created.color[2]});
-            if (created.lightType == cgltf_light_type_directional)
+            if (created.lightType == filament::gltfio::LightKind::Directional)
             {
                 builder.intensity(created.intensity);
             }
@@ -1402,7 +1243,7 @@ namespace CrossEngineEditor
             {
                 builder.intensityCandela(created.intensity);
             }
-            if (created.lightType == cgltf_light_type_spot)
+            if (created.lightType == filament::gltfio::LightKind::Spot)
             {
                 builder.spotLightCone(created.spotInnerCone, created.spotOuterCone);
             }
@@ -1459,62 +1300,39 @@ namespace CrossEngineEditor
             return EditResult::Changed;
         }
 
-        cgltf_node* node = ResolveNode(entityId);
-        if (!node || !m_s.cgltfData)
+        filament::gltfio::SceneNode* node = ResolveNode(entityId);
+        if (!node || !m_s.document)
         {
             return EditResult::Rejected;
         }
-        const size_t nodeIndex = static_cast<size_t>(node - m_s.cgltfData->nodes);
+        const size_t nodeIndex = node->index();
 
-        // Detach from the parent's children / scene roots (memmove compress; the doc entry
-        // itself stays until the save-time reachability merge prunes it - plan §6.3).
-        auto removeFromList = [](cgltf_node** list, cgltf_size& count, cgltf_node* target)
-        {
-            for (cgltf_size i = 0; i < count; ++i)
-            {
-                if (list[i] == target)
-                {
-                    for (cgltf_size j = i; j + 1 < count; ++j)
-                    {
-                        list[j] = list[j + 1];
-                    }
-                    --count;
-                    return true;
-                }
-            }
-            return false;
-        };
-        bool removed = false;
-        if (node->parent)
-        {
-            removed = removeFromList(node->parent->children, node->parent->children_count, node);
-        }
-        if (m_s.cgltfData->scene)
-        {
-            removed |= removeFromList(m_s.cgltfData->scene->nodes, m_s.cgltfData->scene->nodes_count, node);
-        }
-
-        if (!removed)
-        {
-            return EditResult::Rejected;
-        }
-        // Collect the subtree's render entities and destroy them (scene + components + entity).
+        // Read the hierarchy before detaching it. The SDK may invalidate node views.
         EngineState::DeletedNode dead;
         dead.nodeIndex = nodeIndex;
-        AZStd::function<void(cgltf_node*)> collect = [&](cgltf_node* n)
+        AZStd::vector<size_t> detached;
+        AZStd::function<void(filament::gltfio::SceneNode*)> collect = [&](filament::gltfio::SceneNode* n)
         {
-            const size_t idx = static_cast<size_t>(n - m_s.cgltfData->nodes);
+            const size_t idx = n->index();
             if (idx < m_s.nodeEntities.size() && !m_s.nodeEntities[idx].isNull())
             {
                 dead.entities.push_back(m_s.nodeEntities[idx]);
-                m_s.nodeEntities[idx].clear();
+                detached.push_back(idx);
             }
-            for (cgltf_size i = 0; i < n->children_count; ++i)
+            for (size_t i = 0; i < n->childCount(); ++i)
             {
-                collect(n->children[i]);
+                collect(n->childAt(i));
             }
         };
         collect(node);
+        if (!m_s.document->detachSubtree(nodeIndex))
+        {
+            return EditResult::Rejected;
+        }
+        for (size_t index : detached)
+        {
+            m_s.nodeEntities[index].clear();
+        }
         if (m_s.engine && m_s.scene)
         {
             for (utils::Entity entity : dead.entities)
@@ -1529,11 +1347,11 @@ namespace CrossEngineEditor
 
     bool FilamentBackend::FilamentEntityMirror::SaveScene(const AZStd::string& path)
     {
-        if (!m_s.cgltfData)
+        if (!m_s.document)
         {
             return false;
         }
-        cgltf_data* data = m_s.cgltfData;
+        filament::gltfio::SceneDocument* data = m_s.document;
 
         AZStd::string targetPath = path.empty() ? m_s.scenePath : path;
         if (targetPath.empty())
@@ -1542,277 +1360,20 @@ namespace CrossEngineEditor
             return false;
         }
 
-        // ---- Save-time reachability merge (plan §6.3) -------------------------------
-        // cgltf cross references are raw pointers into data->nodes, so runtime edits never
-        // touch that array. Here we build the pruned + extended node list the file gets:
-        // reachable = default-scene walk + skin joints + animation targets (closed under
-        // ancestors), then the created nodes appended. Deleted nodes were detached at
-        // destroy time, so the walk skips them naturally.
-        AZStd::unordered_map<cgltf_node*, size_t> newIndex;
-        AZStd::vector<cgltf_node*> order;
-
-        auto includeWithAncestors = [&](cgltf_node* n)
+        // The SDK owns glTF references, including skins, animations, lights and binary chunks.
+        // Submit pending additions without mutating the live document during a save attempt.
+        AZStd::vector<filament::gltfio::NodeAddition> additions;
+        additions.reserve(m_s.createdNodes.size());
+        for (const auto& created : m_s.createdNodes)
         {
-            AZStd::vector<cgltf_node*> chain;
-            for (cgltf_node* p = n; p; p = p->parent)
-            {
-                chain.push_back(p);
-            }
-            for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-            {
-                if (!newIndex.count(*it))
-                {
-                    newIndex[*it] = order.size();
-                    order.push_back(*it);
-                }
-            }
-        };
-        if (data->scene)
-        {
-            AZStd::function<void(cgltf_node*)> walk = [&](cgltf_node* n)
-            {
-                includeWithAncestors(n); // no-op for already-included ancestors
-                for (cgltf_size i = 0; i < n->children_count; ++i)
-                {
-                    walk(n->children[i]);
-                }
-            };
-            for (cgltf_size i = 0; i < data->scene->nodes_count; ++i)
-            {
-                includeWithAncestors(data->scene->nodes[i]);
-                for (cgltf_size c = 0; c < data->scene->nodes[i]->children_count; ++c)
-                {
-                    walk(data->scene->nodes[i]->children[c]);
-                }
-            }
+            additions.push_back({ created.parentNodeIndex, created.name.c_str(), created.translation,
+                created.rotation, created.scale, created.lightType, created.color, created.intensity,
+                created.range, created.spotInnerCone, created.spotOuterCone });
         }
-        for (cgltf_size s = 0; s < data->skins_count; ++s)
-        {
-            for (cgltf_size j = 0; j < data->skins[s].joints_count; ++j)
-            {
-                includeWithAncestors(data->skins[s].joints[j]);
-            }
-        }
-        for (cgltf_size a = 0; a < data->animations_count; ++a)
-        {
-            for (cgltf_size c = 0; c < data->animations[a].channels_count; ++c)
-            {
-                if (data->animations[a].channels[c].target_node)
-                {
-                    includeWithAncestors(data->animations[a].channels[c].target_node);
-                }
-            }
-        }
-        const size_t docCount = order.size();
-        const size_t createdCount = m_s.createdNodes.size();
-
-        // Lights: old array + created light definitions (node->light must point into it).
-        AZStd::vector<cgltf_light> lights(
-            data->lights, data->lights + data->lights_count);
-        for (const EngineState::CreatedNode& created : m_s.createdNodes)
-        {
-            if (!created.isLight)
-            {
-                continue;
-            }
-            cgltf_light light = {};
-            light.color[0] = created.color[0];
-            light.color[1] = created.color[1];
-            light.color[2] = created.color[2];
-            light.intensity = created.intensity;
-            light.type = created.lightType;
-            light.range = created.range;
-            light.spot_inner_cone_angle = created.spotInnerCone;
-            light.spot_outer_cone_angle = created.spotOuterCone;
-            lights.push_back(light);
-        }
-
-        // Merged node array. Capacity is exact: entries must not move once referenced.
-        AZStd::vector<cgltf_node> nodes;
-        nodes.reserve(docCount + createdCount);
-        AZStd::vector<AZStd::vector<cgltf_node*>> childLists(docCount);
-        for (size_t i = 0; i < docCount; ++i)
-        {
-            cgltf_node copy = *order[i];
-            if (copy.parent)
-            {
-                const auto it = newIndex.find(copy.parent);
-                copy.parent = (it != newIndex.end()) ? &nodes[it->second] : nullptr;
-            }
-            // cgltf_write resolves node->light by pointer diff against data->lights, so
-            // repoint at the extended lights array built above.
-            if (copy.light)
-            {
-                copy.light = &lights[static_cast<size_t>(copy.light - data->lights)];
-            }
-            childLists[i].reserve(copy.children_count);
-            for (cgltf_size c = 0; c < copy.children_count; ++c)
-            {
-                const auto it = newIndex.find(copy.children[c]);
-                if (it != newIndex.end())
-                {
-                    childLists[i].push_back(&nodes[it->second]);
-                }
-            }
-            nodes.push_back(copy);
-        }
-        for (size_t i = 0; i < createdCount; ++i)
-        {
-            const EngineState::CreatedNode& created = m_s.createdNodes[i];
-            cgltf_node node = {};
-            node.name = const_cast<char*>(created.name.c_str()); // Lives through the write call.
-            node.has_translation = 1;
-            memcpy(node.translation, created.translation, sizeof(node.translation));
-            node.has_rotation = 1;
-            memcpy(node.rotation, created.rotation, sizeof(node.rotation));
-            node.has_scale = 1;
-            memcpy(node.scale, created.scale, sizeof(node.scale));
-            if (created.isLight)
-            {
-                // Index of this created light in the merged lights array.
-                size_t lightIdx = data->lights_count;
-                for (size_t j = 0; j < i; ++j)
-                {
-                    if (m_s.createdNodes[j].isLight)
-                    {
-                        ++lightIdx;
-                    }
-                }
-                node.light = &lights[lightIdx];
-            }
-            if (created.parentNodeIndex != AZStd::numeric_limits<size_t>::max()
-                && created.parentNodeIndex < m_s.cgltfData->nodes_count)
-            {
-                const auto it = newIndex.find(&m_s.cgltfData->nodes[created.parentNodeIndex]);
-                if (it != newIndex.end())
-                {
-                    node.parent = &nodes[it->second];
-                    childLists[it->second].push_back(nodes.data() + docCount + i);
-                }
-            }
-            nodes.push_back(node);
-        }
-        for (size_t i = 0; i < docCount; ++i)
-        {
-            nodes[i].children = childLists[i].empty() ? nullptr : childLists[i].data();
-            nodes[i].children_count = static_cast<cgltf_size>(childLists[i].size());
-        }
-
-        // Scenes: remap roots; created roots land in the default scene.
-        AZStd::vector<AZStd::vector<cgltf_node*>> sceneRoots(data->scenes_count);
-        AZStd::vector<cgltf_scene> scenes(data->scenes, data->scenes + data->scenes_count);
-        for (cgltf_size s = 0; s < data->scenes_count; ++s)
-        {
-            for (cgltf_size n = 0; n < data->scenes[s].nodes_count; ++n)
-            {
-                const auto it = newIndex.find(data->scenes[s].nodes[n]);
-                if (it != newIndex.end())
-                {
-                    sceneRoots[s].push_back(&nodes[it->second]);
-                }
-            }
-        }
-        cgltf_scene* defaultScene = data->scene
-            ? &scenes[data->scene - data->scenes]
-            : (data->scenes_count > 0 ? &scenes[0] : nullptr);
-        if (defaultScene)
-        {
-            const size_t defaultIdx = defaultScene - scenes.data();
-            for (size_t i = 0; i < createdCount; ++i)
-            {
-                const EngineState::CreatedNode& created = m_s.createdNodes[i];
-                const bool isRoot = created.parentNodeIndex == AZStd::numeric_limits<size_t>::max()
-                    || newIndex.find(&m_s.cgltfData->nodes[created.parentNodeIndex]) == newIndex.end();
-                if (isRoot)
-                {
-                    sceneRoots[defaultIdx].push_back(nodes.data() + docCount + i);
-                }
-            }
-        }
-        else if (createdCount > 0)
-        {
-            AZ_Warning(k_logTag, false,
-                "filament SaveScene: %u created node(s) dropped - the file declares no scene.",
-                static_cast<unsigned>(createdCount));
-        }
-        for (size_t s = 0; s < scenes.size(); ++s)
-        {
-            scenes[s].nodes = sceneRoots[s].empty() ? nullptr : sceneRoots[s].data();
-            scenes[s].nodes_count = static_cast<cgltf_size>(sceneRoots[s].size());
-        }
-
-        // Skins + animations: deep-copy their inner pointer arrays (a shallow struct copy
-        // would share them with the live doc, and remapping in place would leave the live
-        // doc pointing into this function's merged vector after it dies), then remap their
-        // node pointers into the merged array.
-        AZStd::vector<cgltf_skin> skins(data->skins, data->skins + data->skins_count);
-        AZStd::vector<AZStd::vector<cgltf_node*>> jointStorage(skins.size());
-        for (size_t s = 0; s < skins.size(); ++s)
-        {
-            jointStorage[s].assign(skins[s].joints, skins[s].joints + skins[s].joints_count);
-            skins[s].joints = jointStorage[s].data();
-            for (cgltf_node*& joint : jointStorage[s])
-            {
-                joint = &nodes[newIndex[joint]];
-            }
-            // cgltf_write resolves skin->skeleton by pointer diff against the merged nodes
-            // (cgltf_write.h:889) - remap it too, or the written index is garbage. A skeleton
-            // outside the joint ancestor closure degrades to null, which is honest.
-            if (skins[s].skeleton)
-            {
-                const auto it = newIndex.find(skins[s].skeleton);
-                skins[s].skeleton = (it != newIndex.end()) ? &nodes[it->second] : nullptr;
-            }
-        }
-        // Node copies still point at the ORIGINAL skins array; cgltf_write resolves
-        // node->skin by pointer diff against data->skins, so repoint them at the copy.
-        for (auto& node : nodes)
-        {
-            if (node.skin)
-            {
-                node.skin = &skins[static_cast<size_t>(node.skin - data->skins)];
-            }
-        }
-        AZStd::vector<cgltf_animation> animations(
-            data->animations, data->animations + data->animations_count);
-        AZStd::vector<AZStd::vector<cgltf_animation_channel>> channelStorage(animations.size());
-        for (size_t a = 0; a < animations.size(); ++a)
-        {
-            channelStorage[a].assign(
-                animations[a].channels, animations[a].channels + animations[a].channels_count);
-            animations[a].channels = channelStorage[a].data();
-            for (auto& channel : channelStorage[a])
-            {
-                if (channel.target_node)
-                {
-                    channel.target_node = &nodes[newIndex[channel.target_node]];
-                }
-            }
-        }
-
-        // Shallow doc copy pointing at the merged structures (cgltf_write only reads).
-        cgltf_data copy = *data;
-        // cgltf_write resolves the default scene by pointer arithmetic against data->scenes,
-        // so the copy's scene pointer must point into the remapped scenes array.
-        copy.scene = data->scene ? &scenes[static_cast<size_t>(data->scene - data->scenes)] : nullptr;
-        copy.nodes = nodes.data();
-        copy.nodes_count = static_cast<cgltf_size>(nodes.size());
-        copy.scenes = scenes.data();
-        copy.scenes_count = static_cast<cgltf_size>(scenes.size());
-        copy.lights = lights.data();
-        copy.lights_count = static_cast<cgltf_size>(lights.size());
-        copy.skins = skins.data();
-        copy.animations = animations.data();
-
-        cgltf_options options = {};
-        options.type = targetPath.ends_with(".glb") ? cgltf_file_type_glb : cgltf_file_type_gltf;
-
-        // Crash-safe save (editor_polish.md P0-8 / M2, rbfx same): write .tmp, promote with .bak.
         const AZStd::string tmpPath = targetPath + ".cee.tmp";
-        if (cgltf_write_file(&options, tmpPath.c_str(), &copy) != cgltf_result_success)
+        if (!data->write(tmpPath.c_str(), targetPath.ends_with(".glb"), additions.data(), additions.size()))
         {
-            AZ_Warning(k_logTag, false, "filament SaveScene: cgltf_write_file failed for %s.",
-                tmpPath.c_str());
+            AZ_Warning(k_logTag, false, "Filament SDK could not serialize %s.", tmpPath.c_str());
             AZ::IO::SystemFile::Delete(tmpPath.c_str());
             return false;
         }
@@ -1833,17 +1394,14 @@ namespace CrossEngineEditor
             return false;
         }
 
-        // Saved: the merged state becomes the new document truth. Rebuild the runtime doc
-        // in place by clearing the pending-delete bookkeeping (nodes were detached already).
         m_s.deletedNodes.clear();
-        AZ_Printf(k_logTag, "filament SaveScene: wrote %s (%u nodes, backup: %s)\n",
-            targetPath.c_str(), static_cast<unsigned>(nodes.size()), bakPath.c_str());
+        AZ_Printf(k_logTag, "filament SaveScene: wrote %s (backup: %s)\n", targetPath.c_str(), bakPath.c_str());
         return true;
     }
 
     AZ::Aabb FilamentBackend::FilamentEntityMirror::GetWorldBounds(AZ::EntityId id) const
     {
-        cgltf_node* node = ResolveNode(id);
+        filament::gltfio::SceneNode* node = ResolveNode(id);
         if (!node)
         {
             // Created nodes have no mesh in v1 (lights/empties) - not ray-pickable.
@@ -1858,15 +1416,8 @@ namespace CrossEngineEditor
     {
         // Walk the default scene like the mirror does (plan §7.2): deleted subtrees were
         // detached at destroy time and are unreachable here, so they can never intercept the
-        // ray; the overlay lives outside the cgltf doc entirely.
-        if (!m_s.cgltfData)
-        {
-            return false;
-        }
-        const cgltf_data* data = m_s.cgltfData;
-        const cgltf_scene* scene = data->scene ? data->scene
-            : (data->scenes_count > 0 ? &data->scenes[0] : nullptr);
-        if (!scene)
+        // ray; the overlay lives outside the glTF doc entirely.
+        if (!m_s.document)
         {
             return false;
         }
@@ -1882,7 +1433,7 @@ namespace CrossEngineEditor
         AZ::Vector3 bestPoint = AZ::Vector3::CreateZero();
         AZ::Vector3 bestNormal = AZ::Vector3::CreateZero();
 
-        AZStd::function<void(const cgltf_node*)> testNode = [&](const cgltf_node* node)
+        AZStd::function<void(const filament::gltfio::SceneNode*)> testNode = [&](const filament::gltfio::SceneNode* node)
         {
             const AZ::Aabb box = WorldBoundsOfNode(node);
             if (box.IsValid())
@@ -1906,14 +1457,14 @@ namespace CrossEngineEditor
                     }
                 }
             }
-            for (cgltf_size i = 0; i < node->children_count; ++i)
+            for (size_t i = 0; i < node->childCount(); ++i)
             {
-                testNode(node->children[i]);
+                testNode(node->childAt(i));
             }
         };
-        for (cgltf_size i = 0; i < scene->nodes_count; ++i)
+        for (size_t i = 0; i < m_s.document->rootCount(); ++i)
         {
-            testNode(scene->nodes[i]);
+            testNode(m_s.document->rootAt(i));
         }
         if (bestT == std::numeric_limits<float>::max())
         {
@@ -1924,9 +1475,9 @@ namespace CrossEngineEditor
         return true;
     }
 
-    cgltf_node* FilamentBackend::FilamentEntityMirror::ResolveNode(AZ::EntityId id) const
+    filament::gltfio::SceneNode* FilamentBackend::FilamentEntityMirror::ResolveNode(AZ::EntityId id) const
     {
-        if (!m_s.cgltfData)
+        if (!m_s.document)
         {
             return nullptr;
         }
@@ -1944,7 +1495,7 @@ namespace CrossEngineEditor
             return nullptr; // Created-node handle, not a doc node.
         }
         const size_t idx = static_cast<size_t>(handle);
-        return (idx < m_s.cgltfData->nodes_count) ? &m_s.cgltfData->nodes[idx] : nullptr;
+        return (idx < m_s.document->nodeCount()) ? m_s.document->nodeAt(idx) : nullptr;
     }
 
     auto FilamentBackend::FilamentEntityMirror::ResolveCreated(AZ::EntityId id)

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <BackendAPI/BackendFactory.h>
 #include <BackendAPI/EngineSession.h>
 #include <Backends/RbfxBackend.h>
 #include <Framework/EngineNodeComponent.h>
@@ -36,13 +37,7 @@ AZ_PUSH_DISABLE_WARNING(4251 4800, "-Wunknown-warning-option")
 #include <QFileInfoList>
 AZ_POP_DISABLE_WARNING
 
-#if defined(_MSC_VER)
-#    pragma warning(push, 0)
-#    pragma warning(disable : 5054)  // rapidjson: operator '|' between different enum types (/we5054)
-#endif
-AZ_PUSH_DISABLE_WARNING(4251 4244 4245 4267 4100 4263 4264 4265 4266, "-Wunknown-warning-option")
 #if defined(AZ_PLATFORM_WINDOWS)
-#include <SDL_hints.h>
 #include <AzCore/PlatformIncl.h>
 #endif
 #include <Urho3D/Core/Variant.h>
@@ -72,13 +67,14 @@ AZ_PUSH_DISABLE_WARNING(4251 4244 4245 4267 4100 4263 4264 4265 4266, "-Wunknown
 #include <Urho3D/Resource/XMLFile.h>
 #include <Urho3D/Scene/Node.h>
 #include <Urho3D/Scene/Serializable.h>
-AZ_POP_DISABLE_WARNING
-#if defined(_MSC_VER)
-#    pragma warning(pop)
-#endif
 
 namespace CrossEngineEditor
 {
+    AZStd::unique_ptr<IEngineBackend> CreateRbfxBackend()
+    {
+        return AZStd::make_unique<RbfxBackend>();
+    }
+
     namespace
     {
         constexpr EngineSpace k_space = EngineSpace::Rbfx;
@@ -109,7 +105,7 @@ namespace CrossEngineEditor
         //! transform is edited via the gizmo and must not be duplicated).
         //! "Is Enabled" is duplicated on both Node and component classes (e.g. StaticModel,
         //! Light) — skip it everywhere to avoid a second editing path for the Outliner toggle.
-        bool IsShadowedByEditor(const ea::string& attrName)
+        bool IsShadowedByEditor(const Urho3D::String& attrName)
         {
             return attrName == "Position" || attrName == "Rotation" || attrName == "Scale" ||
                 attrName == "Name" || attrName == "Is Enabled";
@@ -213,7 +209,7 @@ namespace CrossEngineEditor
                 {
                     auto* p = aznew EnginePropertyResourceRefList();
                     const Urho3D::ResourceRefList& refs = value.GetResourceRefList();
-                    for (const ea::string& resName : refs.names_)
+                    for (const Urho3D::String& resName : refs.names_)
                     {
                         p->m_value.emplace_back(resName.c_str());
                     }
@@ -274,7 +270,7 @@ namespace CrossEngineEditor
             }
             else if (auto* s = azrtti_cast<const EnginePropertyString*>(prop))
             {
-                return Urho3D::Variant(ea::string(s->m_value.c_str()));
+                return Urho3D::Variant(Urho3D::String(s->m_value.c_str()));
             }
             else if (auto* v = azrtti_cast<const EnginePropertyVector3*>(prop))
             {
@@ -294,8 +290,8 @@ namespace CrossEngineEditor
             else if (auto* r = azrtti_cast<const EnginePropertyResourceRef*>(prop))
             {
                 Urho3D::ResourceRef ref;
-                ref.type_ = Urho3D::StringHash(ea::string(r->m_refType.c_str()));
-                ref.name_ = ea::string(r->m_value.c_str());
+                ref.type_ = Urho3D::StringHash(Urho3D::String(r->m_refType.c_str()));
+                ref.name_ = Urho3D::String(r->m_value.c_str());
                 return Urho3D::Variant(ref);
             }
             else if (auto* rl = azrtti_cast<const EnginePropertyResourceRefList*>(prop))
@@ -305,10 +301,10 @@ namespace CrossEngineEditor
                 Urho3D::StringVector names;
                 for (const AZStd::string& resName : rl->m_value)
                 {
-                    names.push_back(ea::string(resName.c_str()));
+                    names.push_back(Urho3D::String(resName.c_str()));
                 }
                 return Urho3D::Variant(
-                    Urho3D::ResourceRefList(Urho3D::StringHash(ea::string(rl->m_refType.c_str())), names));
+                    Urho3D::ResourceRefList(Urho3D::StringHash(Urho3D::String(rl->m_refType.c_str())), names));
             }
             // EnginePropertyVariant is read-only; nothing to write back.
             return Urho3D::Variant::EMPTY;
@@ -336,14 +332,8 @@ namespace CrossEngineEditor
 
     std::expected<void, BackendError> RbfxBackend::Initialize(const BackendInitParams& params)
     {
-#if defined(AZ_PLATFORM_WINDOWS)
-        // Qt owns the Win32 queue. SDL_PollEvent must not dispatch WM_CLOSE inside
-        // Input::Update, where teardown can destroy the engine mid-RunFrame.
-        if (!SDL_SetHintWithPriority(SDL_HINT_WINDOWS_ENABLE_MESSAGELOOP, "0", SDL_HINT_OVERRIDE))
-        {
-            return std::unexpected(BackendError::NotInitialized);
-        }
-#endif
+        // The SDK's external-event-loop capability guarantees that EP_EXTERNAL_WINDOW
+        // leaves event dispatch to Qt, including close events during a frame.
         // The engine is brought up lazily on first surface expose (OnSurfaceCreated), since
         // EP_EXTERNAL_WINDOW needs the editor HWND. Here we only stash the project path.
         m_state.m_projectPath = params.m_projectPath;
@@ -445,7 +435,7 @@ namespace CrossEngineEditor
         }
 
 #if defined(AZ_PLATFORM_WINDOWS)
-        // SDL owns a binding to a particular HWND. Keep a disabled child alive
+        // The SDK binds to a particular HWND. Keep a disabled child alive
         // across Qt dock reparenting so Qt receives input and rbfx retains its scene.
         const auto parent = static_cast<HWND>(nativeWindowHandle);
         if (m_state.m_engine)
@@ -482,8 +472,8 @@ namespace CrossEngineEditor
         m_state.m_context = Urho3D::MakeShared<Urho3D::Context>();
         m_state.m_engine = Urho3D::MakeShared<Urho3D::Engine>(m_state.m_context);
 
-        // Render model A: hand rbfx the editor HWND via EP_EXTERNAL_WINDOW so SDL creates
-        // its window from our surface and presents straight into the viewport.
+        // Render model A: hand rbfx the editor HWND via EP_EXTERNAL_WINDOW so the engine
+        // presents straight into the viewport.
         Urho3D::StringVariantMap params;
         params[Urho3D::EP_EXTERNAL_WINDOW] = static_cast<void*>(nativeWindowHandle);
         params[Urho3D::EP_WINDOW_WIDTH] = static_cast<int>(width);
@@ -492,7 +482,7 @@ namespace CrossEngineEditor
         params[Urho3D::EP_FULL_SCREEN] = false;
         if (!m_state.m_projectPath.empty())
         {
-            params[Urho3D::EP_RESOURCE_PREFIX_PATHS] = ea::string(m_state.m_projectPath.c_str());
+            params[Urho3D::EP_RESOURCE_PREFIX_PATHS] = Urho3D::String(m_state.m_projectPath.c_str());
         }
 
         if (!m_state.m_engine->Initialize(params, {}))
@@ -536,7 +526,7 @@ namespace CrossEngineEditor
         // The editor camera child is recreated afterwards because LoadFile clears the scene.
         if (!m_state.m_scenePath.empty())
         {
-            const bool loaded = m_state.m_scene->LoadFile(ea::string(m_state.m_scenePath.c_str()));
+            const bool loaded = m_state.m_scene->LoadFile(Urho3D::String(m_state.m_scenePath.c_str()));
             AZ_Warning("CrossEngineEditor", loaded, "rbfx: failed to load scene '%s'.", m_state.m_scenePath.c_str());
 
             // LoadFile replaces the scene contents, dropping our Octree/DebugRenderer/camera.
@@ -724,7 +714,7 @@ namespace CrossEngineEditor
         // Union the world bounding boxes of the Drawables ON THIS NODE ONLY (SelfDerived, not the
         // whole sub-tree) - see the per-node rationale in IEntityMirror::GetWorldBounds.
         Urho3D::BoundingBox engineBox; // default-constructed = undefined; Merge grows it.
-        ea::vector<Urho3D::Drawable*> drawables;
+        Urho3D::Vector<Urho3D::Drawable*> drawables;
         node->FindComponents<Urho3D::Drawable>(drawables, Urho3D::ComponentSearchFlag::SelfDerived);
         for (Urho3D::Drawable* drawable : drawables)
         {
@@ -793,13 +783,13 @@ namespace CrossEngineEditor
         // Gather the node's own drawables, applying the same environment exclusions as GetWorldBounds
         // (Skybox / Zone / Light are never ray-picked; they are selected via their wireframe gizmo
         // (P0-6) or the Outliner).
-        ea::vector<Urho3D::Drawable*> drawables;
+        Urho3D::Vector<Urho3D::Drawable*> drawables;
         node->FindComponents<Urho3D::Drawable>(drawables, Urho3D::ComponentSearchFlag::SelfDerived);
 
         // Drive each drawable's own triangle test directly (Drawable::ProcessRayQuery) rather than an
         // Octree query: it targets exactly this node's geometry and does not depend on the octree
         // being populated (the editor app does not drive the game entity context that fills it).
-        ea::vector<Urho3D::RayQueryResult> results;
+        Urho3D::Vector<Urho3D::RayQueryResult> results;
         Urho3D::RayOctreeQuery query(results, rbfxRay, Urho3D::RAY_TRIANGLE);
 
         float nearest = std::numeric_limits<float>::max();
@@ -849,7 +839,7 @@ namespace CrossEngineEditor
     void RbfxBackend::RbfxEntityMirror::ReadProperties(Urho3D::Node* node, PropertyBag& outBag) const
     {
         // Read node-level attributes (Position/Rotation/Scale/Name are shadowed by the editor).
-        const ea::vector<Urho3D::AttributeInfo>* attrs = node->GetAttributes();
+        const auto* attrs = node->GetAttributes();
         if (attrs)
         {
             for (unsigned i = 0; i < attrs->size(); ++i)
@@ -877,7 +867,7 @@ namespace CrossEngineEditor
             {
                 continue;
             }
-            const ea::vector<Urho3D::AttributeInfo>* compAttrs = comp->GetAttributes();
+            const auto* compAttrs = comp->GetAttributes();
             if (!compAttrs)
             {
                 continue;
@@ -1035,7 +1025,7 @@ namespace CrossEngineEditor
             }
         };
         // Write back node-level attributes.
-        const ea::vector<Urho3D::AttributeInfo>* attrs = node->GetAttributes();
+        const auto* attrs = node->GetAttributes();
         if (attrs)
         {
             for (unsigned i = 0; i < attrs->size(); ++i)
@@ -1067,7 +1057,7 @@ namespace CrossEngineEditor
             {
                 continue;
             }
-            const ea::vector<Urho3D::AttributeInfo>* compAttrs = comp->GetAttributes();
+            const auto* compAttrs = comp->GetAttributes();
             if (!compAttrs)
             {
                 continue;
@@ -1107,12 +1097,12 @@ namespace CrossEngineEditor
         {
             return CreateResult::Reject("The rbfx parent is no longer available.");
         }
-        auto* node = parent->CreateChild(spec.m_typeId.empty() ? "Node" : ea::string(spec.m_typeId.c_str()));
+        auto* node = parent->CreateChild(spec.m_typeId.empty() ? "Node" : Urho3D::String(spec.m_typeId.c_str()));
         if (!node)
         {
             return CreateResult::Reject("rbfx did not create a child.");
         }
-        if (!spec.m_typeId.empty() && !node->CreateComponent(Urho3D::StringHash(ea::string(spec.m_typeId.c_str()))))
+        if (!spec.m_typeId.empty() && !node->CreateComponent(Urho3D::StringHash(Urho3D::String(spec.m_typeId.c_str()))))
         {
             node->Remove();
             return CreateResult::Reject("rbfx could not create the requested component.");
@@ -1130,7 +1120,7 @@ namespace CrossEngineEditor
                 // GetResource returns cache-owned raw pointers in this rbfx build (not SharedPtr).
                 // Pass the absolute path directly — rbfx's VFS canonicalize handles path resolution.
                 Urho3D::Model* model =
-                    cache->GetResource<Urho3D::Model>(ea::string(spec.m_assetPath.c_str()), false);
+                    cache->GetResource<Urho3D::Model>(Urho3D::String(spec.m_assetPath.c_str()), false);
                 if (model)
                 {
                     auto* staticModel = node->CreateComponent<Urho3D::StaticModel>();
@@ -1143,7 +1133,7 @@ namespace CrossEngineEditor
                 else
                 {
                     Urho3D::XMLFile* prefab =
-                        cache->GetResource<Urho3D::XMLFile>(ea::string(spec.m_assetPath.c_str()), false);
+                        cache->GetResource<Urho3D::XMLFile>(Urho3D::String(spec.m_assetPath.c_str()), false);
                     if (prefab && prefab->GetRoot().NotNull())
                     {
                         Urho3D::Node* content = m_state.m_scene->InstantiateXML(
@@ -1234,7 +1224,7 @@ namespace CrossEngineEditor
         const AZStd::string tmpPath = targetPath + ".tmp";
         const AZStd::string bakPath = targetPath + ".bak";
         {
-            Urho3D::File file(m_state.m_context, ea::string(tmpPath.c_str()), Urho3D::FILE_WRITE);
+            Urho3D::File file(m_state.m_context, Urho3D::String(tmpPath.c_str()), Urho3D::FILE_WRITE);
             if (!file.IsOpen())
             {
                 AZ_Warning("CrossEngineEditor", false, "rbfx SaveScene: could not open %s for write.", tmpPath.c_str());
@@ -1401,7 +1391,7 @@ namespace CrossEngineEditor
             {
                 return false;
             }
-            Urho3D::File file(m_state.m_context, ea::string(args.back().c_str()), Urho3D::FILE_WRITE);
+            Urho3D::File file(m_state.m_context, Urho3D::String(args.back().c_str()), Urho3D::FILE_WRITE);
             if (!file.IsOpen())
             {
                 AZ_Warning("CrossEngineEditor", false,
@@ -1433,7 +1423,7 @@ namespace CrossEngineEditor
             // GetResource returns a cache-owned raw pointer in this rbfx build (not SharedPtr).
             // Pass the absolute path directly — rbfx's VFS canonicalize handles path resolution.
             Urho3D::Material* material =
-                cache->GetResource<Urho3D::Material>(ea::string(args[1].c_str()));
+                cache->GetResource<Urho3D::Material>(Urho3D::String(args[1].c_str()));
             if (!material)
             {
                 AZ_Warning("CrossEngineEditor", false, "rbfx AssignMaterial: could not load %s.",
@@ -1464,7 +1454,7 @@ namespace CrossEngineEditor
             }
             // AnimationParameters resolves the animation through the resource cache by name; a
             // failed load leaves GetAnimation() null.
-            Urho3D::AnimationParameters params(m_state.m_context.Get(), ea::string(args[1].c_str()));
+            Urho3D::AnimationParameters params(m_state.m_context.Get(), Urho3D::String(args[1].c_str()));
             if (!params.GetAnimation())
             {
                 AZ_Warning("CrossEngineEditor", false, "rbfx AssignAnimation: could not load %s.",
@@ -1530,7 +1520,7 @@ namespace CrossEngineEditor
             // transform), so the pasted content keeps the drop placement. An invalid parent id
             // (empty string = scene root) passes through without the ResolveNode warning.
             Urho3D::XMLFile xml(m_state.m_context.Get());
-            if (!xml.FromString(ea::string(reinterpret_cast<const char*>(payload.data()), payload.size())) ||
+            if (!xml.FromString(Urho3D::String(reinterpret_cast<const char*>(payload.data()), payload.size())) ||
                 !xml.GetRoot().NotNull())
             {
                 AZ_Warning("CrossEngineEditor", false, "rbfx PasteNodes: clipboard XML did not parse.");

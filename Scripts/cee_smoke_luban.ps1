@@ -79,8 +79,8 @@ function Invoke-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [
                 $log -notmatch "CEE session $Engine $expected violations=0") {
             throw "$Name unexpected native lifetime or frame count, see $err"
         }
-        if ($Engine -eq 'luban' -and (!$log.Contains('CEE D3D12 viewport ready') -or
-                !$log.Contains('CEE D3D12 first present completed.') -or !$log.Contains("Luban mirrored $Nodes nodes."))) {
+        if ($Engine -eq 'luban' -and (!$log.Contains('CEE Luban viewport ready') -or
+                !$log.Contains('CEE Luban first present completed.') -or !$log.Contains("Luban mirrored $Nodes nodes."))) {
             throw "Missing Luban D3D12 viewport, see $err"
         }
         if ($Name -eq 'rbfx' -and [regex]::Matches($log, 'Loading resource Scenes/RenderingShowcase_0\.xml').Count -ne 1) {
@@ -122,8 +122,8 @@ Test-CeeLaunch 'default' '' 0 'CrossEngineEditor engine=' luban 1
 Test-CeeLaunch 'project' "--project=""$work""" 0 'CrossEngineEditor engine=' luban 1
 Test-CeeLaunch 'scene' "--scene=""$scene""" 0 'CrossEngineEditor engine=' luban
 Test-CeeLaunch 'projectScene' "--project ""$work"" --scene scene.lbp" 0 'CrossEngineEditor engine=' luban
-Test-CeeLaunch 'luban' "--engine=luban --project ""$work"" --scene scene.lbp" 0 'CEE D3D12 first present completed.'
-Test-CeeLaunch 'compat' "--backend Luban --project ""$work"" --scene scene.lbp" 0 'CEE D3D12 first present completed.' luban
+Test-CeeLaunch 'luban' "--engine=luban --project ""$work"" --scene scene.lbp" 0 'CEE Luban first present completed.'
+Test-CeeLaunch 'compat' "--backend Luban --project ""$work"" --scene scene.lbp" 0 'CEE Luban first present completed.' luban
 if ($before -ne (Get-FileHash -LiteralPath $scene).Hash) { throw "Startup changed $scene" }
 Test-CeeLaunch 'invalid' '--engine=unknown' 2 ''
 Test-CeeLaunch 'o3de' '--engine=o3de' 2 ''

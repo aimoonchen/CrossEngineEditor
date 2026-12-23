@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <BackendAPI/BackendFactory.h>
 #include <BackendAPI/EngineSession.h>
 #include <Backends/LubanBackend.h>
 #include <Backends/LubanRuntime.h>
@@ -30,6 +31,11 @@
 
 namespace CrossEngineEditor
 {
+    AZStd::unique_ptr<IEngineBackend> CreateLubanBackend()
+    {
+        return AZStd::make_unique<LubanBackend>();
+    }
+
     namespace
     {
         constexpr EngineSpace Space = EngineSpace::Luban;
@@ -71,6 +77,7 @@ namespace CrossEngineEditor
 
     struct LubanBackend::State
     {
+        QLibrary m_engine;
         QLibrary m_library;
         AZStd::unique_ptr<LubanRuntime> m_runtime; // destroyed before QLibrary
         QDir m_project;
@@ -100,7 +107,14 @@ namespace CrossEngineEditor
         {
             return std::unexpected(BackendError::InvalidProject);
         }
-        state.m_library.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/CeeLubanRuntime.dll"));
+        const QDir bin(QCoreApplication::applicationDirPath());
+        state.m_engine.setFileName(bin.filePath(QStringLiteral("Luban.dll")));
+        if (!state.m_engine.load())
+        {
+            qCritical("Luban runtime unavailable: %s", qPrintable(state.m_engine.errorString()));
+            return std::unexpected(BackendError::NotInitialized);
+        }
+        state.m_library.setFileName(bin.filePath(QStringLiteral("CeeLubanRuntime.dll")));
         auto create = reinterpret_cast<CreateLubanRuntime>(state.m_library.resolve(LubanRuntimeEntry));
         if (!create)
         {

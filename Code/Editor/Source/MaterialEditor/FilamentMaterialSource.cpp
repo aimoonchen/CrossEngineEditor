@@ -18,11 +18,6 @@
 
 #include <AzCore/std/algorithm.h>
 
-// Filament headers - macro-heavy, kept out of unity builds by the CMake rule. DESKTOP is
-// parked because rbfx's public Urho3D define collides with ShaderModel::DESKTOP (see
-// FilamentBackend.h for the full note).
-#pragma push_macro("DESKTOP")
-#undef DESKTOP
 #if defined(_MSC_VER)
 #pragma warning(push, 0)
 #endif
@@ -54,12 +49,13 @@ AZ_POP_DISABLE_WARNING
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
-#pragma pop_macro("DESKTOP")
 
-#include <stb_image.h>
+#include <QImage>
+#include <QString>
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace CrossEngineEditor
 {
@@ -75,14 +71,15 @@ namespace CrossEngineEditor
             {
                 return nullptr;
             }
-            int w = 0, h = 0, comp = 0;
-            stbi_uc* pixels = stbi_load(path.c_str(), &w, &h, &comp, 4);
-            if (!pixels || w <= 0 || h <= 0)
+            QImage image(QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size())));
+            image = image.convertToFormat(QImage::Format_RGBA8888);
+            if (image.isNull())
             {
                 AZ_Warning(k_logTag, false, "filament material: could not load texture %s.", path.c_str());
                 return nullptr;
             }
-            const size_t size = static_cast<size_t>(w) * h * 4;
+            const int w = image.width();
+            const int h = image.height();
             filament::Texture* texture = filament::Texture::Builder()
                 .width(static_cast<uint32_t>(w))
                 .height(static_cast<uint32_t>(h))
@@ -90,11 +87,17 @@ namespace CrossEngineEditor
                 .sampler(filament::Texture::Sampler::SAMPLER_2D)
                 .format(filament::Texture::InternalFormat::SRGB8_A8) // baseColor is sRGB
                 .build(engine);
+            if (!texture)
+            {
+                return nullptr;
+            }
+            // Filament consumes the pixels asynchronously. Retain the owning image until it is done.
+            auto* pixels = new QImage(std::move(image));
             texture->setImage(engine, 0,
                 filament::Texture::PixelBufferDescriptor(
-                    pixels, size, filament::backend::PixelDataFormat::RGBA,
+                    pixels->bits(), static_cast<size_t>(pixels->sizeInBytes()), filament::backend::PixelDataFormat::RGBA,
                     filament::backend::PixelDataType::UBYTE,
-                    [](void* p, size_t, void*) { stbi_image_free(p); }));
+                    [](void*, size_t, void* owner) { delete static_cast<QImage*>(owner); }, pixels));
             return texture;
         }
 

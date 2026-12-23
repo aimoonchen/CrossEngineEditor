@@ -10,7 +10,7 @@
 //!
 //! Unified render model A: the editor owns the native window (HWND) and rbfx attaches to
 //! it. On OnSurfaceCreated the backend brings the engine up with the engine parameter
-//! EP_EXTERNAL_WINDOW = HWND, so SDL creates its window from the editor surface and rbfx
+//! EP_EXTERNAL_WINDOW = HWND, so rbfx
 //! presents straight into the viewport. Overlay (gizmos/grid) is drawn with a scene-root
 //! DebugRenderer's 3 primitives (AddLine/AddTriangle), which the render pipeline draws
 //! automatically with the scene camera.
@@ -20,9 +20,7 @@
 //! shown in the Inspector. Coordinates cross the boundary in O3DE convention and are
 //! converted at the edge by EngineTransformConverter (rbfx = Y-up / left-handed / +Z).
 //!
-//! Compiled only when the rbfx submodule is available (CEE_HAVE_RBFX). rbfx uses EASTL
-//! (ea::) containers internally; those never leak across the BackendAPI - values are
-//! converted to AZStd/AZ types at the mirror edge.
+//! Engine SDK values are converted to editor types at the mirror boundary.
 
 #include <BackendAPI/IAssetSource.h>
 #include <BackendAPI/IEngineBackend.h>
@@ -37,25 +35,10 @@
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/containers/vector.h>
 
-// rbfx/EASTL/rapidjson headers trip many MSVC warnings that O3DE promotes to errors (/WX):
-// virtual-hides (C4263/4264/4265/4266), conversions, unused params, etc. These are third-party
-// headers, so fully silence warnings across the whole Urho3D include island (push,0) rather than
-// chase individual codes. First-party code below the pop is unaffected.
-#if defined(_MSC_VER)
-#    pragma warning(push, 0)
-// O3DE promotes some warnings to errors via /weNNNN, which warning(push,0) does NOT undo.
-// rapidjson (pulled transitively) trips C5054 (operator '|' between different enum types).
-#    pragma warning(disable : 5054)
-#endif
-AZ_PUSH_DISABLE_WARNING(4251 4244 4245 4267 4100 4263 4264 4265 4266, "-Wunknown-warning-option")
 #include <Urho3D/Core/Context.h>
 #include <Urho3D/Engine/Engine.h>
 #include <Urho3D/Resource/Resource.h>
 #include <Urho3D/Scene/Scene.h>
-AZ_POP_DISABLE_WARNING
-#if defined(_MSC_VER)
-#    pragma warning(pop)
-#endif
 
 #include <cstdint>
 

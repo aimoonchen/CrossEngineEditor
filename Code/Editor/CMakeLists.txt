@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 #
 
+include("${PROJECT_SOURCE_DIR}/cmake/BackendSdks.cmake")
 add_subdirectory("../../External" "${PROJECT_BINARY_DIR}/External")
 add_executable(CrossEngineEditor WIN32)
 cee_target(CrossEngineEditor)
@@ -22,119 +23,77 @@ set_target_properties(CrossEngineEditor PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
-if(CEE_HAVE_DILIGENT)
-    target_link_libraries(CrossEngineEditor PRIVATE CrossEngine::Diligent)
-    target_compile_definitions(CrossEngineEditor PRIVATE CEE_HAVE_DILIGENT=1)
-    # The Diligent backend + debug renderer include Diligent headers, so they are only compiled
-    # when the source/target is available. Kept out of unity builds because Diligent headers
-    # define a lot of macros/enums that clash across translation units when merged.
-    target_sources(CrossEngineEditor PRIVATE
-        Source/Backends/DiligentBackend.h
-        Source/Backends/DiligentBackend.cpp
+# Compile each adapter with its own SDK. A private static dependency propagates
+# the final link requirements without exposing SDK includes or defines to the host.
+function(cee_backend name)
+    set(adapter CeeBackend${name})
+    add_library(${adapter} STATIC
+        Source/Backends/${name}Backend.h
+        Source/Backends/${name}Backend.cpp
+        ${ARGN})
+    cee_target(${adapter})
+    set_target_properties(${adapter} PROPERTIES CXX_STANDARD 23 UNITY_BUILD OFF FOLDER Backends)
+    target_include_directories(${adapter} PRIVATE Source)
+    target_link_libraries(${adapter} PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Widgets
+        AZ::AzCore AZ::AzFramework AZ::AzQtComponents AZ::AzToolsFramework)
+    if(CEE_HAVE_TRACY)
+        target_link_libraries(${adapter} PRIVATE CrossEngine::Tracy)
+        target_compile_definitions(${adapter} PRIVATE CEE_HAVE_TRACY=1)
+        target_compile_options(${adapter} PRIVATE /wd4366 /wd4267 /wd4244 /wd4324 /wd4245)
+    endif()
+    target_link_libraries(CrossEngineEditor PRIVATE ${adapter})
+    if(NOT name STREQUAL "Null")
+        string(TOUPPER "${name}" key)
+        target_compile_definitions(CrossEngineEditor PRIVATE CEE_HAVE_${key}=1)
+    endif()
+endfunction()
+
+cee_backend(Null)
+if(CEE_ENABLE_DILIGENT)
+    cee_import_sdk(Diligent d3d12)
+    cee_backend(Diligent
+        Source/Viewport/DiligentSceneRenderer.h
         Source/Viewport/DiligentSceneRenderer.cpp
         Source/Viewport/DiligentDebugRenderer.h
-        Source/Viewport/DiligentDebugRenderer.cpp
-    )
-    set_source_files_properties(
-        Source/Backends/DiligentBackend.cpp
-        Source/Viewport/DiligentSceneRenderer.cpp
-        Source/Viewport/DiligentDebugRenderer.cpp
-        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-    )
+        Source/Viewport/DiligentDebugRenderer.cpp)
+    target_link_libraries(CeeBackendDiligent PRIVATE Diligent::Engine CeeBackendNull)
+    diligent_deploy_runtime(CrossEngineEditor)
 endif()
 
-include(cmake/Luban.cmake)
-
-if(CEE_HAVE_RBFX)
-    target_link_libraries(CrossEngineEditor PRIVATE CrossEngine::Rbfx)
-    target_compile_definitions(CrossEngineEditor PRIVATE CEE_HAVE_RBFX=1)
-    # The rbfx backend includes Urho3D/EASTL headers, which define many macros/containers that
-    # clash across translation units when merged, so keep it out of unity builds.
-    target_sources(CrossEngineEditor PRIVATE
-        Source/Backends/RbfxBackend.h
-        Source/Backends/RbfxBackend.cpp
-        Source/MaterialEditor/RbfxMaterialSource.h
-        Source/MaterialEditor/RbfxMaterialSource.cpp
-    )
-    set_source_files_properties(
-        Source/Backends/RbfxBackend.cpp
-        Source/MaterialEditor/RbfxMaterialSource.cpp
-        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-    )
-    # rbfx public headers pull in rapidjson, which trips C5054 (operator '|' between different
-    # enum types). An explicit warning promotion cannot
-    # be undone by an in-header #pragma warning(disable) once the force-included VSCompat re-asserts
-    # it per-TU. Demote it back to a (silenced) warning for the whole editor target instead.
-    if(MSVC)
-        target_compile_options(CrossEngineEditor PRIVATE /wd5054)
-    endif()
+if(CEE_ENABLE_LUBAN)
+    include(cmake/Luban.cmake)
 endif()
 
-if(CEE_HAVE_FILAMENT)
-    target_link_libraries(CrossEngineEditor PRIVATE CrossEngine::Filament)
-    target_compile_definitions(CrossEngineEditor PRIVATE CEE_HAVE_FILAMENT=1)
-    # Filament's headers self-include as <math/...>, <utils/...>, <stb_image.h> - bare names
-    # that rbfx's INTERFACE include paths ALSO satisfy (embree's math/, rbfx's vendored
-    # stb), and rbfx is linked first so it wins the search order. Force Filament's roots to
-    # the FRONT for this target so its headers (and the stb ABI its libs were built against)
-    # resolve to the Filament checkout. Keep in sync with the facade list in
-    # External/CMakeLists.txt (CrossEngine_Filament target_include_directories).
-    target_include_directories(CrossEngineEditor BEFORE PRIVATE
-        ${CEE_FILAMENT_ROOT}/filament/include
-        ${CEE_FILAMENT_ROOT}/filament/backend/include
-        ${CEE_FILAMENT_ROOT}/libs/gltfio/include
-        ${CEE_FILAMENT_ROOT}/libs/filabridge/include
-        ${CEE_FILAMENT_ROOT}/libs/math/include
-        ${CEE_FILAMENT_ROOT}/libs/utils/include
-        ${CEE_FILAMENT_PREBUILT}/libs/gltfio
-        ${CEE_FILAMENT_ROOT}/third_party/cgltf
-        ${CEE_FILAMENT_ROOT}/third_party/robin-map/include
-        ${CEE_FILAMENT_ROOT}/third_party/stb)
-    # Filament headers define many macros/enums that clash when merged into unity chunks.
-    target_sources(CrossEngineEditor PRIVATE
-        Source/Backends/FilamentBackend.h
-        Source/Backends/FilamentBackend.cpp
-        Source/MaterialEditor/FilamentMaterialSource.h
-        Source/MaterialEditor/FilamentMaterialSource.cpp
-    )
-    set_source_files_properties(
-        Source/Backends/FilamentBackend.cpp
-        Source/MaterialEditor/FilamentMaterialSource.cpp
-        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-    )
+if(CEE_ENABLE_RBFX)
+    cee_import_sdk(Rbfx external-event-loop scene-edit)
+    cee_backend(Rbfx Source/MaterialEditor/RbfxMaterialSource.h Source/MaterialEditor/RbfxMaterialSource.cpp)
+    target_link_libraries(CeeBackendRbfx PRIVATE Rbfx::Engine)
+    rbfx_deploy_runtime(CrossEngineEditor)
 endif()
 
-if(CEE_HAVE_GODOT)
-    # Godot is embedded via the libgodot DLL loaded at RUNTIME (LoadLibrary), so there is no
-    # build-time link dependency — only the header-only facade exposing Godot's include roots.
-    target_link_libraries(CrossEngineEditor PRIVATE CrossEngine::Godot)
-    target_compile_definitions(CrossEngineEditor PRIVATE CEE_HAVE_GODOT=1)
-    # Keep out of unity builds: the Godot GDExtension headers define many macros/enums that
-    # clash across translation units when merged (same rationale as rbfx/Diligent).
-    target_sources(CrossEngineEditor PRIVATE
-        Source/Backends/GodotApi.h
-        Source/Backends/GodotBackend.h
-        Source/Backends/GodotBackend.cpp
-        Source/Backends/GodotMaterialSource.h
-        Source/Backends/GodotMaterialSource.cpp
-    )
-    set_source_files_properties(
-        Source/Backends/GodotBackend.cpp
-        Source/Backends/GodotMaterialSource.cpp
-        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-    )
+if(CEE_ENABLE_FILAMENT)
+    cee_import_sdk(Filament scene-document material-tools)
+    cee_sdk_path("${CEE_FILAMENT_SDK_PREFIX}" "${CEE_FILAMENT_SDK_PREFIX}/include/gltfio/SceneDocument.h")
+    cee_backend(Filament Source/MaterialEditor/FilamentMaterialSource.h Source/MaterialEditor/FilamentMaterialSource.cpp)
+    target_link_libraries(CeeBackendFilament PRIVATE Filament::Engine)
+    include(cmake/FilamentMaterials.cmake)
+    filament_deploy_runtime(CrossEngineEditor)
+endif()
 
-    # Copy the runtime libgodot DLL next to the editor executable so `--backend godot` loads it
-    # via LoadLibrary without needing it on PATH. Done at BUILD time (cmake -P script) so a DLL
-    # produced by scons AFTER configure is still picked up — a configure-time file(GLOB) would
-    # miss it. A warning is issued when no DLL exists yet so a header-only configure still builds.
-    # Point at your build with -DCEE_GODOT_ROOT=<path>.
-    add_custom_command(TARGET CrossEngineEditor POST_BUILD
-        COMMAND ${CMAKE_COMMAND}
-            "-DCEE_GODOT_ROOT=${CEE_GODOT_ROOT}"
-            "-DCEE_GODOT_DLL_DEST=$<TARGET_FILE_DIR:CrossEngineEditor>"
-            -P ${CMAKE_CURRENT_LIST_DIR}/cmake/CopyLibGodotDll.cmake
-        COMMENT "Copying libgodot runtime DLL next to CrossEngineEditor")
+if(CEE_ENABLE_GODOT)
+    cee_import_sdk(Godot gdextension libgodot)
+    cee_sdk_path("${CEE_GODOT_SDK_PREFIX}" "${CEE_GODOT_SDK_PREFIX}/include/core/extension/gdextension_interface.gen.h")
+    cee_backend(Godot Source/Backends/GodotApi.h
+        Source/Backends/GodotMaterialSource.h Source/Backends/GodotMaterialSource.cpp)
+    # libgodot is loaded explicitly. Expose only its public C API to this adapter.
+    target_include_directories(CeeBackendGodot PRIVATE "${CEE_GODOT_SDK_PREFIX}/include")
+    string(REPLACE "." ";" godot_version "${CEE_GODOT_SDK_VERSION}")
+    list(GET godot_version 0 godot_major)
+    list(GET godot_version 1 godot_minor)
+    target_compile_definitions(CeeBackendGodot PRIVATE
+        CEE_GODOT_HEADER_VERSION_MAJOR=${godot_major} CEE_GODOT_HEADER_VERSION_MINOR=${godot_minor})
+    godot_deploy_runtime(CrossEngineEditor)
 endif()
 
 # ---------------------------------------------------------------------------------------
@@ -146,15 +105,6 @@ endif()
 if(CEE_HAVE_TRACY)
     target_link_libraries(CrossEngineEditor PRIVATE CrossEngine::Tracy)
     target_compile_definitions(CrossEngineEditor PRIVATE CEE_HAVE_TRACY=1)
-    # rbfx vendors its OWN (older) copy of Tracy under Source/ThirdParty/tracy/public and adds it
-    # to our include path transitively. If <tracy/Tracy.hpp> resolves to THAT copy the client and
-    # the instrumentation disagree on the config-mangled symbol names (GetProfiler_CFG_... vs the
-    # plain GetProfiler), and the editor fails to link. Force OUR v0.14.1 public/ dir to the FRONT
-    # of the search order (BEFORE) so <tracy/Tracy.hpp> always resolves to the same headers that
-    # built TracyClient.cpp. Use CEE_TRACY_ROOT (not a relative path) so a -DCEE_TRACY_ROOT
-    # override moves both the client TU and this include together.
-    target_include_directories(CrossEngineEditor BEFORE PRIVATE
-        ${CEE_TRACY_ROOT}/public)
     if(MSVC)
         target_compile_options(CrossEngineEditor PRIVATE /wd4366 /wd4267 /wd4244 /wd4324 /wd4245)
     endif()

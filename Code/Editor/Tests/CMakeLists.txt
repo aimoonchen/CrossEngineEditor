@@ -7,6 +7,9 @@ foreach(probe IN ITEMS EngineSessionTests CeeDesktopTests)
     add_dependencies(CrossEngineEditor ${probe})
 endforeach()
 target_link_libraries(CeeDesktopTests PRIVATE user32)
+add_test(NAME sdk_boundaries COMMAND "${CMAKE_COMMAND}"
+    "-DROOT=${PROJECT_SOURCE_DIR}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/sdk-contract"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckBackendSdks.cmake")
 add_test(NAME session COMMAND EngineSessionTests)
 set_tests_properties(session PROPERTIES PASS_REGULAR_EXPRESSION "starts=1 stops=1 frames=2 violations=7")
 add_test(NAME documents COMMAND "${CMAKE_COMMAND}"
@@ -60,16 +63,20 @@ add_test(NAME invalid_paths COMMAND "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:
 set_tests_properties(invalid_paths PROPERTIES TIMEOUT 80)
 
 if(CEE_ENABLE_LUBAN)
-    # Keep the fixture writer's component registry separate from the DLL under test.
+    set(fixtures "${CEE_LUBAN_SDK_PREFIX}/share/luban/fixtures")
+    foreach(name IN ITEMS legacy nonuniform zero-scale negative-scale bad-rotation unknown-component
+            external-reference embedded-nul invalid-utf8 zero-key partial-keys duplicate-keys utf8 keyed)
+        cee_sdk_path("${CEE_LUBAN_SDK_PREFIX}" "${fixtures}/${name}.lbp")
+    endforeach()
     add_executable(LubanFormatTests LubanFormatTests.cpp)
     target_include_directories(LubanFormatTests PRIVATE ../Source)
     target_compile_features(LubanFormatTests PRIVATE cxx_std_23)
-    target_link_libraries(LubanFormatTests PRIVATE CeeLubanSdk)
+    target_compile_options(LubanFormatTests PRIVATE /utf-8)
     set_target_properties(LubanFormatTests PROPERTIES FOLDER Tests RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests/$<CONFIG>")
     add_dependencies(LubanFormatTests CeeLubanRuntime)
     add_dependencies(CrossEngineEditor LubanFormatTests)
     add_test(NAME luban_formats COMMAND "${CMAKE_COMMAND}" -E env
-        --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:CeeLubanRuntime>" "$<TARGET_FILE:LubanFormatTests>")
+        --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:CeeLubanRuntime>" "$<TARGET_FILE:LubanFormatTests>" "${fixtures}")
     set_tests_properties(luban_formats PROPERTIES TIMEOUT 30 LABELS sandbox)
 
     add_executable(LubanRuntimeTests LubanRuntimeTests.cpp)

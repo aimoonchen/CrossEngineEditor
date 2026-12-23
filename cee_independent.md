@@ -29,13 +29,13 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
-| 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`，进入时 `67505d6` 干净。保留 `baseline-independent`、`milestone-1-sandbox-parity`。Qt 6.11.1、VS 18 x64。`G:/o3de`、Qt 源码和 `I:/luban` 只读，交付 SDK 使用本树内匹配副本。 |
+| 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`。M2-5 基线 `f3bff13`。本次用户确认所有引擎严格使用发布 SDK，缺新包的后端暂时不可构建。上游仓库只读。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 本期已收尾。M1 `66d7a5e`，M2-1 `97b32f9`、M2-2 `5d94386`、M2-3 `8785780`、M2-4 `9c5b1a3`、M2-5 通过，验收提交用 `git log -1 --oneline --grep=^M2-5` 查询。默认启动 `build/m2-native/bin/profile/CrossEngineEditor.exe`。无未完成的本期必验项，不自动扩大后端或写入范围。 |
+| 进行中与下一步 | M1 `66d7a5e`，M2-1 `97b32f9`、M2-2 `5d94386`、M2-3 `8785780`、M2-4 `9c5b1a3`、M2-5 `f3bff13` 已按当时配置验收。严格 SDK 切换后先按 [SDK 发布与接入约定](luban_sdk_dist.md) 核对新包，待 Luban 发布后重新执行原生验收。禁止恢复旧源码与库组合。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
-| 验证证据与阻塞 | [M1 验收报告](Docs/SandboxReview/M1/acceptance.md) 和 [M2 验收报告](Docs/SandboxReview/M2/acceptance.md)。M2 见 6.3 和各树 `evidence/M2/round1`。Null 13/13、原生 19/19，零跳过。十万节点完整重建 56.77 秒，未承诺大场景实时性。历史 Manual3 留存。 |
-| Luban 引擎支持 | 无已确认需用户补齐的引擎能力。`7a0562f` 同父排序由 CEE 通过队列解除再挂回复原。材质导入、物理射线 API 存在，当前可写场景没有这两类组件。现有样例工程未找到场景产品，使用 SDK 构造场景并保留真实工程资产，详见 6.3。 |
+| 验证证据与阻塞 | 历史 [M1 验收](Docs/SandboxReview/M1/acceptance.md) 和 [M2 验收](Docs/SandboxReview/M2/acceptance.md) 保留。旧原生 19/19 仅对应此前版本。当前 Null 构建和 SDK 边界测试见 `build/sandbox-null/sdk-guard-*.log`，共 14/14。依赖检查和只读搬迁通过。五个缺包配置及旧预设均已验证拒绝。临时测试 DLL 仅验证 ABI、参数传递、读回和生命周期，不能替代渲染和真实文件验收。 |
+| Luban 引擎支持 | 需 Luban 交付 `Luban::Engine`、`luban/Api.h`、`Luban.dll`、导入库、场景与视口 ABI v1、清单和格式样本，详见 [luban_sdk_dist.md](luban_sdk_dist.md)。主程序保留启用 Luban 时默认启动 Luban。只有 Null 版本可在无 SDK 环境直接构建。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -84,7 +84,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 用途 | 路径与核对方法 |
 | --- | --- |
 | CEE 适配与测试 | `Code/Editor/Source/Backends/LubanBackend.cpp`、`LubanRuntime.cpp`，以及 [RunLuban.cmake](Code/Editor/Tests/RunLuban.cmake)、[LubanRuntimeTests.cpp](Code/Editor/Tests/LubanRuntimeTests.cpp) |
-| Luban 源码及 SDK | 只读参照 `I:/luban`，核对 HEAD 为 `7a0562f`。交付使用 `3rdParty/luban-7a0562f`、其 DiligentCore 与 `build/luban-7a0562f`。原 `sandbox-native` 的 cd2ed21、bb821b7 与 `I:/luban/build/windows-ninja` 只留历史复现。配置时按 6.2 覆盖旧预设。 |
+| Luban 源码及 SDK | `I:/luban` 仅作只读参照。`7a0562f` 的模块头和静态库属于历史基线。当前仅接受 `CEE_LUBAN_SDK_DIR` 指向的完整安装前缀或 `CEE_SDK_ROOT` 下的发布包。 |
 | Qt 与 O3DE | 只读参照 `G:/Qt/6.11.1/Src`、`G:/o3de`。官方界面对照样本在 `I:/CEE-F1-Official-2605`。 |
 | 其他只读参考 | `I:/filament`、`I:/godot`、`I:/UnrealEngine`、`I:/rbfx`。按需查阅，不扩大本期生产化范围。 |
 
@@ -374,6 +374,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portab
 `windows` 在新目录默认不启用原生后端。检查 CMakeCache 中引擎开关，避免误用已增量开启三个后端的 `build/windows`。有效交付要从新目录构建，搬迁副本中验证 AZ DLL、Qt 插件、图标和 Registry 均来自部署目录。原版对照和读上游清单不能成为运行时依赖。
 
 ### 6.2 本机真实后端与可编辑样本
+
+**后续变更**　用户已确认严格 SDK 接入。新构建执行 [SDK 约定第 6 节](luban_sdk_dist.md)，不用旧的 `windows-native` 或 `windows-engines` 私有预设。以下 M2 旧命令和 6.3 记录只供历史复现。
 
 被 Git 忽略的 `CMakeUserPresets.json` 提供 `windows-native`（Luban、Godot、Filament、Tracy）和 `windows-engines`（再加 rbfx）。没有本机预设的机器按附录开关准备 SDK。预设原有的构建和测试目录分别是 `build/native` 和 `build/engines`。仅用配置预设读取参数，通过 `-B` 指定新目录，后续构建、CTest、脚本和启动都沿用该目录。
 
@@ -775,11 +777,11 @@ cmake --preset windows -B build/sandbox-null "-DCEE_SANDBOX_PROBES="
 
 | 选项 | 依赖和行为 |
 | --- | --- |
-| `CEE_ENABLE_RBFX` | `CEE_RBFX_ROOT` 指向 rbfx 源码，构建 Urho3D。保留独立二进制目录和 D3D12。提前标记已有配置，防止其 Embree 将 profile 覆盖成 RelWithDebInfo |
-| `CEE_ENABLE_GODOT` | `CEE_GODOT_ROOT` 指向已有 GDExtension 生成头和匹配 DLL 的 Godot 工程。读取 version.py 的主次版本，按后端搜索顺序复制 `godot.*` 或 `libgodot.*`。仅选中时加载 |
-| `CEE_ENABLE_FILAMENT` | `CEE_FILAMENT_ROOT` 提供头，`CEE_FILAMENT_PREBUILT` 提供库、gltfio 生成头、matc、resgen。使用匹配配置的预编译 SDK，材质从本地 .mat 重新生成。Windows 目标显式链接 opengl32 和 shlwapi |
-| `CEE_ENABLE_LUBAN` | `CEE_LUBAN_ROOT`、`CEE_LUBAN_PREBUILT` 和 `CEE_LUBAN_DILIGENT_ROOT` 指定源码、库和配套 DiligentCore 头。仅 `CeeLubanRuntime.dll` 链 Luban 库，选中时加载 |
-| `CEE_ENABLE_DILIGENT` | 独立 D3D12 演示，与 rbfx 的同名 Diligent 目标互斥。可使用本地 `3rdParty/abseil-cpp` 与 `3rdParty/nvapi`。启用 rbfx 时沿用原策略关闭独立演示 |
+| `CEE_ENABLE_RBFX` | `CEE_RBFX_SDK_DIR` 提供 Rbfx 包。SDK 须支持外部消息循环与场景编辑。 |
+| `CEE_ENABLE_GODOT` | `CEE_GODOT_SDK_DIR` 提供 Godot 包和 GDExtension 头。只加载编辑器目录的 `libgodot.dll`。 |
+| `CEE_ENABLE_FILAMENT` | `CEE_FILAMENT_SDK_DIR` 提供 Filament 包、公开场景文档接口、`matc` 和 `resgen`。 |
+| `CEE_ENABLE_LUBAN` | `CEE_LUBAN_SDK_DIR` 提供 Luban 包。独立运行时模块私有链接 `Luban::Engine`，视口使用引擎接口。 |
+| `CEE_ENABLE_DILIGENT` | `CEE_DILIGENT_SDK_DIR` 提供独立 Diligent 演示包。只在其自身适配器中直接调用 D3D12 工厂。 |
 | `CEE_ENABLE_TRACY` | 按需编译 `External/tracy/public/TracyClient.cpp`，采样默认关闭 |
 
 VS 工程每个目标默认最多启动 6 个编译进程。内存紧张时可以配置 `-DCEE_MSVC_PARALLEL=3` 并使用 `--parallel 1`，避免同时构建两套大型框架。

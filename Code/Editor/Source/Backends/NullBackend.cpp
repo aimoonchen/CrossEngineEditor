@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
+#include <BackendAPI/BackendFactory.h>
 #include <Backends/NullBackend.h>
 
 #include <AzCore/std/algorithm.h>
@@ -12,6 +13,11 @@
 
 namespace CrossEngineEditor
 {
+    AZStd::unique_ptr<IEngineBackend> CreateNullBackend()
+    {
+        return AZStd::make_unique<NullBackend>();
+    }
+
     std::expected<void, BackendError> NullBackend::Initialize(const BackendInitParams& params)
     {
         m_assetSource.m_projectRoot.clear();

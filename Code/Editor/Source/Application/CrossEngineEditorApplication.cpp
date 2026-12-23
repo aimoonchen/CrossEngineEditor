@@ -13,23 +13,10 @@
 #include <Application/EntityMirrorBridge.h>
 #include <AzCore/Component/TransformBus.h>
 #include <Framework/EngineNodeComponent.h>
-#include <Backends/NullBackend.h>
-#if defined(CEE_HAVE_LUBAN)
-#include <Backends/LubanBackend.h>
-#endif
-#if defined(CEE_HAVE_DILIGENT)
-#include <Backends/DiligentBackend.h>
-#endif
-#if defined(CEE_HAVE_RBFX)
-#include <Backends/RbfxBackend.h>
-#endif
-#if defined(CEE_HAVE_GODOT)
-#include <Backends/GodotBackend.h>
-#endif
-#if defined(CEE_HAVE_FILAMENT)
-#include <Backends/FilamentBackend.h>
-#endif
+#include <BackendAPI/BackendFactory.h>
 #include <BackendAPI/IEngineBackend.h>
+#include <BackendAPI/ISceneRenderer.h>
+#include <BackendAPI/IAssetSource.h>
 #include <BackendAPI/IMaterialSource.h>
 #include <BackendAPI/IViewportTick.h>
 #include <Viewport/CrossEngineViewportSelection.h>
@@ -506,7 +493,7 @@ namespace CrossEngineEditor
         if (!key || choice == "luban")
         {
             m_backendName = "luban";
-            return AZStd::make_unique<LubanBackend>();
+            return CreateLubanBackend();
         }
 #endif
 
@@ -514,21 +501,21 @@ namespace CrossEngineEditor
         if (choice == "rbfx")
         {
             m_backendName = "rbfx";
-            return AZStd::make_unique<RbfxBackend>();
+            return CreateRbfxBackend();
         }
 #endif
 #if defined(CEE_HAVE_GODOT)
         if (choice == "godot")
         {
             m_backendName = "godot";
-            return AZStd::make_unique<GodotBackend>();
+            return CreateGodotBackend();
         }
 #endif
 #if defined(CEE_HAVE_FILAMENT)
         if (choice == "filament")
         {
             m_backendName = "filament";
-            return AZStd::make_unique<FilamentBackend>();
+            return CreateFilamentBackend();
         }
 #endif
 #if defined(CEE_HAVE_DILIGENT)
@@ -536,7 +523,7 @@ namespace CrossEngineEditor
         {
             // Standalone demo builds without Luban retain their default.
             m_backendName = "diligent";
-            return AZStd::make_unique<DiligentBackend>();
+            return CreateDiligentBackend();
         }
 #endif
         if (!choice.empty() && choice != "null")
@@ -545,7 +532,7 @@ namespace CrossEngineEditor
             return {};
         }
         m_backendName = "null";
-        return AZStd::make_unique<NullBackend>();
+        return CreateNullBackend();
     }
 
     void CrossEngineEditorApplication::CreateEditorRepresentation(AZ::Entity* entity)

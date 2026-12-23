@@ -9,11 +9,6 @@
 
 #include <AzCore/Utils/Utils.h>
 
-#if defined(_MSC_VER)
-#    pragma warning(push, 0)
-#    pragma warning(disable : 5054)
-#endif
-AZ_PUSH_DISABLE_WARNING(4251 4244 4245 4267 4100 4263 4264 4265 4266, "-Wunknown-warning-option")
 #include <Urho3D/Core/Context.h>
 #include <Urho3D/Graphics/Material.h>
 #include <Urho3D/Graphics/Renderer.h>
@@ -22,10 +17,6 @@ AZ_PUSH_DISABLE_WARNING(4251 4244 4245 4267 4100 4263 4264 4265 4266, "-Wunknown
 #include <Urho3D/Resource/ResourceCache.h>
 #include <Urho3D/Resource/XMLFile.h>
 #include <Urho3D/Utility/SceneRendererToTexture.h>
-AZ_POP_DISABLE_WARNING
-#if defined(_MSC_VER)
-#    pragma warning(pop)
-#endif
 
 namespace CrossEngineEditor
 {
@@ -103,7 +94,7 @@ namespace CrossEngineEditor
         }
 
         Urho3D::Material* material =
-            cache->GetResource<Urho3D::Material>(ea::string(absolutePath.data(), absolutePath.size()));
+            cache->GetResource<Urho3D::Material>(Urho3D::String(absolutePath.data(), absolutePath.size()));
         if (!material)
         {
             return 0;
@@ -192,7 +183,7 @@ namespace CrossEngineEditor
             }
         }
 
-        // Texture slots (ea::unordered_map<StringHash, MaterialTexture> from Material.h:64-71)
+        // Texture slots (Urho3D::HashMap<StringHash, MaterialTexture> from Material.h:64-71)
         const auto& textures = material->GetTextures();
         for (const auto& [hash, tex] : textures)
         {
@@ -292,7 +283,7 @@ namespace CrossEngineEditor
                     else if (auto* cache = m_context->GetSubsystem<Urho3D::ResourceCache>())
                     {
                         Urho3D::Texture2D* tex = cache->GetResource<Urho3D::Texture2D>(
-                            ea::string(path->c_str(), path->size()));
+                            Urho3D::String(path->c_str(), path->size()));
                         if (tex)
                         {
                             material->SetTexture(propId.c_str(), tex);
@@ -422,7 +413,7 @@ namespace CrossEngineEditor
             return false;
         }
 
-        Urho3D::File file(m_context, ea::string(absolutePath.data(), absolutePath.size()), Urho3D::FILE_WRITE);
+        Urho3D::File file(m_context, Urho3D::String(absolutePath.data(), absolutePath.size()), Urho3D::FILE_WRITE);
         if (!file.IsOpen())
         {
             return false;

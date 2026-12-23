@@ -12,13 +12,11 @@
 //! serialization or scene graph. CEE provides all editing value; Filament provides
 //! rendering + glTF I/O + material runtime.
 //!
-//! Scene truth = the live cgltf document from gltfio (never call releaseSourceData);
-//! save = cgltf_write_file. Viewport: Engine::createSwapChain(HWND), frame driven by
-//! EndOverlayFrame. Coordinates: Y-up RH (-Z forward), same as Godot - EngineSpace::Filament
+//! Scene editing and serialization use the SDK's public scene document.
+//! Viewport presentation runs in EndOverlayFrame. Coordinates: Y-up RH (-Z forward), same as Godot - EngineSpace::Filament
 //! shares the Godot branch constants.
 //!
-//! Compiled only when CEE_HAVE_FILAMENT is defined. Filament builds with -fno-rtti; no
-//! dynamic_cast on engine types. CRT must be /MD (USE_STATIC_CRT=OFF, B3).
+//! The SDK owns the glTF document and its mapping to render entities.
 
 #include <BackendAPI/IAssetSource.h>
 #include <BackendAPI/IEngineBackend.h>
@@ -34,11 +32,6 @@
 #include <AzCore/std/smart_ptr/unique_ptr.h>
 #include <AzCore/std/string/string.h>
 
-// Filament headers - macro-heavy, excluded from unity builds.
-// rbfx publicly defines DESKTOP=1 (a Urho3D platform define), which rewrites filament's
-// ShaderModel::DESKTOP enumerator into "1 = 2". Park the macro for the island.
-#pragma push_macro("DESKTOP")
-#undef DESKTOP
 #if defined(_MSC_VER)
 #pragma warning(push, 0)
 #endif
@@ -65,13 +58,12 @@ AZ_PUSH_DISABLE_WARNING(4100 4244 4267 4819, "-Wunknown-warning-option")
 #include <gltfio/ResourceLoader.h>
 #include <utils/NameComponentManager.h>
 
-#include <cgltf.h>
+#include <gltfio/SceneDocument.h>
 
 AZ_POP_DISABLE_WARNING
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
-#pragma pop_macro("DESKTOP")
 
 #include <cstdint>
 
@@ -140,7 +132,7 @@ namespace CrossEngineEditor
             filament::MaterialInstance* overlayMIOn = nullptr;
             filament::MaterialInstance* overlayMIOff = nullptr;
 
-            // gltfio (asset owns the live cgltf document - our single scene truth).
+            // gltfio (asset owns the live glTF document - our single scene truth).
             filament::gltfio::AssetLoader* assetLoader = nullptr;
             filament::gltfio::ResourceLoader* resourceLoader = nullptr;
             filament::gltfio::MaterialProvider* materialProvider = nullptr;
@@ -148,14 +140,13 @@ namespace CrossEngineEditor
             filament::gltfio::TextureProvider* ktx2Provider = nullptr;
             utils::NameComponentManager* nameManager = nullptr;
             filament::gltfio::FilamentAsset* asset = nullptr;
-            cgltf_data* cgltfData = nullptr;
+            filament::gltfio::SceneDocument* document = nullptr;
 
-            //! cgltf node index -> its Filament entity (null when deleted/unmapped). Built once
+            //! glTF node index -> its Filament entity (null when deleted/unmapped). Built once
             //! per load; created nodes are tracked separately below.
             AZStd::vector<utils::Entity> nodeEntities;
 
-            //! A node deleted in the editor. The cgltf cross references are raw pointers, so the
-            //! entry stays in data->nodes until the save-time reachability merge prunes it.
+            //! Detached nodes retain their document indices while the asset is open.
             struct DeletedNode
             {
                 size_t nodeIndex = 0;
@@ -167,15 +158,13 @@ namespace CrossEngineEditor
             //! render the material preview inside EndOverlayFrame.
             FilamentMaterialSource* materialSource = nullptr;
 
-            //! A node created in the editor. Never enters cgltfData->nodes at runtime (the
-            //! nodes array is file-sized and full of cross pointers); materialized into the
-            //! document by the save-time merge (plan §6.3).
+            //! Pending additions are serialized by the SDK with the document.
             struct CreatedNode
             {
                 uint32_t id = 0; //!< Stable session id; mirror handles store this, not the vector index (erase shifts indices).
-                size_t parentNodeIndex = 0; //!< Parent cgltf node index; SIZE_MAX = scene root.
+                size_t parentNodeIndex = 0; //!< Parent glTF node index; SIZE_MAX = scene root.
                 bool isLight = false;
-                cgltf_light_type lightType = cgltf_light_type_invalid;
+                filament::gltfio::LightKind lightType = filament::gltfio::LightKind::None;
                 float translation[3] = { 0.0f, 0.0f, 0.0f }; //!< Engine (glTF) space.
                 float rotation[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
                 float scale[3] = { 1.0f, 1.0f, 1.0f };
@@ -210,8 +199,8 @@ namespace CrossEngineEditor
         private:
             void CreateOverlayResources();
             void DestroyOverlayResources();
-            void LoadSceneAsset(); //!< Read m_s.scenePath -> gltfio asset + live cgltf doc.
-            void BuildNodeEntityMap(); //!< cgltf node index -> Filament entity.
+            void LoadSceneAsset(); //!< Read m_s.scenePath -> gltfio asset + live glTF doc.
+            void BuildNodeEntityMap(); //!< glTF node index -> Filament entity.
             EngineState& m_s;
             bool m_depthTest = true; //!< Submission-time flag for the next Submit* calls (rbfx same).
         };
@@ -232,11 +221,11 @@ namespace CrossEngineEditor
             bool RaycastScene(const AZ::Vector3& origin, const AZ::Vector3& dir,
                 AZ::Vector3& hitPoint, AZ::Vector3& hitNormal) const override;
         private:
-            void MirrorNodeRecursive(cgltf_node* node, AZ::EntityId parentId,
+            void MirrorNodeRecursive(filament::gltfio::SceneNode* node, AZ::EntityId parentId,
                 AZStd::vector<AZ::Entity*>& out);
             void MirrorCreatedNode(size_t createdIndex, AZ::EntityId parentId,
                 AZStd::vector<AZ::Entity*>& out);
-            cgltf_node* ResolveNode(AZ::EntityId id) const;
+            filament::gltfio::SceneNode* ResolveNode(AZ::EntityId id) const;
             EngineState::CreatedNode* ResolveCreated(AZ::EntityId id);
             //! Push a created node's stored TRS to its render entity's transform.
             void SetCreatedEntityTransform(const EngineState::CreatedNode& created);
