@@ -1,27 +1,38 @@
 # 里程碑一验收报告
 
-2026-12-22 · Windows x64 profile · `feature/sandbox-parity` · 从 `dde462c` 续做 · 产品和测试截至 `cf7b88c`
+2026-12-23 · Windows x64 · feature/sandbox-parity · 续做起点 247c160
 
-**A7 未通过，B4 未通过。** 本轮修正了系统剪贴板验证、浮窗恢复、首启外框与选择器尺寸、原生属性显示和材质保存。系统输入已覆盖 Luban 和 Godot 两条编辑链路。仍缺人工键鼠复核、跨屏拖靠、运行中物理断屏和部分视觉一致性证据。按用户要求将后续双屏测试留至下次会话。未建立里程碑标签，未推送。
+**A7 和 B4 未通过。** 四档首启宽度、双屏系统输入、Luban 和 Godot 编辑往返均有通过记录。Luban 人工第三份测试副本的持久化节点数从 3 降为 2。新版本可区分有效换父、无效拖放与删除后撤销，缺少当次触发命令的证据，无法把这次节点缺失判为已修复。未建里程碑标签，未推送。
 
 ## 验收依据
 
 | 验收项 | 结果与证据 |
 | --- | --- |
 | A7 宿主、路径、部署 | 两套 profile 均已配置和构建，CTest、依赖和只读搬迁结果见下表。只读搬迁覆盖两套部署中的 Null 宿主 |
-| A7 原版对照 | [成对截图与差异](comparison.md)。官方 26.05 / Qt 5.15.1 对照 CEE Qt 6.11.1。三档首启物理外框均为 3840 × 2088，归一化后左右栏、底栏、视口与菜单六项宽度对齐。混合屏首启同为 2538 × 1370。四档普通窗口、浮窗、选择器和材质图外框与官方一致。保留旧布局检查要求的面板比例，100% 最大化左栏和右栏仍比官方宽 156 和 218 个逻辑像素。重启状态、停靠按钮、工具分组、视口和材质工具仍有差异 |
+| A7 原版对照 | 见[四档成对截图与差异](comparison.md)。官方 O3DE 26.05、Qt 5.15.1 与 CEE Qt 6.11.1。100%、150%、200%、混合档首启左右栏均符合用户确认的官方宽度。普通窗口另查比例。浮窗目标尺寸和重启后的可达性通过。保留 ADS、工作区、工具分组、字形与独立材质工具差异。 |
 | A7 资产、面板、动作 | 资产选择与取消、过滤、双实例、动态工厂、损坏布局恢复、焦点与动作路由见 F8。沿用未改动的 [44 个动作](../actions-cee.csv) 核对，绑定 29 项、禁用 14 项、1 项只见于上游菜单。原始 URL 可读 174/291，首批 172/172，部署资源 452 项 |
 | F3 剪贴板 | 通过非交互 Windows 窗口站的系统剪贴板正向测试。Ctrl+C、Ctrl+V、Ctrl+X、两次 Ctrl+Z 每次一条动作，节点数依次 3、4、3、4、3，恢复干净文档。编辑器进程退出后独立 Win32 读回自定义格式并逐字节核对。未写入交互窗口站的剪贴板。复制、粘贴及剪切按 Windows 消息驱动。初次及中途有锁屏记录时出现 OpenClipboard 错误 5。最终复测时会话已解锁，无权限变更。不能仅凭伴随状态断定全部错误的来源 |
-| F3 与 B3 交互 | 在隔离桌面分别验证 Outliner 选行、F2 和局部文本撤销、菜单、工具栏、按键、视口拾取、平移、三类手柄、吸附与 Esc。先以 IDataObject 调用 Qt 窗口注册的 IDropTarget，另保留 Qt 合成投放。F3-input2 另用 SendInput 按住源行、移动到 Parent、释放，树收到 1 次拖入、6 次移动和 1 次投放。验证原生父键、选择和撤销重做。此路径未直接调用投放目标 |
-| F6 恢复 | 先在双屏测试中以 Qt 指定倍率、程序移动、移除屏幕列表及 64 像素残留标题模拟越界，检查拾取和输入。两次真实单屏重启，其中 F8-single 复用本轮双屏布局的副本。Inspector 从 DELL P2715Q 2.00 的 (4599,256) 恢复至 S2719DGF 1.50 的 (1080,416)，400 × 530 外框全部可见。F6-dock1 另在单屏 DPR 2.00 上用系统鼠标拖出 Inspector，再通过原生标题栏拖回 Outliner 并确认分组，4.35 秒回切。尚缺系统级跨屏拖靠、实际系统混合缩放和运行中物理拔屏 |
+| F3 与 B3 交互 | 在隔离桌面分别验证 Outliner 选行、F2 和局部文本撤销、菜单、工具栏、按键、视口拾取、平移、三类手柄、吸附与 Esc。先以 IDataObject 调用 Qt 窗口注册的 IDropTarget，另保留 Qt 合成投放。上轮 round3/F3-input2 另用 SendInput 按住源行、移动到 Parent、释放，树收到 1 次拖入、6 次移动和 1 次投放。验证原生父键、选择和撤销重做。此路径未直接调用投放目标 |
+| F6 恢复 | LG 3840 × 2160 位于 (0,0)，Windows 144 DPI。Dell P2715Q 同分辨率位于 (3840,8)，192 DPI。单独用系统 150% / 200% 和 Qt 1;2 做 SendInput 复验。Inspector 从 LG 拖出到 Dell，经浮窗原生标题栏拖回 LG 并与 Outliner 成组。主窗跨屏往返，视口中心和四角每轮共 15 点坐标逐像素一致，每点一次按下且有焦点。另用屏幕列表缺失、只剩 64 像素标题模拟恢复。用户已取消断电及物理断屏验收，未执行。 |
 | B1、B2 Luban | 窗口消息和系统输入分别在 Parent 下连建两层，F2 改名、Disabled、Translate 三轴分别设为 3、-4、5，通过 Outliner 换父，再 Ctrl+D、Delete。共 10 步逐次比对历史和原生快照，第 7 步为保存点。取消关闭两次，Ctrl+S 失败后解锁重试，独立编辑器重开，再由 LubanRuntimeTests 只读核对原件和恢复副本各 5 个节点的键、顺序、父级、名称、禁用和局部变换。保留 7 步直接调用测试 |
 | 失败保护 | 短写、提交中断、锁定目标、丢失镜像、回放和回滚同时失败。核对原件、恢复副本、选择、历史、脏状态和重试。未填盘或断电 |
 | B4 Godot 材质 | 窗口消息和系统输入分别通过工具栏和 Qt 文件对话框新建 StandardMaterial3D，输入 Metallic 0.75，关闭并取消、撤销、重做、锁定保存失败、重试、关闭、独立编辑器进程用 Open 重读。锁定时保留 61 字节原件、历史和脏状态。两次预览一致。Windows 系统原生文件对话框未验 |
-| B4 综合 | A7 为前置条件，界面与实机全流程仍有未验项，维持未通过 |
+| B4 综合 | 通用编辑链和 Godot 材质往返已验证。Luban 实际样本仍有下述未归因异常，A7 暂未签收，因此不签收 B4。 |
 
-**输入层级**　普通测试使用直接调用和 Qt 合成事件。`sandbox_windows_*` 及剪贴板长链在隔离桌面定向派发 Windows 消息，经过 qwindows。另行启用的 SystemInput.py 通过 Windows SendInput 发送系统级鼠标和按键，校验独立桌面、测试进程、前台及物理像素坐标，与常规 CTest 分开统计。部分焦点激活、菜单弹出、关闭请求、目录选择、视角、故障与场景布置由测试设置，错误提示由测试应答。没有用系统输入向用户剪贴板发送剪切粘贴快捷键。没有取得人工物理键鼠证据。
+**输入层级**　普通测试使用直接调用和 Qt 合成事件。`sandbox_windows_*` 及剪贴板长链在隔离桌面定向派发 Windows 消息，经过 qwindows。另行启用的 SystemInput.py 通过 Windows SendInput 发送系统级鼠标和按键，校验独立桌面、测试进程、前台及物理像素坐标，与常规 CTest 分开统计。部分焦点激活、菜单弹出、关闭请求、目录选择、视角、故障与场景布置由测试设置，错误提示由测试应答。没有用系统输入向用户剪贴板发送剪切粘贴快捷键。人工物理操作只记录本轮的 Luban 副本和用户反馈。
 
-**独立桌面复验**　本次获准每批最长 45 秒。脚本有独立看护进程，35 秒截止输入，独立看护在 39 秒时检查并回切仍处于测试桌面的会话。F3-input2 的 Luban 批次 16.17 秒，编辑及重开 668、108 帧。F4-input4 的 Godot 两批分别 6.73、2.29 秒，163、111 帧。均已回到 Default。Luban 原件与恢复副本摘要均以 `42DDC7478061` 开头，Godot 重开前后材质和预览分别一致。详见 F4-system-digests.txt。原生消息、系统输入与人工操作分开验收。首轮窗口查找失败、重开前会话断开和光标未精确到达的尝试均保留在 F3-input1、F4-input1 至 F4-input3，未计为成功。
+**独立桌面复验**　SystemInput.py 仅对目标进程注入，单批 35 秒截止，独立看护在 39 秒检查回切。F6-after-ui、F4-luban-b、F4-godot-c 对应本轮界面修改后的通过记录。此前证据分别保存在 round3/F3-input2、F4-input4，未把失败尝试计为成功。
+
+## 真实输入与人工副本
+
+| 场景 | 证据与判定 |
+| --- | --- |
+| 有效换父 | round4/F3-rejected-b 复用 round3/Manual/Luban 同一份初始场景。F2、全选、Delete、文本撤销和 Esc 后改名。SendInput 拖 Manual 到 Scene，收到一次投放。无需切换焦点，Ctrl+Z 实际撤销 Reparent，原键、名称、父级、选择、可见行、场景快照均正确。工具栏 Redo、Edit 菜单 Undo 分别触发一次。 |
+| 无效拖放 | Parent 拖至自己的子节点，树收到一次进入、六次移动、零次投放。保存点、选择和重做分支未变。Ctrl+Z 撤销上一次 Rename，Manual 恢复为 Node，仍是原键和三个节点。重做恢复 Manual。 |
+| 显式删除 | Delete 后保存的两节点文件 F06C2D3F… 和人工缺节点副本相同。保存后再 Ctrl+Z 撤销 Delete，重存后与三节点副本 07A5B4C9… 完全相同。进程退出后用 LubanRuntimeTests --verify 验证。 |
+| 人工物理操作 | 用户仅复核 Luban。第一份副本保留三节点，第二次由用户作废，第三份只剩 Scene 和 Parent。人工异常未通过。证据在 Manual3/state.png、editor.err、node-missing.lbp、observed.txt。另存至 Manual3/restored/scene.lbp 的三节点文件来自第一份副本，未修改失败样本。相同的文件结果不能证明当时按过 Delete 或执行过剪切。 |
+| 保护与复查 | 文本编辑期间禁用场景删除和剪切，状态栏与工具提示显示真实撤销目标，日志区分删除、剪切及回放。重现时对照日志中的命令、投放次数和持久键。F3-rejected 的首轮拖动被识别成双击，未发生拖入。修正系统双击间隔后才计入通过。 |
+| 最终系统复验 | F6-after-ui 拖出和拖回成功。F4-luban 首击未选中 Parent，F4-godot 光标偏移，F4-godot-b 检测到按键或鼠标未释放，全部保留为失败。记录桌面切换窗口几何并增加点击前后坐标校验后，F4-luban-b 与 F4-godot-c 分别在两个进程完成。Luban 2131、91 帧，Godot 156、112 帧。F4-system-digests.txt 中场景与恢复副本均为 F283433C94F0…，Godot 材质与预览哈希分别与下面 F8 的同类产物一致。 |
 
 ## F8 回归
 
@@ -30,7 +41,9 @@
 | sandbox-null | 13/13 | 0 | 0 | 通过 | 通过 |
 | sandbox-native | 19/19 | 0 | 0 | 通过 | 通过 |
 
-Windows 消息用例的 Luban 原件和唯一恢复副本 SHA256 都以 `9171C90E427F` 开头，完整值相等。Godot 文件为 `StandardMaterial3D`，含 `metallic = 0.75`。重开前后文件 SHA256 一致，前缀为 `541EDA50EEBA`，两张 512 × 512 预览 SHA256 均以 `138497E75408` 开头，完整值相等。见原生 F8-digests.txt 和 F8-digest-ui.log。
+回归使用 324e8cb 的完整产物。两套 CTest 均零失败、零跳过。原生部署的首次只读搬迁在 A3 等待完成标记时达到探针时限，日志未出现完成标记，保留 F8-portable-first.log 和 F8-portable-first-A3.log。以同一构建、原超时和原断言重新完整运行 Scripts/cee_smoke_portable.ps1，两个部署最终均通过。只读搬迁只覆盖 Null 宿主。
+
+F8-last.log 记录编辑器退出后独立读回匹配的 CEE 子树。Windows 消息用例的 Luban 原件和唯一恢复副本 SHA256 都为 CA63C359D1925C6FD379DF6C39CF3BFD170766F971FCFA5F6D7F48C1401D12C3。Godot 文件为 StandardMaterial3D，含 metallic = 0.75，重开前后哈希为 541EDA50EEBA…，两张 512 × 512 原生预览均为 138497E75408…。首次汇总脚本仍按旧用户目录查找 Godot 文件，已按 RunGodot.cmake 的项目 ID 重算并比对，见 F8-digests.txt、F8-digest-ui.log。
 
 ## 后端能力清单
 
@@ -43,14 +56,14 @@ Windows 消息用例的 Luban 原件和唯一恢复副本 SHA256 都以 `9171C90
 | rbfx、独立 Diligent | 当前配置关闭。未验 rbfx 完整链接、VFS 和 XML 往返 |
 | o3de | 未实现的参数以退出码 2 拒绝。官方 Editor 只用于比对 |
 
-Luban、Godot、Filament 冒烟分别为 28、86、556 帧，三个实际会话均启动、关闭各一次，协议违规数均为 0。会话负例日志的七次违规及无效场景的拒绝为预期。源控、Asset Processor、Track View 等缺少服务的功能按[主文档第 5 节](../../../cee_independent.md)后置。
+Luban、Godot、Filament 冒烟分别为 45、59、511 帧，三个实际会话均启动、关闭各一次，协议违规数均为 0。会话负例日志的七次违规及无效场景的拒绝为预期。源控、Asset Processor、Track View 等缺少服务的功能按[主文档第 5 节](../../../cee_independent.md)后置。
 
 - **性能与限制**　复用已通过的 B1 [三档实测](../../../cee_independent.md#63-新增断言与人工对照)。万节点变换撤销和重做由优化前 41.61 和 45.26 秒降至 12.647 和 13.082 毫秒。十万节点首次镜像 7.808 秒，撤销、重做 166.590 和 165.729 毫秒，完整重建 36.995 秒。100 次编辑私有内存增量依次为 15,945,728、100,741,120、881,872,896 字节。测量使用临时样本和单次计时。十万节点历史内存和结构重建仍然昂贵，未限制历史长度。
 - **缺服务后置**　游戏、模拟、音频、完整产品资产索引和预览、多视口、电影与脚本等服务。117 个未部署 URL 分属 TrackView 102、多视口 9、关卡选择及新建各 2、启动图 2。未逐一人工访测外链、系统文件选择器或旧插件 ABI。
 
 ## 复现与证据
 
-在本机 VS 18 x64 开发者 PowerShell 中，从仓库根目录执行。两套构建树的本轮日志均在 `evidence/M1/round3/`。本轮通过环境变量强制要求系统剪贴板可用。测试仅在非交互窗口站内执行，要求剪贴板为空或为逐字节匹配的无主 CEE 测试数据。无法确认时拒绝运行。请勿绕过检查或清空用户剪贴板。
+在本机 VS 18 x64 开发者 PowerShell 中，从仓库根目录执行。两套构建树的本轮日志均在 `evidence/M1/round4/`。本轮通过环境变量强制要求系统剪贴板可用。系统剪贴板专项测试仅在非交互窗口站内执行，要求剪贴板为空或为逐字节匹配的无主 CEE 测试数据。无法确认时拒绝运行。请勿绕过检查或清空用户剪贴板。
 
 ```powershell
 Set-Location G:/CrossEngineEditor
@@ -69,94 +82,27 @@ foreach ($tree in 'build/sandbox-null', 'build/sandbox-native') {
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portable.ps1 -BuildDir $tree
 }
 $bin = (Resolve-Path build/sandbox-native/bin/profile).Path
-$sample = Get-Content build/sandbox-native/evidence/M1/round3/F8-samples.txt -First 1
+$sample = Get-Content build/sandbox-native/evidence/M1/round4/F8-samples.txt -First 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_luban.ps1 -Bin $bin -Documents -GodotProject "$sample/Godot" -FilamentScene "$sample/Box with spaces.glb"
 ```
 
-- 两套 `F8-{config,build,ctest,last,noatom,portable}.log` 记录各项结果。出厂比例及剪贴板首次回归失败记录保留在 F8-before-width。加入系统输入驱动前的完整回归保留在 F8-before-driver。原生 `F8-engines.log`、`F8-{luban,godot,filament}.err` 和 F8-samples.txt 记录三后端冒烟与临时样本位置。F8-session.err 的 rbfx 名称来自协议负例。
-- 原生 `F3-read.log`、`F3-read-editor.log` 和 `F3-reopened.log` 为本轮系统剪贴板正向实测。重新核对时保持 Windows 登录并解锁，保留上述两个剪贴板变量，执行 `ctest --test-dir build/sandbox-native -C profile -R '^sandbox_clipboard$' -V --no-tests=error`。须看到一次复制、一次粘贴、一次剪切和两次各自独立的撤销，以及 `Independent clipboard read after editor exit: exact CEE subtree`。检查原生构建的 `Code/Editor/Tests/sandbox_Clipboard.log`，每次 triggered 均为 1。无法打开窗口站或剪贴板时保留失败并检查会话，不接触交互剪贴板。
-- `F8-win-sandbox_*.log`、`F8-digests.txt` 保存原生窗口消息与读回摘要。F8-mixed 记录高负载下 Inspector 尚未就绪的失败。修复后 F8-mixed-final 与 F8-mixed-recheck 两次均通过 3 组各 20 轮的程序化移动与输入检查，最后一次 1906、85 帧，协议无违规。运行 RunLuban.cmake 时设 QT_SCREEN_SCALE_FACTORS 为 `1;2`，CEE_WINDOWS_INPUT、CEE_MIXED_DPI、CEE_LUBAN_STRESS 均为 1。真实单屏重启见 F6-displays 和 F8-single。原版分发与模块信息保留于原生 evidence/M1/ 的 F1-process.txt、F1-official-layout.log。
-- **限制与警告**　Windows 标题栏使用 Qt 6.11.1 私有平台接口，升级 Qt 时应重测四档。部分链接缺 sqlite3.pdb，隔离桌面 Godot 报 Windows 公用控件初始化警告，部分日志有字体回退和线程优先级警告。原版设置在项目脚本启动后才重定向，原版材质工具曾两次普通关闭异常。详情见[对照记录](comparison.md)。
+- F8-{config,build,ctest,last,noatom,portable}.log 分别记录两套构建与回归。原生 F8-engines.log、F8-{luban,godot,filament}.err、F8-samples.txt 收录额外冒烟。F8-digests.txt、F8-win-sandbox_*.log 记录重读结果。F8-last.log 必须出现编辑器退出后独立读回相同子树的标记。不能独占测试站时保留失败，不清空用户剪贴板。
+- round4/displays-mixed.txt 和 F6-{dock-windows-h,picks-b,dock-qt,picks-qt} 为双屏证据。原生 round3 的单屏、剪贴板原始记录和 round2 的官方基准保留。Windows 标题栏使用 Qt 私有接口，升级后需复测。跨系统 DPI 程序移动过程中仍能看到 Windows 设置几何警告，以最终稳定后的客户区和实测坐标分别验收。
 
 ### 系统输入复现
 
-仅在已获许可且可以暂停键鼠操作时使用，测试期间不要切换远程会话或移动鼠标。需要 Windows、Python 3 和 psutil。脚本使用现有 profile 工具、新建可丢弃目录，自动核对测试窗口和回切。任何目标不匹配均保留失败，不要关闭安全检查。
+在已解锁的交互会话里使用 SystemInput.py。脚本切至一次性测试桌面并自动返回，每次都创建新输出目录。默认不操作用户剪贴板。双屏命令需要真实的扩展显示器。--native-dpi 要求两个 Windows 系统缩放不同。--mixed 则使用 Qt 进程倍率 1;2。
 
 ```powershell
-$build = 'build/sandbox-native'
-$driver = 'Code/Editor/Tests/SystemInput.py'
-$output = "$build/evidence/M1/round3/Repeat"
-python $driver --build $build --stage Luban --output $output --switch-desktop
-python $driver --build $build --stage Godot --output $output --switch-desktop
-python $driver --build $build --stage Dock --output $output --switch-desktop
-# 下次会话待办。以下两项本轮未执行，需要两台显示器，进程内倍率分别为 1、2。
-python $driver --build $build --stage Dock --mixed --output $output --switch-desktop
-python $driver --build $build --stage Luban --mixed --output $output --switch-desktop
-```
-
-以各运行目录的 run.log、sandbox_*.log、截图及进程返回值判定。每次编辑和工具命令计数均应为 1，投放只发生一次，后端无会话违规。遇到会话断开、屏幕不够或输入被拒时停止该项。
-
-### 下次会话的双屏待办
-
-本次按用户要求暂缓后续双屏测试。上方两个 `--mixed` 命令留待下次，运行前需确认两个显示器均在线，记录 Windows 的实际倍率和设备布局。Dock 应先实测 Inspector 在副屏成为浮窗，再由原生标题栏拖回 Outliner 分组。Luban 的主窗口跨屏定位使用 Qt 几何接口，移除屏幕使用列表模拟，需另外在真实 Windows 混合缩放下手动完成跨屏拖动和断开。
-
-独立的 A2 观察入口仅等待真实屏幕移除信号，不会改变显示设置。运行时将 Inspector 放在副屏，并在日志写入 `Waiting for real screen removal` 后等待 60 秒。此时由操作员在保留主屏的前提下断开该屏，保留设备名称、事件和可见矩形。环境变量只用于这次运行。
-
-```powershell
-$build = (Resolve-Path 'build/sandbox-native').Path
-$tests = (Resolve-Path 'Code/Editor/Tests').Path
-$out = New-Item -ItemType Directory "$build/evidence/M1/round3/Observe-$(New-Guid)"
-Push-Location $out
-try {
-    $env:CEE_OBSERVE_REMOVAL = '1'
-    $env:CEE_MIXED_DPI = '1'
-    cmake "-DPROBE=$build/tests/profile/CeeDesktopTests.exe" "-DBIN=$build/bin/profile" -DSTAGE=A2 -P "$tests/RunDocuments.cmake"
-} finally {
-    Remove-Item Env:CEE_OBSERVE_REMOVAL,Env:CEE_MIXED_DPI -ErrorAction SilentlyContinue
-    Pop-Location
-}
-```
-
-在另一窗口查看观察目录内 sandbox_A2.log。目标显示器确实移除、主窗与浮窗均可达并且用例返回 0，方可记录观察项通过。观察用例在独立桌面运行，实机交互和断屏后再次拾取另按下节第 3 步完成。
-
-## 仍需实机复核
-
-为这台机器准备的初始样本在原生构建树 `evidence/M1/round3/Manual`，初始摘要见同级 Manual-initial.txt。Luban 生成后已用独立运行时只读核对，场景为 Scene → Parent → Node。执行下方命令时使用新的 PowerShell 会话，保持 Windows 解锁。请在专用测试账户的空白会话操作，剪贴板已有内容时不要在该会话做复制和剪切。下面命令只在工作区中创建新的测试副本。
-
-```powershell
-Set-Location G:/CrossEngineEditor
 $build = (Resolve-Path build/sandbox-native).Path
-$exe = "$build/bin/profile/CrossEngineEditor.exe"
-$round = "$build/evidence/M1/round3"
-$run = (New-Item -ItemType Directory "$round/Review-$(New-Guid)").FullName
-Copy-Item -LiteralPath "$round/Manual/Luban","$round/Manual/Godot" -Destination $run -Recurse
-$env:CEE_USER_ROOT = "$run/Luban-user"
-& $exe --engine=luban "--project=$run/Luban" --scene=scene.lbp
-```
-
-1. 在 Outliner 选中 Node，F2 后输入文字、Ctrl+Z 和 Esc。只撤销文本，父子关系和场景脏标记不变。选中 Parent，在树中新建两个层级，拖最内层到 Parent 的行内释放。检查只移动该节点，一次撤销回到原父级与顺序，一次重做换父，选择不丢失。再试拖入自己的子树，应拒绝且不增加历史。
-2. 在独占测试会话的空剪贴板上选中原有 Node 叶节点，用 Ctrl+C、Ctrl+V、Ctrl+X 和两次 Ctrl+Z。检查复制不改树，粘贴只增加一个副本，剪切移除选中的副本，两次撤销依次恢复副本和初始树。用菜单和工具栏各复测一次历史命令。依次切换搜索框、属性框、Outliner 与视口焦点。对每个已提交的平移、旋转、缩放或吸附拖动只需一次撤销，拖动时 Esc 不新增历史。
-3. **下次会话**　使用 Windows 缩放不同的两台显示器，分别记录设备名、缩放和工作区。把 Inspector 浮出、跨屏拖靠再浮出，主窗口也拖到副屏。检查焦点、四角和中心拾取、手柄跟随及拖动量。保存布局并重启。运行中断开副屏，确认浮窗可见、标题可抓、能重新停靠，复测相同拾取和快捷键。再在单屏重启，恢复副屏后反向测试。保留操作录像、前后布局和任何误差。
-4. 重新复制初始样本，在新副本里选中 Parent，用 Edit → Create → Empty Node 连建两层。把孙节点改为 CEE child，勾选 Disabled，分别输入 Translate 的 3、-4、5，取消关闭后，在下述文件锁测试中确认失败保护再重试保存。拖至 Parent 行换父、Ctrl+D、Delete，逐步撤销到原树再重做，重做第 7 步应回到保存点并清除脏标记。重做第 10 步后撤销 3 次，退回保存点退出，用同一命令重开核对父子、顺序、属性和变换。
-5. 关闭场景进程后运行下方两行。打开 Material Inspector，新建 standard.tres，将 Metallic 改为 0.75，取消关闭、撤销、重做，按下述方法验证保存失败，再重试保存和关闭。重启该命令，通过 Open 选择文件，检查预览、数值和干净状态。保留两次预览、原生文件和命令次数记录。
-
-```powershell
-$env:CEE_USER_ROOT = "$run/Godot-user"
-& $exe --engine=godot "--project=$run/Godot"
-```
-
-**实机保存失败检查**　在另一个 PowerShell 中只针对刚才生成的测试副本操作。将下方路径替换为实际的 scene.lbp 或已创建的 standard.tres。先保持编辑器打开、文档有未保存的修改。
-
-```powershell
-$file = (Resolve-Path -LiteralPath '测试副本的完整文件路径').Path
-$before = (Get-FileHash -LiteralPath $file).Hash
-$lock = [IO.File]::Open($file, 'Open', 'Read', 'Read')
-try {
-    Read-Host '在编辑器点保存并确认失败提示后按 Enter'
-    if ((Get-FileHash -LiteralPath $file).Hash -ne $before) { throw '原件发生了变化' }
-} finally {
-    $lock.Dispose()
+$driver = 'Code/Editor/Tests/SystemInput.py'
+$out = "$build/evidence/M1/recheck"
+python $driver --build $build --output $out --stage Reparent --switch-desktop
+python $driver --build $build --output $out --stage Godot --switch-desktop
+foreach ($stage in 'Dock', 'Luban') {
+    python $driver --build $build --output $out --stage $stage --native-dpi --switch-desktop
+    python $driver --build $build --output $out --stage $stage --mixed --switch-desktop
 }
 ```
 
-锁定时保存须失败，原文件字节不变，脏标记、选区和历史可用。释放锁后重试保存须成功、脏标记清除。原件应在新进程中读到刚保存的值。短写与提交中断用现有受控测试，不需要填盘或强制断电。
+复用此次相同的三个节点键时，在 Reparent 指令加 `--fixture build/sandbox-native/evidence/M1/round3/Manual/Luban`。驱动会复制到临时项目，原场景只读。人工物理操作的记载仅限用户报告和副本核验。Godot 未做人工物理操作。未进行屏幕断电、真实拔线、系统原生文件对话框、整盘耗尽或真实设备断电测试。
