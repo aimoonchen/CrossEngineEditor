@@ -1,37 +1,7 @@
 # CrossEngineEditor 进度存档（Progress）
 
-## 当前进度与下一步（2026-12-23）
-
-**本期只做 Luban 生产化，交付版默认启动 Luban。** 执行依据为 [cee_independent.md](cee_independent.md) 第 0、5.2、6 节。其他原生后端生产化暂缓，保留已有功能和回归。后续会话使用 [prompt.md](prompt.md)。
-
-- **基线**　`G:/CrossEngineEditor`，分支 `feature/sandbox-parity`。里程碑一提交 `66d7a5e`，本地标签 `milestone-1-sandbox-parity`。[A7、B4 已通过](Docs/SandboxReview/M1/acceptance.md)，Null 13/13，原生 19/19。这些结果只对应里程碑一。
-- **本次变更**　仅更新收尾规则和交接提示。已核对 [启动工厂](Code/Editor/Source/Application/CrossEngineEditorApplication.cpp) 和本机缓存。`66d7a5e` 省略引擎选项时，有独立 Diligent 则选它，否则选 Null。本机 `sandbox-native` 开启 Luban、关闭独立 Diligent。默认启动 Luban 尚未实现或验收。
-- **下一步**　从 M2-1 开始。先在 [启动冒烟脚本](Scripts/cee_smoke_luban.ps1) 补无参数和仅指定工程、场景的启动用例，记录现状。再修改 `CreateBackendFromCommandLine()`，验证首帧、实际后端、显式选项、错误路径和退出。后续根据实际 Git 和日志更新本节。
-
-| 任务 | 状态 | 待交付结果 |
-| --- | --- | --- |
-| M2-1 默认启动 | 待实施 | 含 Luban 的编辑器默认选择 Luban，保留显式选择与 Null 专用构建 |
-| M2-2 SDK | 待核对 | 记录匹配的头、库、依赖、工具及运行时版本，完成重建和原生复测 |
-| M2-3 原生数据 | 待验收 | 明确可读、可写与拒绝范围，核对编辑、历史、引用、保存与独立读回 |
-| M2-4 可靠性 | 待复核 | 复用未受影响的失败保护和跨屏实测，补齐保存、恢复、表面重建及性能验证 |
-| M2-5 最终验收 | 待执行 | Null 与含 Luban 的原生回归、依赖检查、只读搬迁、默认启动、实际往返及验收报告 |
-
-保留 `evidence/M1` 及历史副本。各构建树新增证据从 `evidence/M2/round1` 开始。每项验证后记录提交、命令、结果和日志位置，未通过时说明阻塞与下一步。不要移动里程碑一标签或自动推送。
-
-## Luban 引擎支持记录
-
-**目前没有已确认需要用户补齐的引擎缺口。** 下列线索先由 CEE 侧核实。
-
-| 待核实项 | 已知事实与核实入口 |
-| --- | --- |
-| SDK 与场景格式 | 本机头快照为 `cd2ed21`，`I:/luban` 的 HEAD 为 `7a0562f`。先核对实际链接库与头版本。[LubanRuntime.cpp](Code/Editor/Source/Backends/LubanRuntime.cpp) 限制写入范围，需区分编辑器的保真保护与引擎格式能力。 |
-| 材质与拾取 | [LubanBackend.h](Code/Editor/Source/Backends/LubanBackend.h) 暂未枚举原生材质类型，`RaycastScene` 返回 false。先查对应 SDK 的材质、预览和查询接口，再判断是 CEE 缺接入、SDK 不匹配还是引擎缺能力。 |
-
-确认引擎缺口后，在本节逐项记录 **编号、影响的 M2 任务、源码与 SDK 版本、最小复现和日志、实际与期望行为、需用户补齐的最小接口或行为、CEE 当前保护、复验方法及状态**。及时把阻塞点和证据告诉用户。`I:/luban` 只读，由用户补齐引擎实现。独立项目能修的由 AI 继续修复。收到更新后重新核对 SDK、构建、接入和读回，验证通过再关闭记录。
-
-## 原项目进度存档
-
-以下 Part A、Part B 保留旧方案、原仓库路径及阶段编号。当前实施只在 `G:/CrossEngineEditor` 进行，`G:/o3de` 保持只读。
+> 本文 = 项目**背景与阶段总览**（Part A，交接 prompt 提炼）+ **当前实现明细**（Part B，反映当前仓库代码）。
+> 权威方案见 `Plan.md`。所有内容已按当前代码整理，删除过时诊断过程与被后续修复取代的旧结论。
 
 ---
 
@@ -97,7 +67,7 @@ Destroy: 断总线 + reset m_mainWindow → Unregister + reset backend → Tools
 
 | 子系统 | 状态 |
 |---|---|
-| 后端工厂 | rbfx 与独立 Diligent 编译期互斥。当前默认启动要求及验证状态见本文开头的 M2-1。 |
+| 后端工厂 | `--backend rbfx\|godot\|diligent\|null`；rbfx 与 Diligent 编译期互斥（默认 rbfx）；Godot DLL 运行时 `LoadLibrary`（构建期不链接）|
 | rbfx 渲染 | `EP_EXTERNAL_WINDOW` 直挂 Qt HWND（无子窗口/无 reparent）；`RunFrame` 在 `EndOverlayFrame`；根节点 `DebugRenderer` 3 原语；相机节点同步 + `SetViewport` |
 | Godot 渲染 | libgodot + `--wid` + `SetParent` reparent（`WS_CHILD\|WS_VISIBLE\|WS_DISABLED` + `WS_EX_NOACTIVATE`）；vsync 关；`iteration()` 在 `Tick`；ArrayMesh 批量 overlay（顶点色材质，material_override 保活）|
 | 对象镜像 | `SyncFromEngine` 一次性全量（`AddRequiredComponents→AddEditorEntity→FinalizeEditorEntity→FinishSync SetParent`）；`EngineNodeComponent`（className / PropertyBag / nodeHandle 反射 Version 2）|
@@ -139,7 +109,7 @@ Destroy: 断总线 + reset m_mainWindow → Unregister + reset backend → Tools
 权威最佳实践 = 引擎 RHI swapchain 直接 present 到 Qt 提供的 native surface（Qt 拥有窗口、引擎往里画）。
 **rbfx 100% 采用**（`EP_EXTERNAL_WINDOW`=Qt HWND，无独立窗口/无 reparent）；**Godot 架构上无法采用**——libgodot 只能自建窗口（`--wid` = `CreateWindowExW` hWndParent + `set_embedded_in_editor(true)`，非"渲染到外部表面"API），故取其自建窗口 HWND 再 `SetParent` reparent 进视口（把 owned-popup 转真子窗口），输入靠 `WS_DISABLED` 子窗口路由回 Qt（Godot 官方"编辑器内嵌游戏"是跨进程浮窗，不适用于同进程 libgodot）。**两后端不统一、也无需统一。**
 
-## 原项目待办 / 验收清单（历史记录）
+## 待办 / 验收清单
 
 **2026-08-31 实施轮（editor_polish.md P0+P1+P2+P3 全量落地，全部记录见该文 §12）**：
 - **P0**：Console 补 tab / 快捷键上行桥（KeyPress 副本 sendEvent 主窗口，Qt 自动合成 ShortcutOverride）/ EditorRequests 12 方法 / ActionManager 引导（`Window/CeeActionsHandler.{h,cpp}`）/ 三个 context menu + 视口右键 / 非可视节点线框 gizmo（rbfx RaycastNode 灯光修复）/ Undo/Redo 占位置灰 / 保存 .bak+原子替换（rbfx+Godot）/ View=面板开关 / 布局会话槽。
