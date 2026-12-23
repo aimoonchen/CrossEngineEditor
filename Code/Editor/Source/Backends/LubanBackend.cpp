@@ -101,7 +101,7 @@ namespace CrossEngineEditor
             return std::unexpected(BackendError::InvalidProject);
         }
         state.m_library.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/CeeLubanRuntime.dll"));
-        auto create = reinterpret_cast<CreateLubanRuntime>(state.m_library.resolve("CreateCeeLubanV3"));
+        auto create = reinterpret_cast<CreateLubanRuntime>(state.m_library.resolve(LubanRuntimeEntry));
         if (!create)
         {
             qCritical("Luban runtime unavailable: %s", qPrintable(state.m_library.errorString()));
@@ -162,7 +162,7 @@ namespace CrossEngineEditor
         if (file.error() != QFileDevice::NoError ||
             !m_state->m_runtime->Load({ bytes.constData(), static_cast<size_t>(bytes.size()) }))
         {
-            qCritical("Invalid or unsupported Luban scene %s. Expected a transform-only scene product with uniform scale.", qPrintable(target));
+            qCritical("Invalid or unsupported Luban scene %s. Expected a transform-only product with positive uniform scale and UTF-8 names.", qPrintable(target));
             return false;
         }
         m_state->m_scene = target;
@@ -193,6 +193,24 @@ namespace CrossEngineEditor
         if (target.isEmpty())
         {
             return false;
+        }
+        // .lbp is shared by every Luban asset type. Save As, recovery and
+        // files replaced externally must have the same protection as Open.
+        QFile existing(target);
+        if (existing.exists())
+        {
+            if (!existing.open(QIODevice::ReadOnly))
+            {
+                return false;
+            }
+            const auto product = existing.readAll();
+            if (existing.error() != QFileDevice::NoError ||
+                !m_state->m_runtime->CanLoad({ product.constData(), static_cast<size_t>(product.size()) }))
+            {
+                qWarning("Refusing to overwrite invalid or unsupported Luban product %s", qPrintable(target));
+                return false;
+            }
+            existing.close();
         }
         const auto bytes = m_state->m_runtime->Bake();
         QSaveFile output(target);

@@ -39,6 +39,8 @@ namespace CrossEngineEditor
         virtual void Tick(float dt) = 0;
         virtual void Reset(uint64_t guid) = 0;
         virtual bool Load(std::span<const char> product) = 0;
+        // Validate an existing save destination without replacing the live scene.
+        virtual bool CanLoad(std::span<const char> product) = 0;
         virtual std::span<const char> Bake() = 0;
         virtual std::span<const LubanNode> Nodes() = 0;
         virtual uint64_t Create(uint64_t parent, const LubanPose& pose) = 0;
@@ -48,4 +50,5 @@ namespace CrossEngineEditor
         virtual bool SetChildOrder(uint64_t parent, std::span<const uint64_t> children) = 0;
     };
     using CreateLubanRuntime = LubanRuntime* (*)(const wchar_t* project, uint64_t guid);
+    inline constexpr char LubanRuntimeEntry[] = "CreateCeeLubanV4";
 }

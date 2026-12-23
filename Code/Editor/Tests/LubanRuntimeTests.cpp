@@ -143,7 +143,7 @@ int wmain(int argc, wchar_t** argv)
         (benchmark || ((argc == 2 || argc == 3) && argv[1][0] != L'-')));
     HMODULE library = LoadLibraryW(L"CeeLubanRuntime.dll");
     CHECK(library);
-    auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV3"));
+    auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, LubanRuntimeEntry));
     CHECK(create);
     std::unique_ptr<LubanRuntime> runtime(create(L".", 42));
     CHECK(runtime && runtime->Nodes().size() == 1);

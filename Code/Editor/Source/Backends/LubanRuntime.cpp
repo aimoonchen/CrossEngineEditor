@@ -15,6 +15,7 @@
 #include <Viewport/DiligentSceneRenderer.h>
 
 #include <Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h>
+#include <Windows.h>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -22,6 +23,8 @@
 #include <vector>
 #include <atomic>
 #include <random>
+#include <string_view>
+#include <utility>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -85,7 +88,10 @@ namespace CrossEngineEditor
                 m_id = { guid, 0 };
             }
 
-            bool Load(std::span<const char> product) override
+            bool Load(std::span<const char> product) override { return ReadProduct(product, true); }
+            bool CanLoad(std::span<const char> product) override { return ReadProduct(product, false); }
+
+            bool ReadProduct(std::span<const char> product, bool publish)
             {
                 const auto bytes = std::as_bytes(product);
                 const auto meta = asset::ParseMeta(bytes);
@@ -129,6 +135,20 @@ namespace CrossEngineEditor
                 {
                     return false;
                 }
+                // The mirror exposes null-terminated UTF-8. Reject names that
+                // would be truncated or converted to replacement characters.
+                for (const auto& entity : data->Entities())
+                {
+                    if (entity.name != scene::NoString)
+                    {
+                        const auto name = data->StringAt(entity.name);
+                        if (!std::in_range<int>(name.size()) || name.find('\0') != std::string_view::npos || (!name.empty() &&
+                            !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()), nullptr, 0)))
+                        {
+                            return false;
+                        }
+                    }
+                }
                 auto next = std::make_unique<scene::Scene>();
                 const Entity root = scene::Instantiate(*next, *data, m_assets);
                 if (root == scene::NullEntity)
@@ -145,7 +165,10 @@ namespace CrossEngineEditor
                     if (!keys)
                     {
                         // Legacy products gain persistent keys on their next successful save.
-                        Assign(*next, e, lookup);
+                        if (publish)
+                        {
+                            Assign(*next, e, lookup);
+                        }
                         continue;
                     }
                     const auto* key = next->Registry().try_get<scene::EditorNodeId>(e);
@@ -153,6 +176,10 @@ namespace CrossEngineEditor
                     {
                         return false;
                     }
+                }
+                if (!publish)
+                {
+                    return true;
                 }
                 next->Tick(0);
                 m_lookup.swap(lookup);
@@ -303,7 +330,10 @@ namespace CrossEngineEditor
                     return;
                 }
                 auto& registry = m_scene->Registry();
-                registry.get_or_emplace<scene::Name>(e).value = name;
+                if (*name || registry.all_of<scene::Name>(e))
+                {
+                    registry.get_or_emplace<scene::Name>(e).value = name;
+                }
                 if (disabled)
                 {
                     registry.get_or_emplace<scene::Disabled>(e);
@@ -367,7 +397,7 @@ namespace CrossEngineEditor
         };
     }
 
-    extern "C" __declspec(dllexport) LubanRuntime* CreateCeeLubanV3(const wchar_t* project, uint64_t guid)
+    extern "C" __declspec(dllexport) LubanRuntime* CreateCeeLubanV4(const wchar_t* project, uint64_t guid)
     {
         // Fail before publishing an apparently usable backend with a blank viewport.
         auto* factory = Diligent::GetEngineFactoryD3D12();

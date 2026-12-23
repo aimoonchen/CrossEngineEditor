@@ -32,10 +32,10 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`，进入时 `67505d6` 干净，两枚基线标签正常。Qt 6.11.1、VS 18 x64。只读核对 `G:/o3de`、Qt、`I:/luban`。旧 SDK 与引擎版本不同。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 里程碑一 `66d7a5e` 保留。M2-1 `97b32f9`、M2-2 通过。M2-3 核对 `.lbp` 的读取及覆盖保护，使用实际工程副本和原生写入样本。新交付树 `build/m2-native` 全量构建中。 |
+| 进行中与下一步 | 里程碑一 `66d7a5e` 保留。M2-1 `97b32f9`、M2-2 `5d94386`、M2-3 通过。M2-4 在同版本实测只读、保存副本、重复恢复、两屏表面重建和三档性能。交付构建 `build/m2-native/bin/profile`。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | M1 见 [验收报告](Docs/SandboxReview/M1/acceptance.md)。保留 Manual3。M2 见 6.3 和各构建树 `evidence/M2/round1`。原生旧产物、哈希及 M2-1 实测在 `sandbox-native`，新 SDK 构建与后续记录在 `m2-native`。 |
-| Luban 引擎支持 | 暂无确认需补齐的引擎能力。`7a0562f` 的 `SetParent` 忽略同父设置，已在 CEE 按原生队列解除再挂回。材质、物理查询与场景格式范围见 6.3 后续核实。 |
+| Luban 引擎支持 | 无已确认需用户补齐的引擎能力。`7a0562f` 同父排序由 CEE 通过队列解除再挂回复原。材质导入、物理射线 API 存在，当前可写场景没有这两类组件。现有样例工程未找到场景产品，使用 SDK 构造场景并保留真实工程资产，详见 6.3。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -414,6 +414,17 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**M2-3 编辑往返通过 · 2026-12-23**　`build/m2-native/evidence/M2/round1` 的 `framework.log`、`native-{config,build}.log`、`runtime-digests.txt` 记录独立新树和 V4 DLL `D8B48DFAC7CA…`。`ctest -C profile -R '^(luban_formats|session)$'` 2/2。以下命令在 `M2-3-project` 执行，见 `run.log`、`sandbox_Luban.log`、`sandbox_LubanRead.log`。在真实工程副本中加入生成的三节点场景，不把原生生成样本称为上游自带场景。用 Qt 合成事件创建父子、改名与禁用、移动和吸附、换父、复制、删除、逐次撤销重做、保存点与重开，核对选择、持久键、顺序和原生数据。用非场景材质执行打开和覆盖均被拒绝，90 个原有文件逐个比对 SHA256 不变。编辑与重开分别 229、109 帧，均一次启停、零违规。原件五节点独立读回通过，`3ec0e0f9e58b…`。同次宿主含 M2-4 新增保存断言，结果归入下一项。带 `Native undo rollback failed` 的警告为受控的第二次恢复拒绝测试，核对了实际场景与失效历史。
+
+```powershell
+$b = 'G:/CrossEngineEditor/build/m2-native'
+cmake "-DPROBE=$b/tests/profile/CeeDesktopTests.exe" "-DBIN=$b/bin/profile" "-DFIXTURE=$b/tests/profile/LubanRuntimeTests.exe" -DPROJECT_FIXTURE=I:/luban/samples/hellosteam -DPROTECTED_PRODUCT=.luban/products/win64/2d96269d8742e705_00000000.lbp -P G:/CrossEngineEditor/Code/Editor/Tests/RunLuban.cmake
+```
+
+**M2-3 原生格式与样本 · 2026-12-23**　`build/m2-native/evidence/M2/round1` 的 `all-products.log` 记录对 `I:/luban` 只读执行 `rg --files -uu -g '*.lbp' -g '!.git/'` 后读取 LBAP 头偏移 8 的类型。1,788 个产品中 `AssetTraits<SceneData>::Id = 0x05d3e7890511e3a1` 为 0，材质 `0xb3a1291b2bc793ba` 有 380 个。`material-example.log` 的 `hellosteam` 材质 `2d96269d8742e705_00000000.lbp` 有一条依赖。7a0562f 的 `MaterialImporter.h` 从 `.mat.json` 和着色器等资源烘焙，`MaterialSystem.h` 在运行时实例化。`physics/src/Query.cpp:212` 无物理世界时 RayCast 返回空。当前 CEE 未接入上述资源生产流程和碰撞体，保留材质创建禁用与射线无命中。`scene/src/SceneData.cpp` 可跳过未知类型，`Bake.cpp` 只编码已注册组件，未知记录、依赖、块数据不能在该编辑路径保证往返，拒绝读取及覆盖。
+
+`formats-red-formats.log` 第 103 行复现含内嵌 NUL 名称原先未拒绝。改为校验名称和目标产品，加载校验不发布临时场景，更新 DLL 私有接口至 `CreateCeeLubanV4`。`formats-keys-*` 已通过有效中文、非法 UTF-8、零键、部分键、重复键、错误旋转、非正和非均匀缩放、SDK 原生烘焙的未知组件和带依赖引用，拒绝时保留当前场景字节和键。`LubanRuntimeTests --generate`、`--verify` 独立三节点读取成功。
 
 **M2-2 SDK 与原生往返通过 · 2026-12-23**　旧 `luban_scene.lib` 日期 11 月 16 日，哈希 `0321A994…`，无足够信息确认其提交。未沿用旧库。只读核对 `I:/luban` 的 `7a0562f38eaaab658f8a765866ca2c47bbbefb6c`、EnTT `85c6bba0`、SDL `c14d5390`、DiligentEngine `184e0dea`、DiligentCore `3a8e287e` 及 Luban 的 `DiligentCore.patch`。在 CEE 的 `3rdParty/luban-7a0562f` 使用同版本本地副本，构建输出 `build/luban-7a0562f`，不在引擎目录配置。初次复制误带的 `3rdParty/luban-7a0562f/build` 残留不参与构建，清理命令被自动审批拦截。紧接 6.2 的路径变量，在 VS 18 x64 开发环境重建 SDK 用下列命令，之后再执行 CEE 配置。原 `windows-native` 私有预设须用 6.2 显式覆盖旧 SDK 三路径，原样使用将触发已验证的混用拒绝。
 

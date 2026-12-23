@@ -3764,6 +3764,14 @@ namespace CrossEngineEditor
                         window.IsSceneDirty() && window.windowTitle() == title && contents(target) == originalBytes,
                         "recovery writes a separate product and preserves the manual save point");
                     const auto unsaved = native.CaptureScene();
+                    const auto unsupported = QDir(qEnvironmentVariable("CEE_TEST_OUTPUT")).filePath("unsupported.lbp");
+                    const auto protectedBytes = contents(unsupported);
+                    const auto unsupportedPath = unsupported.toUtf8();
+                    Check(!protectedBytes.isEmpty() && !native.OpenScene(unsupportedPath.constData()) &&
+                        !native.SaveScene(unsupportedPath.constData()) && contents(unsupported) == protectedBytes &&
+                        native.CaptureScene() == unsaved && selected() == second && window.IsSceneDirty() &&
+                        window.windowTitle() == title && window.CanEditHistory(false) && !window.CanEditHistory(true),
+                        "unsupported Luban load and overwrite preserve the product and live edits");
                     const auto cancelClose = [&]
                     {
                         QList<QMessageBox::StandardButton> answers{ QMessageBox::Cancel };
