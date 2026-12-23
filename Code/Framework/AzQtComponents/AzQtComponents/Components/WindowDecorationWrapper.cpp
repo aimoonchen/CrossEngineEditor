@@ -31,6 +31,7 @@
 #include <QLayout>
 
 #ifdef Q_OS_WIN
+#include <AzQtComponents/Components/TitleBarOverdrawHandler_win.h>
 #endif
 
 namespace AzQtComponents
@@ -513,6 +514,21 @@ namespace AzQtComponents
 
     bool WindowDecorationWrapper::nativeEvent(const QByteArray& eventType, void* message, qintptr* result)
     {
+#ifdef Q_OS_WIN
+        // WM_GETDPISCALEDSIZE is hidden by older Windows SDK target macros.
+        constexpr UINT getDpiScaledSize = 0x02e4;
+        auto* msg = static_cast<MSG*>(message);
+        if (eventType == "windows_generic_MSG" && msg->message == getDpiScaledSize &&
+            !windowFlags().testFlag(Qt::FramelessWindowHint))
+        {
+            auto* handler = qobject_cast<TitleBarOverdrawHandlerWindows*>(TitleBarOverdrawHandler::getInstance());
+            if (handler && handler->scaledFrameSize(msg->hwnd, UINT(msg->wParam), *reinterpret_cast<SIZE*>(msg->lParam)))
+            {
+                *result = TRUE;
+                return true;
+            }
+        }
+#endif
         return handleNativeEvent(eventType, message, result, this);
     }
 

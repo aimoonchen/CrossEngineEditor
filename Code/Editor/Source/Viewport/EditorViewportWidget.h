@@ -156,7 +156,7 @@ namespace CrossEngineEditor
         //! Translate a Qt mouse event to an AzToolsFramework interaction and dispatch it to
         //! the editor selection/manipulator system. Returns true if the editor handled it.
         bool HandleMouseEvent(
-            AzToolsFramework::ViewportInteraction::MouseEvent mouseEvent, const QPoint& position,
+            AzToolsFramework::ViewportInteraction::MouseEvent mouseEvent, const QPointF& position,
             Qt::MouseButton eventButton, Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers, float wheelDelta);
 
         //! Map a logical-pixel Qt position from the native window to physical-pixel screen space.

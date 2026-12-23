@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QPainter>
 #include <QKeyEvent>
+#include <QScreen>
 
 #include "DockWidget.h"
 #include "DockAreaWidget.h"
@@ -38,6 +39,7 @@ struct FloatingDragPreviewPrivate
 	CDockWidget::DockWidgetFeatures ContentFeatures;
 	CDockAreaWidget* ContentSourceArea = nullptr;
 	QPoint DragStartMousePosition;
+	QSize DragStartSize;
 	CDockManager* DockManager;
 	CDockContainerWidget *DropContainer = nullptr;
 	qreal WindowOpacity;
@@ -301,6 +303,15 @@ void FloatingDragPreviewPrivate::createFloatingWidget()
 			QApplication::processEvents();
 			int FrameHeight = FloatingWidget->frameGeometry().height() - FloatingWidget->geometry().height();
 			QRect FixedGeometry = _this->geometry();
+#ifdef Q_OS_WIN
+			// Moving the preview between monitors can rescale its native
+			// client twice. Restore the logical drag size on the final screen
+			// after the tool has received its native frame and DPI.
+			const QRect Work = FloatingWidget->screen()->availableGeometry();
+			FixedGeometry.setSize(DragStartSize.boundedTo(Work.size()));
+			FixedGeometry.moveLeft(qBound(Work.left(), FixedGeometry.left(), Work.right() - FixedGeometry.width() + 1));
+			FixedGeometry.moveTop(qBound(Work.top(), FixedGeometry.top(), Work.bottom() - FixedGeometry.height() + 1));
+#endif
 			FixedGeometry.adjust(0, FrameHeight, 0, 0);
 			FloatingWidget->setGeometry(FixedGeometry);
 		}
@@ -466,6 +477,7 @@ void CFloatingDragPreview::startFloating(const QPoint &DragStartMousePos,
 	Q_UNUSED(MouseEventHandler)
 	Q_UNUSED(DragState)
 	resize(Size);
+	d->DragStartSize = Size;
 	d->DragStartMousePosition = DragStartMousePos;
 	moveFloating();
 	show();

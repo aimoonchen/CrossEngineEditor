@@ -37,6 +37,7 @@ public:
     QMargins customTitlebarMargins(HMONITOR monitor, unsigned style, unsigned exStyle, bool maximized, int dpi);
 
     void applyOverdrawMargins(QWindow* window);
+    bool scaledFrameSize(HWND window, UINT dpi, SIZE& size) const;
 
     void polish(QWidget* widget) override;
     void addTitleBarOverdrawWidget(QWidget* widget) override;

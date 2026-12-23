@@ -120,6 +120,30 @@ QMargins TitleBarOverdrawHandlerWindows::customTitlebarMargins(HMONITOR monitor,
     return margins;
 }
 
+bool TitleBarOverdrawHandlerWindows::scaledFrameSize(HWND window, UINT dpi, SIZE& size) const
+{
+    // Qt 6.11 handleDpiScaledSize adds customMargins() to the scaled
+    // fullFrameMargins(), which already include the negative title margin.
+    // Work from the client instead so a round trip cannot lose two captions.
+    RECT client{};
+    const auto current = m_getDpiForWindowFn ? m_getDpiForWindowFn(window) : 0;
+    if (!current || !dpi || !m_adjustWindowRectExForDpiFn || !GetClientRect(window, &client) ||
+        IsZoomed(window) || IsIconic(window))
+    {
+        return false;
+    }
+    RECT frame{0, 0, MulDiv(client.right, dpi, current), MulDiv(client.bottom, dpi, current)};
+    if (!m_adjustWindowRectExForDpiFn(&frame, GetWindowLongW(window, GWL_STYLE), FALSE,
+        GetWindowLongW(window, GWL_EXSTYLE), dpi))
+    {
+        return false;
+    }
+    // customTitlebarMargins cancels the entire top inset of a normal window.
+    size.cx = frame.right - frame.left;
+    size.cy = frame.bottom;
+    return true;
+}
+
 void TitleBarOverdrawHandlerWindows::applyOverdrawMargins(QWindow* window)
 {
     if (auto platformWindow = window->handle())

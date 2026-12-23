@@ -12,6 +12,7 @@
 #include <Window/CeePreferences.h>
 #include <Viewport/GizmoManager.h>
 #include <Viewport/EngineViewport.h>
+#include <AzToolsFramework/ViewportSelection/EditorInteractionSystemViewportSelectionRequestBus.h>
 #include <AzToolsFramework/Undo/UndoSystem.h>
 #include <AzToolsFramework/ViewportSelection/EditorSelectionUtil.h>
 #include <AzToolsFramework/ViewportSelection/EditorVisibleEntityDataCache.h>
@@ -995,6 +996,30 @@ namespace CrossEngineEditor
                 Check(window.window()->grab().save(out.filePath("detached.png")), "capture host with detached Inspector");
             }
 
+            void DragHost(QWidget* host, QScreen* target)
+            {
+                auto hwnd = reinterpret_cast<HWND>(host->winId());
+                const QSize before = host->size();
+                const auto start = SystemInput::ScreenPoint(hwnd, QPoint(host->width() / 2, 16) * host->devicePixelRatioF());
+                const auto work = target->availableGeometry();
+                const auto origin = target->geometry().topLeft();
+                const auto end = origin + (QPoint(work.center().x(), work.y() + 55) - origin) * target->devicePixelRatio();
+                SystemInput::Request(hwnd, "caption", start.x, start.y, end.x(), end.y());
+                QEventLoop loop;
+                QTimer::singleShot(450, &loop, &QEventLoop::quit);
+                loop.exec();
+                qInfo("System caption to %s, Qt DPR %.2f, host %d,%d %dx%d",
+                    qPrintable(host->screen()->name()), host->devicePixelRatioF(),
+                    host->x(), host->y(), host->width(), host->height());
+                Check(host->screen() == target && host->devicePixelRatioF() == target->devicePixelRatio() &&
+                    work.contains(host->frameGeometry().center()), "title drag moved the host to the requested display");
+                if (qEnvironmentVariableIsEmpty("QT_SCREEN_SCALE_FACTORS"))
+                {
+                    Check(qAbs(host->width() - before.width()) <= 1 && qAbs(host->height() - before.height()) <= 1,
+                        "native DPI transition retains logical client size within rounding");
+                }
+            }
+
             void DockInput(EditorMainWindow& window, bool observeRemoval)
             {
                 const auto settle = []()
@@ -1061,6 +1086,7 @@ namespace CrossEngineEditor
                     return;
                 }
                 auto* tab = inspector->tabWidget();
+                const auto dockWidth = inspector->width();
                 const auto hwnd = reinterpret_cast<HWND>(host->winId());
                 const auto point = SystemInput::ScreenPoint(hwnd, tab->mapTo(host, tab->rect().center()) * host->devicePixelRatioF());
                 const auto work = target->availableGeometry();
@@ -1081,6 +1107,10 @@ namespace CrossEngineEditor
                     return;
                 }
                 const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                qInfo("System float width %d -> %d, frame %dx%d", dockWidth, floating->width(),
+                    floating->frameGeometry().width(), floating->frameGeometry().height());
+                Check(qAbs(floating->width() - dockWidth) <= 1 &&
+                    target->availableGeometry().contains(floating->frameGeometry()), "floating tool keeps its logical width and fits");
                 Check(floating->grab().save(out.filePath("undocked.png")), "capture detached tool");
                 const auto frame = reinterpret_cast<HWND>(floating->winId());
                 const auto client = SystemInput::ScreenPoint(frame, {});
@@ -1093,7 +1123,11 @@ namespace CrossEngineEditor
                 auto* destination = outliner->dockAreaWidget();
                 const auto center = SystemInput::ScreenPoint(hwnd,
                     destination->mapTo(host, destination->rect().center()) * host->devicePixelRatioF());
-                SystemInput::Request(frame, "dock", (bounds.left + bounds.right) / 2, (bounds.top + client.y) / 2, center.x, center.y);
+                // Avoid the caption buttons even on narrow tools. GetWindowRect
+                // includes the resize border, so use the lower part of the caption.
+                const auto grabX = bounds.left + (bounds.right - bounds.left) / 4;
+                const auto grabY = client.y - (client.y - bounds.top) / 3;
+                SystemInput::Request(frame, "dock", grabX, grabY, center.x, center.y);
                 settle();
                 const bool docked = inspector->window() == host && !inspector->isInFloatingContainer() &&
                     inspector->dockAreaWidget() == outliner->dockAreaWidget();
@@ -2327,6 +2361,55 @@ namespace CrossEngineEditor
                 Check(!historyUndo->isEnabled() && !historyRedo->isEnabled(), "scene cannot consume other document history");
             }
 
+            void CheckViewportPicks(EditorViewportWidget& viewport, QWindow& surface)
+            {
+                // Observe the physical pixel used by selection after all Qt and
+                // viewport conversions. Do not intercept or consume the event.
+                struct Picks final : EditorInteractionSystemViewportSelectionRequestBus::Router
+                {
+                    Picks() { BusRouterConnect(); }
+                    ~Picks() override { BusRouterDisconnect(); }
+                    const EditorVisibleEntityDataCacheInterface* GetEntityDataCache() const override { return nullptr; }
+                    void SetHandler(const ViewportSelectionRequestsBuilderFn&) override {}
+                    void SetDefaultHandler() override {}
+                    bool InternalHandleMouseManipulatorInteraction(const ViewportInteraction::MouseInteractionEvent& e) override
+                    {
+                        if (e.m_mouseEvent == ViewportInteraction::MouseEvent::Down)
+                        {
+                            const auto p = e.m_mouseInteraction.m_mousePick.m_screenCoordinates;
+                            last = QPoint(p.m_x, p.m_y);
+                            ++count;
+                        }
+                        return false;
+                    }
+                    QPoint last;
+                    int count{};
+                } picks;
+                const auto hwnd = reinterpret_cast<HWND>(surface.winId());
+                RECT client{};
+                const auto pixels = surface.size() * surface.devicePixelRatio();
+                const auto camera = viewport.GetCameraState().m_viewportSize;
+                Check(GetClientRect(hwnd, &client) && qAbs(client.right - pixels.width()) <= 1 &&
+                    qAbs(client.bottom - pixels.height()) <= 1 && camera.m_width == pixels.width() &&
+                    camera.m_height == pixels.height() && viewport.DeviceScalingFactor() == surface.devicePixelRatio(),
+                    "native client, camera, surface and pick scale agree");
+                const QRect inner = QRect(QPoint(), pixels).adjusted(13, 13, -13, -13);
+                for (const QPoint point : {inner.center(), inner.topLeft(), inner.topRight(), inner.bottomRight(), inner.bottomLeft()})
+                {
+                    const int previous = picks.count;
+                    const auto pos = SystemInput::ScreenPoint(hwnd, point);
+                    SystemInput::Request(hwnd, "click", pos.x, pos.y);
+                    const bool focused = QGuiApplication::focusWindow() == &surface;
+                    qInfo("System pick %s DPR %.2f client %ldx%ld sent %d,%d received %d,%d presses %d focus %d",
+                        qPrintable(surface.screen()->name()), surface.devicePixelRatio(), client.right, client.bottom,
+                        point.x(), point.y(), picks.last.x(), picks.last.y(), picks.count - previous, focused);
+                    Check(picks.count == previous + 1 && picks.last == point && focused, "one pixel-exact pick with viewport focus");
+                    EntityIdList selected;
+                    ToolsApplicationRequestBus::BroadcastResult(selected, &ToolsApplicationRequests::GetSelectedEntities);
+                    Check(selected.size() == (point == inner.center() ? 1 : 0), "empty corners and populated center");
+                }
+            }
+
             void ViewportInput(EditorMainWindow& window, AZ::EntityId root)
             {
                 auto* viewport = window.findChild<EditorViewportWidget*>();
@@ -2421,6 +2504,10 @@ namespace CrossEngineEditor
                 ToolsApplicationRequestBus::Broadcast(&ToolsApplicationRequests::SetSelectedEntities, EntityIdList{});
                 frame();
                 const auto center = screen(AZ::Vector3::CreateZero());
+                if (SystemInput::Enabled() && qEnvironmentVariableIntValue("CEE_MIXED_DPI") == 1)
+                {
+                    CheckViewportPicks(*viewport, *surface);
+                }
                 {
                     EditorVisibleEntityDataCache cache;
                     const AzFramework::ViewportInfo info{ static_cast<int>(viewport->GetViewportId()) };
@@ -3636,6 +3723,11 @@ namespace CrossEngineEditor
                     const auto empty = mirror.CaptureScene();
                     if (nodes().size() == 1)
                     {
+                        const bool dragHost = SystemInput::Enabled() && qEnvironmentVariableIntValue("CEE_MIXED_DPI") == 1;
+                        if (dragHost)
+                        {
+                            SystemInput::Request(reinterpret_cast<HWND>(window.window()->winId()), "pause", 0, 0);
+                        }
                         ViewportInput(window, nodes().front()->GetEntityId());
                         Check(mirror.CaptureScene() == empty, "mouse undo restores native scene");
                         if (qEnvironmentVariableIntValue("CEE_MIXED_DPI") == 1)
@@ -3656,8 +3748,18 @@ namespace CrossEngineEditor
                                 loop.exec();
                             };
                             host->showNormal();
-                            host->setGeometry(QRect(QPoint(), QSize(1500, 850)).translated(
-                                screens[1]->availableGeometry().center() - QPoint(750, 425)));
+                            if (dragHost)
+                            {
+                                settle();
+                                host->setGeometry(QRect(screens[0]->availableGeometry().topLeft() + QPoint(40, 40), QSize(1602, 933)));
+                                settle();
+                                DragHost(host, screens[1]);
+                            }
+                            else
+                            {
+                                host->setGeometry(QRect(QPoint(), QSize(1500, 850)).translated(
+                                    screens[1]->availableGeometry().center() - QPoint(750, 425)));
+                            }
                             settle();
                             QApplication::setActiveWindow(host);
                             window.setFocus();
@@ -3674,6 +3776,10 @@ namespace CrossEngineEditor
                                 QApplication::focusWidget() == &window, "viewport and focus track the target screen");
                             ViewportInput(window, nodes().front()->GetEntityId());
                             Check(mirror.CaptureScene() == empty, "second screen picks and undoes snapped mouse drags");
+                            if (dragHost)
+                            {
+                                DragHost(host, screens[0]);
+                            }
                             inspector->setFloating();
                             settle();
                             auto* floating = inspector->window();

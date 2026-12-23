@@ -651,6 +651,7 @@ namespace CrossEngineEditor
         QAction* combined = addModeAction(
             QStringLiteral("Combined"), nullptr, QStringLiteral("T"), QStringLiteral("4"),
             &EditorMainWindow::OnTransformModeCombined);
+        combined->setObjectName("GizmoCombined");
         group->addAction(select);
         group->addAction(move);
         group->addAction(rotate);
@@ -1803,10 +1804,15 @@ namespace CrossEngineEditor
                 go->addAction(actionManagerInternal->GetAction(id + "goTo"));
                 save->addAction(actionManagerInternal->GetAction(id + "save"));
             }
+            // Keep snapping next to the transform tools, ahead of the
+            // optional style and speed widgets in the overflow order.
+            auto* combined = header->findChild<QAction*>("GizmoCombined");
+            header->insertSeparator(combined);
             for (auto id : { CeeActions::GridSnap, CeeActions::AngleSnap, CeeActions::ScaleSnap })
             {
-                header->addAction(actionManagerInternal->GetAction(AZStd::string(id)));
+                header->insertAction(combined, actionManagerInternal->GetAction(AZStd::string(id)));
             }
+            header->insertSeparator(combined);
         }
         SyncRecentActions();
         RefreshLayoutActions();

@@ -126,7 +126,7 @@ class Batch:
                 "Expected a desktop owned by the CEE probe")
         self.handle = user.OpenDesktopW(self.target, 0, False, 0x1ff)
         require(self.handle and desktop_name(self.handle) == self.target, "Cannot open test desktop")
-        self.stop = folder / f"{pid}.stop"
+        self.stop = folder / f"{pid}-{time.monotonic_ns()}.stop"
         self.guard = subprocess.Popen([sys.executable, __file__, "--watch", self.target, str(self.stop)],
                                       stdout=subprocess.PIPE, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
         require(self.guard.stdout.readline().strip() == "armed", "Return watchdog unavailable")
@@ -199,11 +199,21 @@ class Batch:
                 elapsed = time.monotonic() - self.last_click_time
                 time.sleep(max(0, user.GetDoubleClickTime() / 1000 - elapsed))
             self.move(a, b)
+            if operation in ("dock", "caption"):
+                hit = user.SendMessageW(wt.HWND(hwnd), 0x84, 0, (b << 16) | (a & 0xffff))
+                bounds = wt.RECT()
+                require(user.GetWindowRect(wt.HWND(hwnd), ct.byref(bounds)), "Missing window frame")
+                print("Caption hit", hit, "bounds", bounds.left, bounds.top, bounds.right, bounds.bottom,
+                      "DPI", user.GetDpiForWindow(wt.HWND(hwnd)), flush=True)
+                actual = user.WindowFromPoint(wt.POINT(a, b))
+                require(user.GetAncestor(wt.HWND(actual), 2) == hwnd, "Obscured title bar")
+                if operation == "dock":
+                    require(hit == 2, "Not a native caption")
             if operation == "click":
                 self.send(mouse(2), mouse(4))
                 self.last_click = a, b
                 self.last_click_time = time.monotonic()
-            elif operation in ("down", "drag", "undock", "dock"):
+            elif operation in ("down", "drag", "undock", "dock", "caption"):
                 require(not self.pressed, "Nested button press")
                 middle = operation == "down" and c
                 self.send(mouse(32 if middle else 2))
@@ -214,10 +224,16 @@ class Batch:
                     if operation == "undock":
                         self.move(a, b + 48)
                         time.sleep(.15)
+                    elif operation in ("caption", "dock"):
+                        self.move(a + (12 if c > a else -12), b)
+                        time.sleep(.15)
                     steps = 24 if docking else 8
                     for i in range(1, steps + 1):
                         self.move(round(a + (c - a) * i / steps), round(b + (d - b) * i / steps), docking)
                         time.sleep(.04)
+                        if operation in ("caption", "dock") and i % 4 == 0:
+                            user.GetWindowRect(wt.HWND(hwnd), ct.byref(bounds))
+                            print("Moving", i, bounds.left, bounds.top, bounds.right, bounds.bottom, flush=True)
                     if docking:
                         time.sleep(.25)
                     self.send(mouse(4))
@@ -244,7 +260,7 @@ class Batch:
             print("Restored", current(), f"after {time.monotonic() - self.start:.2f}s", flush=True)
 
 
-def run(build, stage, root, mixed):
+def run(build, stage, root, mixed, native_dpi):
     tests = build / "tests/profile"
     root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=stage + "-", dir=root))
@@ -253,11 +269,14 @@ def run(build, stage, root, mixed):
     for variable in ("CEE_TEST_PRIVATE_CLIPBOARD", "CEE_MIXED_DPI", "CEE_LUBAN_STRESS",
                      "CEE_OBSERVE_REMOVAL", "CEE_VISUAL_CASE"):
         env.pop(variable, None)
-    if mixed:
+    if mixed or native_dpi:
         require(stage in ("Dock", "Luban") and user.GetSystemMetrics(80) >= 2, "Need two displays")
         env["CEE_MIXED_DPI"] = "1"
-        env["QT_SCREEN_SCALE_FACTORS"] = "1;2"
-        env.pop("QT_SCALE_FACTOR", None)
+        for variable in ("QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_FONT_DPI", "QT_SCALE_FACTOR_ROUNDING_POLICY"):
+            env.pop(variable, None)
+        if mixed:
+            env["QT_SCREEN_SCALE_FACTORS"] = "1;2"
+        print("Qt scale overrides:", env.get("QT_SCREEN_SCALE_FACTORS", "none (Windows DPI)"), flush=True)
     script = "Documents" if stage == "Dock" else stage
     command = ["cmake", f"-DPROBE={tests}/CeeDesktopTests.exe", f"-DBIN={build}/bin/profile",
                f"-DFIXTURE={tests}/LubanRuntimeTests.exe", *(["-DSTAGE=A2"] if stage == "Dock" else []),
@@ -285,7 +304,12 @@ def run(build, stage, root, mixed):
                         active = Batch(pid, int(window), build, work, child.pid)
                         batches += 1
                     require(active.pid == pid, "Editor changed during batch")
-                    active.action(int(window), operation, *map(int, args))
+                    if operation == "pause":
+                        require(not active.pressed, "Cannot end a batch during a drag")
+                        active.close()
+                        active = None
+                    else:
+                        active.action(int(window), operation, *map(int, args))
                     path.rename(path.with_suffix(".done"))
                 time.sleep(.004)
             require(child.returncode == 0 and batches > 0 and not list(work.glob("*.request")),
@@ -302,9 +326,11 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--build", type=Path, required=True)
         parser.add_argument("--stage", choices=["Luban", "Godot", "Dock"], required=True)
-        parser.add_argument("--mixed", action="store_true", help="Use Qt 1x and 2x on two real screens")
+        scales = parser.add_mutually_exclusive_group()
+        scales.add_argument("--mixed", action="store_true", help="Use Qt 1x and 2x on two real screens")
+        scales.add_argument("--native-dpi", action="store_true", help="Require different Windows scales, no Qt overrides")
         parser.add_argument("--output", type=Path, required=True)
         parser.add_argument("--switch-desktop", action="store_true", required=True,
                             help="Switch to the isolated editor for at most 39 seconds per batch")
         options = parser.parse_args()
-        run(options.build.resolve(), options.stage, options.output.resolve(), options.mixed)
+        run(options.build.resolve(), options.stage, options.output.resolve(), options.mixed, options.native_dpi)

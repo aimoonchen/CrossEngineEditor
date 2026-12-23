@@ -411,7 +411,7 @@ namespace CrossEngineEditor
             m_pendingMoveModifiers);
         m_cameraController.HandleMouseMove(moveEvent, ViewportSize(), DeviceScalingFactor());
         HandleMouseEvent(
-            AzToolsFramework::ViewportInteraction::MouseEvent::Move, m_pendingMovePos.toPoint(), Qt::NoButton,
+            AzToolsFramework::ViewportInteraction::MouseEvent::Move, m_pendingMovePos, Qt::NoButton,
             m_pendingMoveButtons, m_pendingMoveModifiers, 0.0f);
     }
 
@@ -478,9 +478,10 @@ namespace CrossEngineEditor
     {
         // Native window input arrives in the window's logical pixels; the camera/picking math is
         // in physical pixels, so scale by the device pixel ratio.
-        const float dpr = m_pixelRatio > 0.0 ? aznumeric_cast<float>(m_pixelRatio) : 1.0f;
-        return AzFramework::ScreenPoint(
-            static_cast<int>(logicalPos.x() * dpr + 0.5f), static_cast<int>(logicalPos.y() * dpr + 0.5f));
+        // Rounding the logical position first loses odd native pixels at
+        // 200%. Keep subpixel precision until the renderer boundary.
+        const QPoint pixel = (logicalPos * (m_pixelRatio > 0.0 ? m_pixelRatio : 1.0)).toPoint();
+        return AzFramework::ScreenPoint(pixel.x(), pixel.y());
     }
 
     void EditorViewportWidget::HandleNativeInput(QEvent* event)
@@ -510,7 +511,7 @@ namespace CrossEngineEditor
                 if (!cameraConsumed || me->button() == Qt::RightButton)
                 {
                     HandleMouseEvent(
-                        MouseEvent::Down, me->position().toPoint(), me->button(), me->buttons(), me->modifiers(), 0.0f);
+                        MouseEvent::Down, me->position(), me->button(), me->buttons(), me->modifiers(), 0.0f);
                 }
                 break;
             }
@@ -519,7 +520,7 @@ namespace CrossEngineEditor
                 auto* me = static_cast<QMouseEvent*>(event);
                 m_cameraController.HandleMouseRelease(*me, ViewportSize());
                 HandleMouseEvent(
-                    MouseEvent::Up, me->position().toPoint(), me->button(), me->buttons(), me->modifiers(), 0.0f);
+                    MouseEvent::Up, me->position(), me->button(), me->buttons(), me->modifiers(), 0.0f);
                 break;
             }
         case QEvent::MouseMove:
@@ -539,7 +540,7 @@ namespace CrossEngineEditor
             {
                 auto* me = static_cast<QMouseEvent*>(event);
                 HandleMouseEvent(
-                    MouseEvent::DoubleClick, me->position().toPoint(), me->button(), me->buttons(), me->modifiers(), 0.0f);
+                    MouseEvent::DoubleClick, me->position(), me->button(), me->buttons(), me->modifiers(), 0.0f);
                 break;
             }
         case QEvent::Wheel:
@@ -551,7 +552,7 @@ namespace CrossEngineEditor
                 }
                 const float delta = aznumeric_cast<float>(we->angleDelta().y());
                 HandleMouseEvent(
-                    MouseEvent::Wheel, we->position().toPoint(), Qt::NoButton, we->buttons(), we->modifiers(), delta);
+                    MouseEvent::Wheel, we->position(), Qt::NoButton, we->buttons(), we->modifiers(), delta);
                 break;
             }
         case QEvent::KeyPress:
@@ -569,7 +570,7 @@ namespace CrossEngineEditor
                         }
                         // Finish the manipulator's own mouse and undo batches.
                         // The restored transform leaves no change to record.
-                        HandleMouseEvent(MouseEvent::Up, m_pendingMovePos.toPoint(), Qt::LeftButton,
+                        HandleMouseEvent(MouseEvent::Up, m_pendingMovePos, Qt::LeftButton,
                             Qt::NoButton, ke->modifiers(), 0.0f);
                         ke->accept();
                         return;
@@ -686,7 +687,7 @@ namespace CrossEngineEditor
     }
 
     bool EditorViewportWidget::HandleMouseEvent(
-        AzToolsFramework::ViewportInteraction::MouseEvent mouseEvent, const QPoint& position, Qt::MouseButton eventButton,
+        AzToolsFramework::ViewportInteraction::MouseEvent mouseEvent, const QPointF& position, Qt::MouseButton eventButton,
         Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers, float /*wheelDelta*/)
     {
         CEE_PROFILE_FUNCTION();
@@ -700,7 +701,7 @@ namespace CrossEngineEditor
             effectiveButtons |= eventButton;
         }
 
-        const AzFramework::ScreenPoint screenPoint = ToPhysicalScreenPoint(QPointF(position));
+        const AzFramework::ScreenPoint screenPoint = ToPhysicalScreenPoint(position);
         const VI::MousePick mousePick = VI::BuildMousePick(m_cameraState, screenPoint);
         const VI::InteractionId interactionId(AZ::EntityId(), static_cast<int>(m_viewportId));
         const VI::MouseInteraction mouseInteraction = VI::BuildMouseInteraction(

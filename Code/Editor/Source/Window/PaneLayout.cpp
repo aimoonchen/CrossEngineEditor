@@ -215,7 +215,7 @@ namespace CrossEngineEditor
             return !xml.hasError() && viewport != panes.cend() && !viewport->closed && !viewport->floating && !viewport->autoHide;
         }
 
-        void MakeReachable(QWidget* window, const QList<QScreen*>& screens)
+        void MakeReachable(QWidget* window, const QList<QScreen*>& screens, bool tool)
         {
             const auto frame = window->frameGeometry();
             // A few caption buttons can intersect a work area even when the
@@ -241,9 +241,21 @@ namespace CrossEngineEditor
             if (destination)
             {
                 const QRect bounds = destination->availableGeometry();
-                const QSize decoration = frame.size() - window->size();
-                window->resize(window->size().boundedTo(bounds.size() - decoration));
-                window->move(bounds.center() - QRect(QPoint(), window->frameGeometry().size()).center());
+                // A move across screens can change both the native frame and
+                // the logical client size. Fit the original size on arrival.
+                const QSize client = window->size();
+                window->move(bounds.center() - QRect(QPoint(), frame.size()).center());
+                const QSize decoration = window->frameGeometry().size() - window->size();
+                window->resize(client.boundedTo(bounds.size() - decoration));
+                QRect placed = window->frameGeometry();
+                placed.moveCenter(bounds.center());
+                // Keep the manipulation target in the middle of the viewport
+                // clear when a host and its floating tools recover together.
+                if (tool)
+                {
+                    placed.moveRight(bounds.right());
+                }
+                window->move(placed.topLeft());
             }
         }
 
@@ -297,10 +309,10 @@ namespace CrossEngineEditor
     {
         auto screens = QGuiApplication::screens();
         screens.removeAll(removed);
-        MakeReachable(manager.window(), screens);
+        MakeReachable(manager.window(), screens, false);
         for (auto* window : manager.floatingWidgets())
         {
-            MakeReachable(window, screens);
+            MakeReachable(window, screens, true);
         }
     }
 
