@@ -193,9 +193,10 @@ class Batch:
             self.send(*(([key(modifier)] if modifier else []) + [key(a), key(a, True)] +
                         ([key(modifier, True)] if modifier else [])))
         else:
-            if operation == "click" and (a, b) == self.last_click:
+            if operation in ("click", "drag") and (a, b) == self.last_click:
                 # Distinct actions like Save followed by Retry must not be
-                # recognized as a double-click by the Windows message queue.
+                # recognized as a double-click. The same applies when starting
+                # a drag at the position of a just-selected Outliner item.
                 elapsed = time.monotonic() - self.last_click_time
                 time.sleep(max(0, user.GetDoubleClickTime() / 1000 - elapsed))
             self.move(a, b)

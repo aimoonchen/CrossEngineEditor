@@ -3155,7 +3155,27 @@ namespace CrossEngineEditor
                         Check(window.IsSceneDirty() && mirror.CaptureScene() == renamed,
                             "undo after saving a deletion restores the same persistent node");
                         WindowsKey(hwnd, 'S', true);
-                        Check(!window.IsSceneDirty(), "save after the menu undo");
+                        Check(!window.IsSceneDirty(), "resave the restored leaf");
+
+                        // A rejected move must leave the previous command at the cursor.
+                        // Re-resolve the IDs after replay rebuilt the mirror.
+                        auto* restored = find(leaf);
+                        if (!restored || !clickNode(parent(restored->GetEntityId())))
+                        {
+                            Check(false, "select the parent of the restored leaf");
+                            return;
+                        }
+                        const auto ancestor = selected();
+                        Check(SystemInput::Drag(*tree, row(ancestor), row(restored->GetEntityId()), SystemInput::DropOutcome::Rejected),
+                            "reject dropping Parent onto its own descendant");
+                        Check(mirror.CaptureScene() == renamed && !window.IsSceneDirty() && selected() == ancestor &&
+                            bridge.CanReplay(true) && actions->GetAction("o3de.action.edit.undo")->toolTip().contains("Rename"),
+                            "a rejected drag keeps the selection, save point, rename and redo branch");
+                        WindowsKey(hwnd, 'Z', true);
+                        Check(mirror.CaptureScene() == original && find(leaf) && find(leaf)->GetEntity()->GetName() == "Node" &&
+                            nodes().size() == 3 && window.IsSceneDirty(), "after a rejected drag Ctrl+Z only undoes the rename");
+                        Check(command(actions->GetAction("o3de.action.edit.redo")), "redo the rename");
+                        Check(!window.IsSceneDirty() && mirror.CaptureScene() == renamed, "return to saved three-node state");
                         return;
                     }
                     if (desktop)

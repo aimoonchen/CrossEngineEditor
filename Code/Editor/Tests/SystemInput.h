@@ -57,7 +57,10 @@ namespace CrossEngineEditor::SystemInput
         return position;
     }
 
-    inline bool Drag(QTreeView& tree, const QModelIndex& from, const QModelIndex& to)
+    enum class DropOutcome { Delivered, Rejected };
+
+    inline bool Drag(QTreeView& tree, const QModelIndex& from, const QModelIndex& to,
+        DropOutcome expected = DropOutcome::Delivered)
     {
         auto* viewport = tree.viewport();
         auto* host = viewport->window();
@@ -84,6 +87,7 @@ namespace CrossEngineEditor::SystemInput
         viewport->installEventFilter(&observer);
         Request(hwnd, "drag", a.x, a.y, b.x, b.y);
         qInfo("System Outliner drag enters=%d moves=%d drops=%d", observer.enters, observer.moves, observer.drops);
-        return observer.enters && observer.moves && observer.drops == 1;
+        return observer.enters && observer.moves &&
+            observer.drops == (expected == DropOutcome::Delivered ? 1 : 0);
     }
 }
