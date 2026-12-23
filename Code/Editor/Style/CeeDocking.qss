@@ -6,7 +6,7 @@ ads--CAutoHideSideBar, ads--CFloatingDockContainer {
     background-color: #444444;
 }
 ads--CDockSplitter::handle {
-    background-color: #141414;
+    background-color: #111111;
 }
 ads--CDockSplitter::handle:hover {
     background-color: #4285b8;
@@ -21,7 +21,7 @@ ads--CDockAreaWidget[focused="true"] ads--CDockAreaTitleBar {
 }
 ads--CDockWidgetTab {
     min-height: 27px;
-    padding-right: 16px;
+    padding-right: 31px;
     padding-left: 0;
 }
 ads--CDockWidgetTab, ads--CAutoHideTab {
@@ -36,7 +36,7 @@ ads--CDockWidgetTab[activeTab="true"], ads--CAutoHideTab[activeTab="true"] {
     background: #444444;
 }
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel, ads--CAutoHideTab {
-    color: #c8c8c8;
+    color: #eeeeee;
 }
 ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel, #autoHideTitleLabel {
     color: #ffffff;

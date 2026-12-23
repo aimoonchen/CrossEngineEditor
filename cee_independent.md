@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，仓库 G:/CrossEngineEditor，main 与 baseline-independent 均为 b7c2447，实施分支 feature/sandbox-parity 从干净的 247c160 续做。忽略规则、Qt 6.11.1、VS 18 和两套增量缓存已核对，原生程序哈希与 round3 一致。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，F6 双屏通过。Luban 人工副本在 round4/Manual。接着完成 F2 宽屏、样式、工具与材质对照，复查 F4，执行 F8。A7、B4 暂未通过。 |
+| 进行中与下一步 | 2026-12-23，F6 5de90dd，F2 首启宽度已对齐。人工 Luban 副本出现节点丢失，优先复现 F3，再完成其余 F2、F4、F8。A7、B4 未通过。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | 两套构建树 evidence/M1/round4，保留 round2 和 round3。命令与结果见 6.3 及验收报告。用 git log --oneline 247c160..HEAD 查本轮提交。 |
 
@@ -373,6 +373,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 首启布局**　2026-12-23。用户确认宽屏按官方实测左右栏严格验收，普通尺寸保留比例检查。原生 profile 增量构建，round4/visual-all.ps1 F2-width 四档退出码均 0，F2-width-dimensions.txt 确认最大化与普通窗口左右栏分别为 323/421、323/421、323/384、323/421。3840 × 2088 首启动作为 323/421，旧值 479/639。分隔条取官方 #111111，工具标签按实测增宽。sandbox_A2、sandbox_A4、sandbox_layout、sandbox_scale_restart 4/4，F2-width-tests.log。原版来自既有四档官方 26.05 对照图。另有用户反馈换父撤销后叶节点丢失，实测 round4/Manual3/node-missing.lbp 独立重读仅剩两节点。该项回到 F3 排查。
 
 **F6 系统双屏**　2026-12-23。原生 evidence/M1/round4/displays-mixed.txt 记录 DISPLAY1 LG HDR 4K，3840 × 2160，工作区 (0,0) 3840 × 2088，144 DPI。DISPLAY2 Dell P2715Q，3840 × 2160，工作区 (3840,8) 3840 × 2064，192 DPI。两套 profile 增量构建，F6-d-tests.log Null 6/6，F6-e-tests.log 原生 7/7。`python Code/Editor/Tests/SystemInput.py --build build/sandbox-native --stage Dock --native-dpi --output build/sandbox-native/evidence/M1/round4/F6-dock-windows-h --switch-desktop`。同一命令改用 Luban 和 F6-picks-b，另以 --mixed 取两组 Qt 指定倍率结果 F6-dock-qt、F6-picks-qt。各批自动回切。运行中断开显示器已按用户要求取消，未执行，未计通过。
 

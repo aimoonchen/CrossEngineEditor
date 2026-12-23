@@ -925,6 +925,13 @@ namespace CrossEngineEditor
                     host->screen()->availableGeometry().width(), host->screen()->availableGeometry().height(),
                     window.GetPaneRegistry().Dock("OutlinerDock")->width(), window.GetPaneRegistry().Dock("InspectorDock")->width(),
                     window.GetPaneRegistry().Dock("AssetBrowserDock")->dockAreaWidget()->height());
+                const int screenWidth = host->screen()->geometry().width();
+                if (screenWidth >= 1920)
+                {
+                    Check(window.GetPaneRegistry().Dock("OutlinerDock")->width() == 323 &&
+                        window.GetPaneRegistry().Dock("InspectorDock")->width() == qMin(421, screenWidth / 5),
+                        "Sandbox factory sidebars on maximized startup");
+                }
                 Check(host->grab().save(out.filePath("initial.png")), "initial screen");
                 QEventLoop loop;
                 host->showNormal();
@@ -934,6 +941,10 @@ namespace CrossEngineEditor
                 QTimer::singleShot(350, &loop, &QEventLoop::quit);
                 loop.exec();
                 Check(window.size() == QSize(1600, 900), "normalize the comparison window");
+                auto* manager = window.findChild<ads::CDockManager*>();
+                Check(manager && window.GetPaneRegistry().Dock("InspectorDock")->width() >= manager->width() / 6 &&
+                    window.GetPaneRegistry().Dock("OutlinerDock")->width() >= manager->width() / 8,
+                    "normal-size sidebars retain usable proportions");
             }
 
             void CaptureLayout(EditorMainWindow& window)
@@ -1773,8 +1784,17 @@ namespace CrossEngineEditor
                 if (scenario == "save")
                 {
                     factory();
-                    Check(assets->height() >= manager->height() / 5 && inspector->width() >= manager->width() / 6 &&
-                        outliner->width() >= manager->width() / 8, "usable initial proportions");
+                    Check(assets->height() >= manager->height() / 5, "usable initial browser height");
+                    if (manager->width() / 6 > 421)
+                    {
+                        Check(inspector->width() == 421 && outliner->width() == 323,
+                            "wide factory layout matches the two Sandbox tool widths exactly");
+                    }
+                    else
+                    {
+                        Check(inspector->width() >= manager->width() / 6 && outliner->width() >= manager->width() / 8,
+                            "usable initial proportions");
+                    }
                     Check(outliner->mapTo(manager, QPoint{}).x() < viewport->mapTo(manager, QPoint{}).x() &&
                         viewport->mapTo(manager, QPoint{}).x() < inspector->mapTo(manager, QPoint{}).x() &&
                         assets->mapTo(manager, QPoint{}).y() > viewport->mapTo(manager, QPoint{}).y(), "left, center, right and bottom placement");
