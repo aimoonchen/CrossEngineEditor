@@ -31,6 +31,7 @@ namespace AzToolsFramework
         class AssetBrowserListModel;
         class AssetBrowserModel;
         class AssetBrowserTreeView;
+        struct SourceFileCreatorDetails;
 
         enum class AssetBrowserDisplayState : int
         {
@@ -59,7 +60,8 @@ public:
 
     void SelectAsset(const QString& assetPath, bool assetIsFolder = false);
 
-    static QObject* createListenerForShowAssetEditorEvent(QObject* parent);
+    static QObject* createListenerForShowAssetEditorEvent(QObject* parent,
+        const AzToolsFramework::AssetBrowser::SourceFileCreatorDetails* creator = nullptr);
 
     bool ViewWidgetBelongsTo(QWidget* viewWidget);
 

@@ -170,6 +170,33 @@ namespace
     constexpr const char* k_dockConsole = "ConsoleDock";
     constexpr const char* k_dockMaterialInspector = "MaterialInspectorDock";
     constexpr const char* k_dockMaterialPreview = "MaterialPreviewDock";
+
+    void CreateMaterialFile(QWidget* parent, const QString& directory = {})
+    {
+        const auto type = CrossEngineEditor::CeeMaterialDocument::BuildDocumentTypeInfo();
+        const auto ext = QString::fromUtf8(type.GetDefaultExtensionToSave().c_str());
+        const auto title = QObject::tr("New material");
+        if (ext.isEmpty())
+        {
+            QMessageBox::warning(parent, title, QObject::tr("This backend has no material type."));
+            return;
+        }
+        const auto name = QStringLiteral("Material.%1").arg(ext);
+        const auto path = QFileDialog::getSaveFileName(parent, title,
+            directory.isEmpty() ? name : QDir(directory).filePath(name), QObject::tr("Material (*.%1)").arg(ext));
+        if (path.isEmpty())
+        {
+            return;
+        }
+        if (QFileInfo::exists(path) || !path.endsWith(QStringLiteral(".") + ext))
+        {
+            QMessageBox::warning(parent, title, QObject::tr("Choose an unused file name ending in .%1.").arg(ext));
+            return;
+        }
+        AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Broadcast(
+            &AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Events::CreateDocumentFromFilePath,
+            AZStd::string{}, AZStd::string(path.toUtf8().constData()));
+    }
 } // namespace
 
 namespace CrossEngineEditor
@@ -289,7 +316,20 @@ namespace CrossEngineEditor
                                       {
                                           return new AzToolsFramework::EntityOutlinerWidget(this);
                                       } });
-        AzAssetBrowserWindow::createListenerForShowAssetEditorEvent(this);
+        AzToolsFramework::AssetBrowser::SourceFileCreatorDetails materialCreator;
+        if (!CeeMaterialDocument::BuildDocumentTypeInfo().GetDefaultExtensionToSave().empty())
+        {
+            materialCreator = { "cee.material", "Material", QIcon(":/stylesheet/img/UI20/add-16.svg"),
+                [host = QPointer<EditorMainWindow>(this)](const AZStd::string& path, const AZ::Uuid&)
+                {
+                    const QFileInfo selected(QString::fromUtf8(path.c_str()));
+                    if (host && selected.exists())
+                    {
+                        CreateMaterialFile(host, selected.isDir() ? selected.absoluteFilePath() : selected.absolutePath());
+                    }
+                } };
+        }
+        AzAssetBrowserWindow::createListenerForShowAssetEditorEvent(this, &materialCreator);
         AzToolsFramework::ViewPaneOptions browserOptions;
         browserOptions.canHaveMultipleInstances = true;
         m_paneRegistry.RegisterPane({ QString::fromLatin1(k_dockAssetBrowser), QStringLiteral("Asset Browser"),
@@ -490,27 +530,7 @@ namespace CrossEngineEditor
 
             connect(toolbar, &CeeMaterialToolbar::NewDocumentRequested, this, [this]()
             {
-                const auto type = CeeMaterialDocument::BuildDocumentTypeInfo();
-                const auto ext = QString::fromUtf8(type.GetDefaultExtensionToSave().c_str());
-                if (ext.isEmpty())
-                {
-                    QMessageBox::warning(this, tr("New material"), tr("This backend has no material type."));
-                    return;
-                }
-                const QString path = QFileDialog::getSaveFileName(this, tr("New material"),
-                    QStringLiteral("Material.%1").arg(ext), tr("Material (*.%1)").arg(ext));
-                if (path.isEmpty())
-                {
-                    return;
-                }
-                if (QFileInfo::exists(path) || !path.endsWith(QStringLiteral(".") + ext))
-                {
-                    QMessageBox::warning(this, tr("New material"), tr("Choose an unused file name ending in .%1.").arg(ext));
-                    return;
-                }
-                AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Broadcast(
-                    &AtomToolsFramework::AtomToolsDocumentSystemRequestBus::Events::CreateDocumentFromFilePath,
-                    AZStd::string{}, AZStd::string(path.toUtf8().constData()));
+                CreateMaterialFile(this);
             });
 
             return host;
@@ -535,6 +555,7 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::InitializeViewport(CeeAssetBrowserService& assets)
     {
+        m_assets = &assets;
         RegisterBuiltInPanes(assets);
         RegisterAssetEditor(m_paneRegistry);
         // The stock window dereferences the settings on construction. Check the
@@ -1708,6 +1729,13 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::OnDocumentSaved(const AZ::Uuid& documentId)
     {
+        if (m_assets)
+        {
+            AZStd::string path;
+            AtomToolsFramework::AtomToolsDocumentRequestBus::EventResult(
+                path, documentId, &AtomToolsFramework::AtomToolsDocumentRequests::GetAbsolutePath);
+            m_assets->SourceFileSaved(path);
+        }
         // Saving flips IsModified back to false without an OnDocumentModified notification
         // (AtomToolsDocument::Save emits OnDocumentSaved only).
         UpdateMaterialDocModifiedMarker(documentId);

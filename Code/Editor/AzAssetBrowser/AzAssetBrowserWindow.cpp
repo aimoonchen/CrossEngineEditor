@@ -10,6 +10,8 @@
 #include "ui_AzAssetBrowserWindow.h"
 
 #include <QApplication>
+#include <QFileInfo>
+#include <QTimer>
 #include <QResizeEvent>
 #include <QStyle>
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include <AzToolsFramework/UI/UICore/QTreeViewStateSaver.hxx>
 #include <AzToolsFramework/AssetBrowser/AssetBrowserEntry.h>
 #include <AzToolsFramework/AssetBrowser/AssetBrowserModel.h>
+#include <AzToolsFramework/AssetBrowser/Search/SearchWidget.h>
 #include <AzToolsFramework/AssetBrowser/AssetBrowserListModel.h>
 #include <AzToolsFramework/AssetBrowser/AssetBrowserFilterModel.h>
 #include <AzToolsFramework/AssetBrowser/AssetBrowserThumbnailViewProxyModel.h>
@@ -50,6 +53,37 @@ namespace
     {
         return QString::fromUtf8(string.data(), static_cast<int>(string.size()));
     }
+
+    void SetupSourceSearch(SearchWidget& search)
+    {
+        // Use the original selector and its OR filter. These are source
+        // extensions, independent of Asset Processor product registrations.
+        search.Setup(true, false, true);
+        search.GetFilter()->AddFilter(search.GetTypesFilter());
+        const auto add = [&search](const QString& label, const QStringList& extensions)
+        {
+            auto filter = QSharedPointer<CustomFilter>::create([extensions](const AssetBrowserEntry* entry)
+            {
+                return entry->GetEntryType() == AssetBrowserEntry::AssetEntryType::Source &&
+                    extensions.contains(QFileInfo(FromStdString(entry->GetName())).suffix(), Qt::CaseInsensitive);
+            });
+            filter->SetName(label);
+            AzQtComponents::SearchTypeFilter option;
+            option.displayName = label;
+            option.metadata = QVariant::fromValue(FilterConstType(filter));
+            search.AddTypeFilter(option);
+        };
+        add(QObject::tr("Audio"), { "wav", "ogg", "mp3", "flac" });
+        add(QObject::tr("Font"), { "ttf", "otf" });
+        add(QObject::tr("Godot Resource"), { "tres", "res" });
+        add(QObject::tr("Image"), { "png", "jpg", "jpeg", "bmp", "tga", "dds", "ktx", "ktx2", "svg", "webp" });
+        add(QObject::tr("JSON"), { "json" });
+        add(QObject::tr("Material"), { "material", "mat", "mtl" });
+        add(QObject::tr("Model"), { "fbx", "gltf", "glb", "mdl", "blend", "obj" });
+        add(QObject::tr("Scene"), { "scene", "tscn", "scn", "lbp", "prefab" });
+        add(QObject::tr("Script"), { "lua", "as", "py", "gd", "cs" });
+        add(QObject::tr("Shader"), { "hlsl", "glsl", "vert", "frag", "comp", "spirv", "gdshader" });
+    }
 }
 
 namespace AzToolsFramework
@@ -66,8 +100,9 @@ class ListenerForShowAssetEditorEvent
     , private AssetBrowserInteractionNotificationBus::Handler
 {
 public:
-    ListenerForShowAssetEditorEvent(QObject* parent = nullptr)
+    ListenerForShowAssetEditorEvent(QObject* parent, const SourceFileCreatorDetails* creator)
         : QObject(parent)
+        , m_creator(creator ? *creator : SourceFileCreatorDetails{})
     {
         AzToolsFramework::EditorEvents::Bus::Handler::BusConnect();
         AssetBrowserInteractionNotificationBus::Handler::BusConnect();
@@ -114,6 +149,18 @@ public:
             assetBrowser->SelectAsset(assetPath);
         }
     }
+
+    void AddSourceFileCreators(const char* path, const AZ::Uuid&, SourceFileCreatorList& creators) override
+    {
+        const QFileInfo directory(QString::fromUtf8(path));
+        if (m_creator.m_creator && directory.isDir() && directory.isWritable())
+        {
+            creators.push_back(m_creator);
+        }
+    }
+
+private:
+    SourceFileCreatorDetails m_creator;
 };
 
 
@@ -125,8 +172,7 @@ AzAssetBrowserWindow::AzAssetBrowserWindow(QWidget* parent)
     , m_listModel(new AzToolsFramework::AssetBrowser::AssetBrowserListModel())
 {
     m_ui->setupUi(this);
-    // IAssetSource exposes files and folders, without Asset Processor product types.
-    m_ui->m_searchWidget->Setup(true, false, true);
+    SetupSourceSearch(*m_ui->m_searchWidget);
 
     CreateToolsMenu();
 
@@ -146,7 +192,7 @@ AzAssetBrowserWindow::AzAssetBrowserWindow(QWidget* parent)
     m_ui->m_searchWidget->UseAlternativeButtonContainer(m_ui->containerLayout);
 
     connect(m_ui->RefreshAssets, &QToolButton::clicked, this, &AzAssetBrowserWindow::RefreshAssets);
-    m_ui->RefreshAssets->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    m_ui->RefreshAssets->setIcon(QIcon(":/stylesheet/img/logging/reset.svg"));
     m_ui->RefreshAssets->setAccessibleName(m_ui->RefreshAssets->text());
     m_ui->horizontalLayout->setAlignment(m_ui->RefreshAssets, Qt::AlignTop);
 
@@ -219,6 +265,7 @@ AzAssetBrowserWindow::AzAssetBrowserWindow(QWidget* parent)
                 {
                     CurrentIndexChangedSlot(selected.indexes()[0]);
                 }
+                AddCreateMenu();
             });
 
         connect(m_ui->m_assetBrowserListViewWidget, &QAbstractItemView::doubleClicked,
@@ -367,14 +414,12 @@ AzAssetBrowserWindow::AzAssetBrowserWindow(QWidget* parent)
             if (selected.indexes().size() > 0)
             {
                 CurrentIndexChangedSlot(selected.indexes()[0]);
-                AddCreateMenu();
-                m_ui->m_createButton->setEnabled(m_createMenu && !m_createMenu->isEmpty());
             }
             else
             {
-                m_ui->m_createButton->setDisabled(true);
                 UpdateBreadcrumbs(nullptr);
             }
+            AddCreateMenu();
         });
 
     connect(m_ui->m_assetBrowserTreeViewWidget, &QAbstractItemView::doubleClicked, this, &AzAssetBrowserWindow::DoubleClickedItem);
@@ -443,9 +488,13 @@ void AzAssetBrowserWindow::AddCreateMenu()
         return;
     }
     m_createMenu->clear();
+    m_ui->m_createButton->setEnabled(false);
 
-    const auto& selectedAssets = m_ui->m_assetBrowserTreeViewWidget->isVisible() ? m_ui->m_assetBrowserTreeViewWidget->GetSelectedAssets()
-                                                                                 : m_ui->m_assetBrowserListViewWidget->GetSelectedAssets();
+    // An inactive ADS tab hides both views. Use the view mode to select
+    // the model, including when restoring a selection on a hidden tab.
+    const auto selectedAssets = m_ui->m_assetBrowserListViewWidget->isHidden()
+        ? m_ui->m_assetBrowserTreeViewWidget->GetSelectedAssets()
+        : m_ui->m_assetBrowserListViewWidget->GetSelectedAssets();
     const AssetBrowserEntry* entry = selectedAssets.empty() ? nullptr : selectedAssets.front();
     if (!entry || selectedAssets.size() != 1)
     {
@@ -460,18 +509,14 @@ void AzAssetBrowserWindow::AddCreateMenu()
             return;
         }
     }
-    AZStd::string fullFilePath = entry->GetFullPath();
-
-    AZStd::string folderPath;
-
-    if (entry->GetEntryType() == AssetBrowserEntry::AssetEntryType::Folder)
+    const auto fullFilePath = entry->GetFullPath();
+    const QFileInfo selected(FromStdString(fullFilePath));
+    const QFileInfo directory(selected.isDir() ? selected.absoluteFilePath() : selected.absolutePath());
+    if (!selected.exists() || !directory.isDir() || !directory.isWritable())
     {
-        folderPath = fullFilePath;
+        return;
     }
-    else
-    {
-        AZ::StringFunc::Path::GetFolderPath(fullFilePath.c_str(), folderPath);
-    }
+    const AZStd::string folderPath(directory.absoluteFilePath().toUtf8().constData());
 
     AZ::Uuid sourceID = AZ::Uuid::CreateNull();
     SourceFileCreatorList creators;
@@ -483,21 +528,33 @@ void AzAssetBrowserWindow::AddCreateMenu()
         {
             if (creatorDetails.m_creator)
             {
-                m_createMenu->addAction(
+                auto* action = m_createMenu->addAction(
                     creatorDetails.m_iconToUse,
                     tr("New ") + tr(creatorDetails.m_displayText.c_str()),
-                    [sourceID, fullFilePath, creatorDetails]()
+                    [this, sourceID, fullFilePath, folderPath, creatorDetails]()
                     {
-                        creatorDetails.m_creator(fullFilePath.c_str(), sourceID);
+                        // The original folder creator appends "/New Folder".
+                        // CEE has no Asset Processor to notify us of its creation.
+                        if (creatorDetails.m_identifier == "Folder_Creator")
+                        {
+                            creatorDetails.m_creator(folderPath, sourceID);
+                            QTimer::singleShot(0, this, &AzAssetBrowserWindow::RefreshAssets);
+                        }
+                        else
+                        {
+                            creatorDetails.m_creator(fullFilePath, sourceID);
+                        }
                     });
+                action->setData(FromStdString(creatorDetails.m_identifier));
             }
         }
     }
+    m_ui->m_createButton->setEnabled(!m_createMenu->isEmpty());
 }
 
-QObject* AzAssetBrowserWindow::createListenerForShowAssetEditorEvent(QObject* parent)
+QObject* AzAssetBrowserWindow::createListenerForShowAssetEditorEvent(QObject* parent, const SourceFileCreatorDetails* creator)
 {
-    auto* listener = new ListenerForShowAssetEditorEvent(parent);
+    auto* listener = new ListenerForShowAssetEditorEvent(parent, creator);
 
     // the listener is attached to the parent and will get cleaned up then
     return listener;

@@ -5,6 +5,7 @@
  */
 
 #include <MaterialEditor/CeeMaterialToolbar.h>
+#include <MaterialEditor/CeeMaterialDocument.h>
 
 #include "MaterialEditor/Vendor/AtomToolsFramework/Document/AtomToolsDocumentSystemRequestBus.h"
 #include "MaterialEditor/Vendor/AtomToolsFramework/Document/AtomToolsDocumentSystem.h"
@@ -45,10 +46,21 @@ namespace CrossEngineEditor
             layout->addWidget(button);
             return button;
         };
-        addButton("MaterialNew", tr("New"), QIcon(":/stylesheet/img/UI20/add-16.svg"),
+        auto* create = addButton("MaterialNew", tr("New"), QIcon(":/stylesheet/img/UI20/add-16.svg"),
             &CeeMaterialToolbar::OnNewClicked);
-        addButton("MaterialOpen", tr("Open"), QIcon(":/stylesheet/img/UI20/toolbar/Load.svg"),
+        auto* open = addButton("MaterialOpen", tr("Open"), QIcon(":/stylesheet/img/UI20/toolbar/Load.svg"),
             &CeeMaterialToolbar::OpenDocumentRequested);
+        const auto type = CeeMaterialDocument::BuildDocumentTypeInfo();
+        if (type.m_supportedExtensionsToCreate.empty() || type.GetDefaultExtensionToSave().empty())
+        {
+            create->setEnabled(false);
+            create->setToolTip(tr("This backend cannot create materials."));
+        }
+        if (type.m_supportedExtensionsToOpen.empty())
+        {
+            open->setEnabled(false);
+            open->setToolTip(tr("This backend cannot open materials."));
+        }
         m_saveButton = addButton("MaterialSave", tr("Save"), QIcon(":/stylesheet/img/UI20/toolbar/Save.svg"),
             &CeeMaterialToolbar::OnSaveClicked);
         m_closeButton = addButton("MaterialClose", tr("Close"), QIcon(":/stylesheet/img/close_small.svg"),

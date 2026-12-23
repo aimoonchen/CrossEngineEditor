@@ -25,6 +25,7 @@ namespace CrossEngineEditor
         void PickAssets(AzToolsFramework::AssetBrowser::AssetSelectionModel& selection, QWidget* parent) override;
         AzQtComponents::StyledBusyLabel* GetStyledBusyLabel() override;
         void Refresh();
+        void SourceFileSaved(const AZStd::string& path);
 
     private:
         void QueueRefresh();

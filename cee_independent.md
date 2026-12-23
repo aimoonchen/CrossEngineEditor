@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，G:/CrossEngineEditor，feature/sandbox-parity 从干净的 f0649dd 续做。main 与 baseline-independent 均为 b7c2447。已核对忽略项、Qt 6.11.1、VS 18 x64、两套缓存和后端开关。G:/o3de 8b6d1afa 保持只读。Luban SDK 为 cd2ed21，核对 I:/luban 对应提交的 Scene.cpp 和 Bake.cpp。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，F3 当前版本通过，历史 Manual3 未归因。复用 F5、F6、B1、F7 和 F1 的已验结果。下一步按 0.4 复核 F2 资产、样式及恢复，再执行 F4、F8。A7、B4 待评，未建标签，未推送。 |
+| 进行中与下一步 | 2026-12-23，F3 afeb729、F2 当前版本通过，历史 Manual3 未归因。F5、F6、B1、F7、F1 沿用已核实记录。按 0.4 下一步执行 F4 原生往返和 F8 全量回归。A7、B4 待评，未建标签，未推送。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | 两套构建树 evidence/M1/round5，保留 round2–4 和人工副本。命令和结果见 6.3 与验收报告。用 git log --oneline f0649dd..HEAD 查本轮提交。 |
 
@@ -373,6 +373,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F2 复核**　2026-12-23。F2-current、F2-menu 中 A3 错把菜单首项 New Folder 当成 New Material，未计通过。现按创建器 ID 断言。F2-actions 四档通过后复看图像，发现新建的 standard.tres 直到重启才出现，追加保存成功后按需刷新和索引断言。原生 round5/visual-all.ps1 F2-index，四档各执行 A2 首启和同用户重启、A3、Godot、GodotRead。verify-layout.py、dimensions.ps1、check-visual.py 核对宽屏严格尺寸、普通比例、图标、浮窗和材质，见[对照图](Docs/SandboxReview/M1/comparison.md)。Null F2-index 6/6，Luban 的无材质类型保护见 F2-capability，SystemInput.py --stage Dock --mixed 跨屏拖靠见 F6-after-ui。
 
 **F3 当前版本复验**　2026-12-23。修正未选中行换父遗漏、Luban 同级排序和 QAction 重复派发。Luban 运行时工厂随接口升至 V3。profile 构建后 Null F3-check 4/4，原生 7/7，含非交互窗口站剪贴板剪切保存和撤销重存独立读回。SystemInput.py --stage Reparent --fixture build/sandbox-native/evidence/M1/round3/Manual/Luban --switch-desktop，见 round5/F3-delivery。F3-check 同批释放与 Ctrl+Z 的撤销断言失败，复验该批没有 Ctrl+Z 到达编辑器的 Windows 过滤器和 Qt，单独记录仅换父。另测拖放返回立即发键，两层都收到且只撤销一次。有效和无效拖放、焦点、连按、两种删除与恢复通过，原生独立核对 deleted、moved、scene 为 F06C2D3F…、9CF21E31…、07A5B4C9…。人工副本仍未归因。详见[验收记录](Docs/SandboxReview/M1/acceptance.md)。
 

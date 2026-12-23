@@ -66,6 +66,9 @@ ads--CDockWidgetTab[activeTab="true"] QLabel#dockWidgetTabLabel:disabled,
 ads--CDockWidgetTab QLabel#dockWidgetTabLabel:disabled, ads--CAutoHideTab:disabled {
     color: #808080;
 }
+QToolButton#ViewportCameraMenu {
+    padding-right: 16px;
+}
 /* The standalone viewport switch has no content page below it. */
 AzQtComponents--SegmentBar#GizmoStyleSwitch {
     margin-bottom: 0;

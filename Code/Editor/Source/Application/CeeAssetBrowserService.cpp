@@ -314,6 +314,18 @@ namespace CrossEngineEditor
         QueueRefresh();
     }
 
+    void CeeAssetBrowserService::SourceFileSaved(const AZStd::string& path)
+    {
+        // A new source can come from any document entry point. Defer the
+        // model reset until the calling action and any picker have returned.
+        const auto* cache = AzToolsFramework::AssetBrowser::EntryCache::GetInstance();
+        if (!path.empty() && !cache->m_absolutePathToFileId.contains(AZ::IO::PathView(path).LexicallyNormal().String()))
+        {
+            m_refreshPending = true;
+            QueueRefresh();
+        }
+    }
+
     void CeeAssetBrowserService::QueueRefresh()
     {
         // Selection results are borrowed entry pointers. Give the synchronous

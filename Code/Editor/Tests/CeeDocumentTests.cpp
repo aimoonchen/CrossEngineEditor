@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
+#include <algorithm>
 #include <functional>
 #include "LubanFaults.h"
 #include <QStatusBar>
@@ -555,6 +556,11 @@ namespace CrossEngineEditor
             auto* doc = static_cast<CeeMaterialDocument*>(AtomToolsDocumentRequestBus::FindFirstHandler(id));
             CEE_CHECK(doc && !doc->IsModified() && doc->GetCurrentValues().contains("metallic"));
             CEE_CHECK(QFileInfo(QString::fromUtf8(doc->GetAbsolutePath().c_str())) == QFileInfo(file));
+            QApplication::processEvents();
+            auto* provider = AzToolsFramework::AssetBrowser::AssetBrowserComponentRequestBus::FindFirstHandler();
+            auto* assets = provider ? provider->GetAssetBrowserModel() : nullptr;
+            CEE_CHECK(assets && assets->findIndex(file).isValid());
+            qInfo("Godot material indexed on %s", readBack ? "reopen" : "creation");
             if (!readBack)
             {
                 const auto original = doc->GetCurrentValues().at("metallic");
@@ -1531,6 +1537,20 @@ namespace CrossEngineEditor
                 refresh->click();
                 settle();
                 Check(tree->isVisible() && find(tree, "sample.json").isValid() && find(tree, "nested").isValid(), "root tree entries");
+                auto* selector = search->findChild<QToolButton*>("assetTypeSelector");
+                Check(selector && selector->isVisible() && search->GetTypeFilterCount() > 0 &&
+                    !refresh->icon().pixmap(16).isNull(), "source type selector and refresh icon");
+                search->SetFilterState({}, "Material", true);
+                settle();
+                Check(find(tree, "nested").isValid() && !find(tree, "sample.json").isValid(),
+                    "material filter keeps the nested match and excludes unrelated sources");
+                search->SetFilterState({}, "JSON", true);
+                settle();
+                Check(find(tree, "nested").isValid() && find(tree, "sample.json").isValid() && !find(tree, "new.txt").isValid(),
+                    "source types combine by union");
+                search->ClearTypeFilter();
+                settle();
+                Check(find(tree, "new.txt").isValid(), "clearing source filters restores the full tree");
                 tree->SelectFileAtPath(material.toUtf8().constData());
                 const auto selected = tree->GetSelectedAssets();
                 Check(selected.size() == 1 && selected.front()->GetDisplayPath() == "nested", "nested display path");
@@ -1658,6 +1678,86 @@ namespace CrossEngineEditor
                     tree->doubleClicked(index);
                     Check(events.opened == 1 && docs->GetDocumentCount() == 1, "tree double-click opens one CEE material");
                     Check(docs->CloseAllDocuments(), "close test material");
+                    panes.Open("AssetBrowserDock");
+                    settle();
+                    tree->clearSelection();
+                    const auto destination = find(tree, "nested");
+                    tree->selectionModel()->select(destination, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                    settle();
+                    auto* create = browser->findChild<QToolButton*>("m_createButton");
+                    auto* popup = create ? create->menu() : nullptr;
+                    const auto creator = [popup](const QString& id) -> QAction*
+                    {
+                        if (popup)
+                        {
+                            for (auto* item : popup->actions())
+                            {
+                                if (item->data().toString() == id) { return item; }
+                            }
+                        }
+                        return nullptr;
+                    };
+                    QPointer<QAction> action = creator("cee.material");
+                    qInfo("Create asset visible=%d selection=%zu directory=%s enabled=%d action=%s", tree->isVisible(),
+                        tree->GetSelectedAssets().size(), entryAt(destination) ? entryAt(destination)->GetFullPath().c_str() : "",
+                        create && create->isEnabled(), action ? qPrintable(action->text()) : "");
+                    if (!action || !create->isEnabled() || action->text() != "New Material" || action->icon().pixmap(16).isNull())
+                    {
+                        Check(false, "selected source directory offers material creation");
+                        return;
+                    }
+                    const auto target = project.absoluteFilePath("nested/Material.json");
+                    const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+                    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+                    for (bool accept : { false, true })
+                    {
+                        bool seen = false;
+                        QObject lifetime;
+                        QTimer::singleShot(150, &lifetime, [&]()
+                        {
+                            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                            seen = dialog && QFileInfo(dialog->selectedFiles().value(0)) == QFileInfo(target);
+                            if (dialog && seen && accept)
+                            {
+                                QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+                            }
+                            else if (dialog)
+                            {
+                                QMetaObject::invokeMethod(dialog, "reject", Qt::DirectConnection);
+                            }
+                        });
+                        if (!action)
+                        {
+                            Check(false, "asset creator retained after cancel");
+                            break;
+                        }
+                        action->trigger();
+                        settle();
+                        Check(seen && QFileInfo::exists(target) == accept && docs->GetDocumentCount() == unsigned(accept),
+                            accept ? "create a material in the chosen source folder" : "cancel leaves folder and documents unchanged");
+                    }
+                    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+                    Check(docs->CloseAllDocuments(), "close browser-created material");
+                    const auto refreshed = find(tree, "nested");
+                    Check(refreshed.isValid() && tree->model()->rowCount(refreshed) == 2,
+                        "browser refresh includes newly created material");
+                    const auto reopened = docs->OpenDocument(target.toUtf8().constData());
+                    Check(!reopened.IsNull() && docs->CloseDocument(reopened), "browser-created material reopens");
+                    panes.Open("AssetBrowserDock");
+                    tree->SelectFileAtPath(target.toUtf8().constData());
+                    settle();
+                    auto* folderAction = creator("Folder_Creator");
+                    const auto files = tree->GetSelectedAssets();
+                    if (!folderAction || !create->isEnabled() || files.size() != 1 || files.front()->GetName() != "Material.json")
+                    {
+                        Check(false, "file selection offers the folder creator");
+                        return;
+                    }
+                    folderAction->trigger();
+                    settle();
+                    Check(QFileInfo(project.filePath("nested/New Folder")).isDir() && QFileInfo(target).isFile() &&
+                        tree->model()->rowCount(find(tree, "nested")) == 3,
+                        "new folder is a sibling of the selected source and refreshes the tree");
                 }
                 else
                 {
@@ -2980,6 +3080,24 @@ namespace CrossEngineEditor
 
             void Luban(EditorMainWindow& window, bool readBack)
             {
+                if (readBack)
+                {
+                    CeeMaterialToolbar toolbar;
+                    for (auto name : { "MaterialNew", "MaterialOpen" })
+                    {
+                        auto* button = toolbar.findChild<QToolButton*>(name);
+                        Check(button && !button->isEnabled() && !button->toolTip().isEmpty(),
+                            "no material commands without a backend material type");
+                    }
+                    AzToolsFramework::AssetBrowser::SourceFileCreatorList creators;
+                    AzToolsFramework::AssetBrowser::AssetBrowserInteractionNotificationBus::Broadcast(
+                        &AzToolsFramework::AssetBrowser::AssetBrowserInteractionNotificationBus::Events::AddSourceFileCreators,
+                        QDir::tempPath().toUtf8().constData(), AZ::Uuid::CreateNull(), creators);
+                    Check(std::none_of(creators.begin(), creators.end(), [](const auto& creator)
+                    {
+                        return creator.m_identifier == "cee.material";
+                    }), "no material creator for Luban");
+                }
                 const auto selected = []()
                 {
                     EntityIdList ids;

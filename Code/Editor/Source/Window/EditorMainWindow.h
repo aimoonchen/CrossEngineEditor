@@ -328,6 +328,9 @@ namespace CrossEngineEditor
         bool m_historyReady = false;
         bool m_sceneDirty = false;
 
+        //! Owned by the application for the lifetime of this window.
+        CeeAssetBrowserService* m_assets = nullptr;
+
         //! Docked material preview panel resolved once from ADS on first use.
         CeeMaterialPreviewPanel* m_materialPreviewPanel = nullptr;
         CeeMaterialDocumentInspector* m_materialInspector = nullptr;
