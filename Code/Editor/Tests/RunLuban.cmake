@@ -5,14 +5,22 @@ set(ENV{PATH} "${bin_native};$ENV{PATH}")
 string(RANDOM LENGTH 12 id)
 set(work "${CMAKE_CURRENT_BINARY_DIR}/Luban project ${id}")
 file(MAKE_DIRECTORY "${work}")
-execute_process(COMMAND "${FIXTURE}" --generate "${work}/scene.lbp" "${work}/nodes.txt"
-    WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
+if(REPARENT AND REPARENT_FIXTURE)
+    file(COPY "${REPARENT_FIXTURE}/scene.lbp" "${REPARENT_FIXTURE}/nodes.txt" DESTINATION "${work}")
+    execute_process(COMMAND "${FIXTURE}" --verify "${work}/scene.lbp" "${work}/nodes.txt"
+        WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
+else()
+    execute_process(COMMAND "${FIXTURE}" --generate "${work}/scene.lbp" "${work}/nodes.txt"
+        WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
+endif()
 set(ENV{QT_FORCE_STDERR_LOGGING} 1)
 set(ENV{CEE_TEST_OUTPUT} "${work}")
 set(args "--engine=luban \"--project=${work}\" --scene=scene.lbp")
 set(stages Luban LubanRead)
 set(frames "[1-9][0-9]*")
-if(CLIPBOARD)
+if(REPARENT)
+    set(stages Reparent)
+elseif(CLIPBOARD)
     set(ENV{CEE_TEST_PRIVATE_CLIPBOARD} 1)
     set(stages Clipboard)
     set(frames "[0-9]+") # Noninteractive station, no swap chain.
@@ -46,6 +54,15 @@ foreach(stage IN LISTS stages)
 endforeach()
 
 if(CLIPBOARD)
+    return()
+endif()
+
+if(REPARENT)
+    file(READ "${work}/nodes.txt" nodes)
+    string(REPLACE "\"Node\"" "\"Manual\"" expected "${nodes}")
+    file(WRITE "${work}/expected.txt" "${expected}")
+    execute_process(COMMAND "${FIXTURE}" --verify "${work}/scene.lbp" "${work}/expected.txt"
+        WORKING_DIRECTORY "${work}" COMMAND_ERROR_IS_FATAL ANY)
     return()
 endif()
 

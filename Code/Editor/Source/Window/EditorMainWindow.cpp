@@ -827,6 +827,11 @@ namespace CrossEngineEditor
 
     void EditorMainWindow::DeleteSelection()
     {
+        RemoveSelectedSubtrees(false);
+    }
+
+    void EditorMainWindow::RemoveSelectedSubtrees(bool cut)
+    {
         auto* backend = AZ::Interface<IEngineBackend>::Get();
         if (!backend || !m_mirrorBridge || HasPendingCreate())
         {
@@ -856,7 +861,7 @@ namespace CrossEngineEditor
                 roots.push_back(id);
             }
         }
-        m_mirrorBridge->BeforeEdit("Delete");
+        m_mirrorBridge->BeforeEdit(cut ? "Cut" : "Delete");
         int removed = 0;
         for (auto id : roots)
         {
@@ -870,9 +875,15 @@ namespace CrossEngineEditor
             RefreshFromEngineKeepingState();
         }
         m_mirrorBridge->CommitEdit(removed != 0);
+        qInfo("Scene %s removed=%d requested=%zu", cut ? "cut" : "delete", removed, roots.size());
         if (removed != static_cast<int>(roots.size()))
         {
             statusBar()->showMessage(tr("Deleted %1 of %2 selected subtrees.").arg(removed).arg(roots.size()), 5000);
+        }
+        else if (removed)
+        {
+            statusBar()->showMessage((cut ? tr("Cut %1 selected subtree(s).") : tr("Deleted %1 selected subtree(s)."))
+                .arg(removed), 5000);
         }
     }
 
@@ -896,7 +907,7 @@ namespace CrossEngineEditor
             current, &AzToolsFramework::ToolsApplicationRequests::GetSelectedEntities);
         if (current == selection)
         {
-            DeleteSelection();
+            RemoveSelectedSubtrees(true);
         }
     }
 
@@ -1274,6 +1285,7 @@ namespace CrossEngineEditor
                 break;
             }
         }
+        const bool wasEditing = m_editTarget == EditTarget::Text;
         disconnect(m_textChanged);
         disconnect(m_textDestroyed);
         m_textTarget.clear();
@@ -1307,6 +1319,12 @@ namespace CrossEngineEditor
                     break;
                 }
             }
+        }
+        if (m_historyReady && wasEditing != IsEditingText())
+        {
+            auto* manager = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get();
+            manager->UpdateAction("cee.action.entity.cut");
+            manager->UpdateAction("cee.action.entity.delete");
         }
         RefreshHistoryActions();
     }
@@ -1358,9 +1376,18 @@ namespace CrossEngineEditor
             auto* document = AtomToolsFramework::AtomToolsDocumentRequestBus::FindFirstHandler(m_activeDocumentId);
             redo ? document->Redo() : document->Undo();
         }
-        else if (!m_mirrorBridge->Replay(redo))
+        else
         {
-            statusBar()->showMessage(tr("The native scene no longer matches its undo history. History was cleared."), 8000);
+            const QString command = QString::fromUtf8(m_mirrorBridge->ReplayName(redo));
+            if (m_mirrorBridge->Replay(redo))
+            {
+                qInfo("Scene %s %s", redo ? "redo" : "undo", qPrintable(command));
+                statusBar()->showMessage((redo ? tr("Redid %1") : tr("Undid %1")).arg(command), 3500);
+            }
+            else
+            {
+                statusBar()->showMessage(tr("The native scene no longer matches its undo history. History was cleared."), 8000);
+            }
         }
         RefreshHistoryActions();
     }
@@ -1370,8 +1397,17 @@ namespace CrossEngineEditor
         if (m_historyReady)
         {
             auto* manager = AZ::Interface<AzToolsFramework::ActionManagerInterface>::Get();
-            manager->UpdateAction(AZStd::string(CeeActions::EditUndo));
-            manager->UpdateAction(AZStd::string(CeeActions::EditRedo));
+            for (bool redo : { false, true })
+            {
+                const AZStd::string id(redo ? CeeActions::EditRedo : CeeActions::EditUndo);
+                manager->UpdateAction(id);
+                const auto description = (redo ? tr("Redo %1") : tr("Undo %1")).arg(
+                    m_editTarget == EditTarget::Text ? tr("text edit") :
+                    m_editTarget == EditTarget::Material ? tr("material edit") :
+                    m_mirrorBridge && m_mirrorBridge->CanReplay(redo) ?
+                        QString::fromUtf8(m_mirrorBridge->ReplayName(redo)) : tr("scene edit"));
+                manager->SetActionDescription(id, description.toUtf8().constData());
+            }
         }
     }
 

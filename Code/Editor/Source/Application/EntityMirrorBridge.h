@@ -69,6 +69,7 @@ namespace CrossEngineEditor
         void ResetDocument(bool unsaved = false);
         void MarkSaved();
         bool CanReplay(bool redo) const;
+        const char* ReplayName(bool redo) const { return redo ? m_history.GetRedoName() : m_history.GetUndoName(); }
         bool Replay(bool redo);
         void BeforeEdit(const char* label);
         void CommitEdit(bool changed);

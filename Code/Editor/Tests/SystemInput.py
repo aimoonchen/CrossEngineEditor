@@ -260,7 +260,7 @@ class Batch:
             print("Restored", current(), f"after {time.monotonic() - self.start:.2f}s", flush=True)
 
 
-def run(build, stage, root, mixed, native_dpi):
+def run(build, stage, root, mixed, native_dpi, fixture):
     tests = build / "tests/profile"
     root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=stage + "-", dir=root))
@@ -277,9 +277,11 @@ def run(build, stage, root, mixed, native_dpi):
         if mixed:
             env["QT_SCREEN_SCALE_FACTORS"] = "1;2"
         print("Qt scale overrides:", env.get("QT_SCREEN_SCALE_FACTORS", "none (Windows DPI)"), flush=True)
-    script = "Documents" if stage == "Dock" else stage
+    script = {"Dock": "Documents", "Reparent": "Luban"}.get(stage, stage)
     command = ["cmake", f"-DPROBE={tests}/CeeDesktopTests.exe", f"-DBIN={build}/bin/profile",
                f"-DFIXTURE={tests}/LubanRuntimeTests.exe", *(["-DSTAGE=A2"] if stage == "Dock" else []),
+               *(["-DREPARENT=ON"] if stage == "Reparent" else []),
+               *([f"-DREPARENT_FIXTURE={fixture.resolve().as_posix()}"] if fixture else []),
                "-P", str(Path(__file__).with_name(f"Run{script}.cmake"))]
     active = None
     batches = 0
@@ -325,7 +327,8 @@ if __name__ == "__main__":
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--build", type=Path, required=True)
-        parser.add_argument("--stage", choices=["Luban", "Godot", "Dock"], required=True)
+        parser.add_argument("--fixture", type=Path, help="Copy a generated Luban fixture for the Reparent case")
+        parser.add_argument("--stage", choices=["Luban", "Godot", "Dock", "Reparent"], required=True)
         scales = parser.add_mutually_exclusive_group()
         scales.add_argument("--mixed", action="store_true", help="Use Qt 1x and 2x on two real screens")
         scales.add_argument("--native-dpi", action="store_true", help="Require different Windows scales, no Qt overrides")
@@ -333,4 +336,7 @@ if __name__ == "__main__":
         parser.add_argument("--switch-desktop", action="store_true", required=True,
                             help="Switch to the isolated editor for at most 39 seconds per batch")
         options = parser.parse_args()
-        run(options.build.resolve(), options.stage, options.output.resolve(), options.mixed, options.native_dpi)
+        if options.fixture and options.stage != "Reparent":
+            parser.error("--fixture requires --stage Reparent")
+        run(options.build.resolve(), options.stage, options.output.resolve(), options.mixed, options.native_dpi,
+            options.fixture)

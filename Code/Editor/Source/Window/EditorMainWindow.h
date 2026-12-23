@@ -148,6 +148,7 @@ namespace CrossEngineEditor
         void RefreshLayoutActions();
         void ShowWelcome();
         bool CanEditHistory(bool redo) const;
+        bool IsEditingText() const { return m_editTarget == EditTarget::Text && m_textTarget; }
         void EditHistory(bool redo);
         void OnDocumentUndoStateChanged(const AZ::Uuid& documentId) override;
         void ShowCommandPalette();
@@ -316,6 +317,7 @@ namespace CrossEngineEditor
         QString m_untitledId;
         QString m_nativeSavePath; // first manual save of an untitled native scene
         void SetEditTarget(QWidget* widget);
+        void RemoveSelectedSubtrees(bool cut);
         void RefreshHistoryActions();
         enum class EditTarget { Scene, Material, Text };
         EditTarget m_editTarget = EditTarget::Scene;

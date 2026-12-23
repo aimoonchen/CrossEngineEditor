@@ -122,10 +122,16 @@ namespace CrossEngineEditor
         // Enabled = something selected (paste = clipboard instead); evaluated whenever the
         // selection updater fires (selection change + relevant menu aboutToShow) - Ruler 2.
         const bool clipboardBased = AZStd::string_view(actionIdentifier) == k_entityPaste;
+        const bool destructive = AZStd::string_view(actionIdentifier) == k_entityDelete ||
+            AZStd::string_view(actionIdentifier) == k_entityCut;
         m_actionManagerInterface->InstallEnabledStateCallback(
             AZStd::string(actionIdentifier),
-            [clipboardBased]() -> bool
+            [clipboardBased, destructive, window = m_mainWindow]() -> bool
             {
+                if (destructive && window->IsEditingText())
+                {
+                    return false;
+                }
                 return clipboardBased ? EditorMainWindow::HasNodeClipboard() : AnyEntitySelected();
             });
         m_actionManagerInterface->AddActionToUpdater(

@@ -3036,6 +3036,121 @@ namespace CrossEngineEditor
                             point.x(), point.y(), hit, sent, selected() == entity);
                         return sent && selected() == entity;
                     };
+                    if (qgetenv("CEE_SANDBOX_STAGE") == "Reparent")
+                    {
+                        auto* tree = window.GetPaneRegistry().Dock("OutlinerDock")->findChild<QTreeView*>("m_objectTree");
+                        auto& bridge = MirrorRefreshProbe::Bridge(window);
+                        auto& mirror = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror();
+                        const auto root = parent(source);
+                        AZ::u64 leaf = 0;
+                        for (auto* node : nodes())
+                        {
+                            if (parent(node->GetEntityId()) == source)
+                            {
+                                leaf = node->GetNodeHandle();
+                            }
+                        }
+                        if (!SystemInput::Enabled() || !tree || !leaf || !clickNode(find(leaf)->GetEntityId()))
+                        {
+                            Check(false, "select the original Node with the system mouse");
+                            return;
+                        }
+                        auto row = [tree](AZ::EntityId id)
+                        {
+                            auto* model = tree->model();
+                            return model->match(model->index(0, 0), EntityOutlinerListModel::EntityIdRole,
+                                QVariant::fromValue(static_cast<AZ::u64>(id)), 1, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+                        };
+                        const auto inspect = [&](const char* step, const QString& owner)
+                        {
+                            QEventLoop loop;
+                            QTimer::singleShot(350, &loop, &QEventLoop::quit);
+                            loop.exec();
+                            auto* node = find(leaf);
+                            const auto index = node ? row(node->GetEntityId()) : QModelIndex{};
+                            const auto label = index.data().toString();
+                            const auto group = index.parent().data().toString();
+                            const bool same = bridge.Key(selected()) == leaf;
+                            qInfo("Reparent %s nodes=%zu row=%s parent=%s selected=%d visible=%d", step, nodes().size(),
+                                qPrintable(label), qPrintable(group), same, !tree->visualRect(index).isEmpty());
+                            const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                            Check(tree->grab().save(out.filePath(QString::fromLatin1(step) + ".png")), "capture visible tree");
+                            Check(nodes().size() == 3 && node && node->GetEntity()->GetName() == "Manual" &&
+                                label == "Manual" && group == owner && same && !tree->visualRect(index).isEmpty(), step);
+                        };
+                        const auto hwnd = reinterpret_cast<HWND>(window.window()->winId());
+                        const auto original = mirror.CaptureScene();
+                        WindowsKey(hwnd, VK_F2);
+                        QPointer<QLineEdit> editLine = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+                        if (!editLine || !tree->isAncestorOf(editLine))
+                        {
+                            Check(false, "F2 opens the original Node");
+                            return;
+                        }
+                        Check(!actions->GetAction("cee.action.entity.delete")->isEnabled() &&
+                            !actions->GetAction("cee.action.entity.cut")->isEnabled(),
+                            "destructive scene actions stay disabled during inline editing");
+                        WindowsKey(hwnd, 'A', true);
+                        WindowsKey(hwnd, VK_DELETE);
+                        if (!editLine || !editLine->text().isEmpty() || mirror.CaptureScene() != original)
+                        {
+                            Check(false, "Delete clears only the selected text");
+                            return;
+                        }
+                        WindowsKey(hwnd, 'Z', true);
+                        Check(editLine && editLine->text() == "Node" && mirror.CaptureScene() == original,
+                            "Ctrl+Z restores text without any scene command");
+                        WindowsKey(hwnd, VK_ESCAPE);
+                        WindowsKey(hwnd, VK_F2);
+                        auto* line = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+                        if (!line || !tree->isAncestorOf(line))
+                        {
+                            Check(false, "F2 opened a tree editor");
+                            return;
+                        }
+                        WindowsKey(hwnd, 'A', true);
+                        for (char letter : QByteArray("Manual"))
+                        {
+                            WindowsKey(hwnd, letter >= 'a' ? letter - 'a' + 'A' : letter, false, letter);
+                        }
+                        Check(line->text() == "Manual", "complete the Manual rename");
+                        WindowsKey(hwnd, VK_RETURN);
+                        inspect("rename", "Parent");
+                        const auto renamed = mirror.CaptureScene();
+                        Check(SystemInput::Drag(*tree, row(selected()), row(root)), "drop original leaf onto Scene");
+                        inspect("drop", "Scene");
+                        const auto moved = mirror.CaptureScene();
+                        Check(moved != renamed, "parent change reached Luban");
+                        Check(actions->GetAction("o3de.action.edit.undo")->toolTip().contains("Reparent"),
+                            "scene undo identifies the actual drop command");
+                        // Do not reset focus between the drop and the keyboard shortcut.
+                        WindowsKey(hwnd, 'Z', true);
+                        inspect("undo", "Parent");
+                        Check(mirror.CaptureScene() == renamed, "single Ctrl+Z restores the named node");
+                        Check(command(actions->GetAction("o3de.action.edit.redo")), "toolbar redo");
+                        inspect("redo", "Scene");
+                        Check(mirror.CaptureScene() == moved, "toolbar redo retains the named node");
+                        auto* edit = AZ::Interface<MenuManagerInternalInterface>::Get()->GetMenu(
+                            AZStd::string(EditorIdentifiers::EditMenuIdentifier));
+                        Check(edit && command(actions->GetAction("o3de.action.edit.undo"), 0, edit), "Edit menu undo");
+                        inspect("menu-undo", "Parent");
+                        Check(mirror.CaptureScene() == renamed, "menu undo restores exactly the rename");
+                        WindowsKey(hwnd, VK_DELETE);
+                        Check(!find(leaf) && nodes().size() == 2, "Delete outside text editing removes the selected leaf");
+                        Check(actions->GetAction("o3de.action.edit.undo")->toolTip().contains("Delete"),
+                            "scene undo identifies the removal");
+                        WindowsKey(hwnd, 'S', true);
+                        const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                        Check(!window.IsSceneDirty() && QFile::copy(out.filePath("scene.lbp"), out.filePath("deleted.lbp")),
+                            "archive a deliberate two-node save for comparison");
+                        WindowsKey(hwnd, 'Z', true);
+                        inspect("restore-deleted", "Parent");
+                        Check(window.IsSceneDirty() && mirror.CaptureScene() == renamed,
+                            "undo after saving a deletion restores the same persistent node");
+                        WindowsKey(hwnd, 'S', true);
+                        Check(!window.IsSceneDirty(), "save after the menu undo");
+                        return;
+                    }
                     if (desktop)
                     {
                         Check(clickNode(source), "Windows click selects the Outliner parent");
@@ -3976,7 +4091,8 @@ namespace CrossEngineEditor
         const auto work = qEnvironmentVariable("CEE_TEST_OUTPUT");
         const bool godotTest = (stage == "Godot" || stage == "GodotRead") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=godot")) && args.contains(QStringLiteral("--project=") + work);
-        const bool lubanTest = (stage == "Luban" || stage == "LubanRead" || stage == "Clipboard" || stage == "Benchmark") && !work.isEmpty() &&
+        const bool lubanTest = (stage == "Luban" || stage == "LubanRead" || stage == "Clipboard" ||
+            stage == "Reparent" || stage == "Benchmark") && !work.isEmpty() &&
             args.contains(QStringLiteral("--engine=luban")) && args.contains(QStringLiteral("--project=") + work) &&
             args.contains(QStringLiteral("--scene=scene.lbp"));
         if ((!qEnvironmentVariableIsSet("CEE_RUN_DOCUMENT_TESTS") && stage.isEmpty()) ||
@@ -4050,7 +4166,7 @@ namespace CrossEngineEditor
                     window->ClearSceneDirty();
                     QTimer::singleShot(1500, window->window(), &QWidget::close);
                 }
-                else if (stage == "Luban" || stage == "LubanRead")
+                else if (stage == "Luban" || stage == "LubanRead" || stage == "Reparent")
                 {
                     checks.Luban(*window, stage == "LubanRead");
                     window->ClearSceneDirty();
