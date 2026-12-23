@@ -32,10 +32,10 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，`G:/CrossEngineEditor`，`feature/sandbox-parity`，进入时 `67505d6` 干净，两枚基线标签正常。Qt 6.11.1、VS 18 x64。只读核对 `G:/o3de`、Qt、`I:/luban`。旧 SDK 与引擎版本不同。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 里程碑一 `66d7a5e` 保留。M2-1 已通过。M2-2 已在 CEE 内重建 `7a0562f`，新树 `build/m2-native`。先修正 `Luban.cmake` 对 NVAPI 的固定路径和新版链接依赖，再核对同父排序与场景读回。 |
+| 进行中与下一步 | 里程碑一 `66d7a5e` 保留。M2-1 `97b32f9`、M2-2 通过。M2-3 核对 `.lbp` 的读取及覆盖保护，使用实际工程副本和原生写入样本。新交付树 `build/m2-native` 全量构建中。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | M1 见 [验收报告](Docs/SandboxReview/M1/acceptance.md)。保留 Manual3。M2 见 6.3 和各构建树 `evidence/M2/round1`。原生旧产物、哈希及 M2-1 实测在 `sandbox-native`，新 SDK 构建与后续记录在 `m2-native`。 |
-| Luban 引擎支持 | 尚无已确认需用户补齐的事项。待核实 [LubanRuntime.cpp](Code/Editor/Source/Backends/LubanRuntime.cpp) 的场景格式保护，以及 [LubanBackend.h](Code/Editor/Source/Backends/LubanBackend.h) 未枚举材质类型、`RaycastScene` 返回 false 的原因。仅凭 CEE 适配现状无法断定引擎缺少实现。按 5.2 核实后在本行更新状态，详细复现和复验写入 6.3。 |
+| Luban 引擎支持 | 暂无确认需补齐的引擎能力。`7a0562f` 的 `SetParent` 忽略同父设置，已在 CEE 按原生队列解除再挂回。材质、物理查询与场景格式范围见 6.3 后续核实。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -379,8 +379,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/cee_smoke_portab
 
 ```powershell
 Set-Location -LiteralPath G:/CrossEngineEditor -ErrorAction Stop
-$nativeBuild = 'build/sandbox-native'
-cmake --preset windows-native -B $nativeBuild -DCEE_ENABLE_DOCUMENT_TESTS=ON
+$nativeBuild = 'build/m2-native'
+# 覆盖本机预设的三条旧 SDK 路径。源码副本与配套构建见 6.3 的 M2-2。
+$sdkSource = 'G:/CrossEngineEditor/3rdParty/luban-7a0562f'
+$sdkBuild = 'G:/CrossEngineEditor/build/luban-7a0562f'
+cmake --preset windows-native -B $nativeBuild -DCEE_ENABLE_DOCUMENT_TESTS=ON -DCEE_MSVC_PARALLEL=12 `
+    "-DCEE_LUBAN_ROOT=$sdkSource" "-DCEE_LUBAN_PREBUILT=$sdkBuild" `
+    "-DCEE_LUBAN_DILIGENT_ROOT=$sdkSource/third_party/DiligentEngine/DiligentCore"
 if ($LASTEXITCODE -ne 0) { throw '原生后端配置失败' }
 cmake --build $nativeBuild --config profile --target CrossEngineEditor --parallel 1
 if ($LASTEXITCODE -ne 0) { throw '原生后端构建失败' }
@@ -409,6 +414,16 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**M2-2 SDK 与原生往返通过 · 2026-12-23**　旧 `luban_scene.lib` 日期 11 月 16 日，哈希 `0321A994…`，无足够信息确认其提交。未沿用旧库。只读核对 `I:/luban` 的 `7a0562f38eaaab658f8a765866ca2c47bbbefb6c`、EnTT `85c6bba0`、SDL `c14d5390`、DiligentEngine `184e0dea`、DiligentCore `3a8e287e` 及 Luban 的 `DiligentCore.patch`。在 CEE 的 `3rdParty/luban-7a0562f` 使用同版本本地副本，构建输出 `build/luban-7a0562f`，不在引擎目录配置。初次复制误带的 `3rdParty/luban-7a0562f/build` 残留不参与构建，清理命令被自动审批拦截。紧接 6.2 的路径变量，在 VS 18 x64 开发环境重建 SDK 用下列命令，之后再执行 CEE 配置。原 `windows-native` 私有预设须用 6.2 显式覆盖旧 SDK 三路径，原样使用将触发已验证的混用拒绝。
+
+```powershell
+$env:GIT_CEILING_DIRECTORIES = 'G:\CrossEngineEditor\3rdParty'
+cmake -S $sdkSource -B $sdkBuild -G "Ninja Multi-Config" -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl -DLUBAN_BUILD_TESTS=OFF -DLUBAN_BUILD_APPS=OFF -DLUBAN_BUILD_SAMPLES=OFF -DLUBAN_EDITOR=OFF -DLUBAN_UI=OFF -DLUBAN_UI_RMLUI=OFF -DLUBAN_SCRIPT_LUA=OFF -DLUBAN_SCRIPT_PYTHON=OFF -DLUBAN_AUDIO=OFF -DLUBAN_EFFEKSEER=OFF -DLUBAN_SPINE=OFF -DLUBAN_STEAM=OFF -DDILIGENT_NVAPI_PATH=G:/CrossEngineEditor/3rdParty/nvapi -DDILIGENT_NO_GLSLANG=ON -DDILIGENT_NO_VULKAN=ON -DDILIGENT_NO_OPENGL=ON -DDILIGENT_NO_ARCHIVER=ON -DDILIGENT_NO_DIRECT3D11=ON
+cmake --build $sdkBuild --config RelWithDebInfo --target luban_scene Diligent-GraphicsEngineD3D12-static --parallel 12
+```
+
+`m2-native/evidence/M2/round1` 中 `sdk-{config,build}.log`、`sdk-digests.txt` 记录 Ninja Multi-Config、MSVC 14.52、场景库 `9F6A9B9F…`、头源码和配套库哈希。先复现硬编码 NVAPI 路径失效、SDL 缺 24 个符号，改为从 SDK 缓存核对路径和 Diligent 开关，格式探针与 DLL 共用 SDK 链接声明。`mismatch.log` 确认旧混用被拒。`sdk-windows-runtime.log` 在 `SetChildOrder(root, reversed)` 失败，对照 `engine/scene/src/Scene.cpp:274` 后改为校验全排列再在同一批解除和追加，防止深度超限后访问空实体。`sdk-order-*` 通过原生生成、回放和独立读回。`build/m2-adapter` 先用 97b32f9 的宿主与框架，单独以 MSBuild profile 构建新模块 `EB5E8020…` 和写入探针，`ctest -C profile -R '^(luban_formats|sandbox_luban)$'` 2/2，原件和恢复副本分别读回。该树 `evidence/M2/round1/sdk-ui{,-last}.log` 和 `sdk-boot.log` 记录 `-Documents` 启动矩阵全部通过，默认 34 帧，实际 Luban 0.1.0、Diligent API 256021。完整新树回归由 M2-5 记录。
 
 **M2-1 默认启动通过 · 2026-12-23**　按 6.1、6.2 增量构建 profile。下文日志均相对于相应构建树的 `evidence/M2/round1`。`sandbox-native` 的 `baseline.txt` 和同目录 EXE/DLL 留存原版本。先加脚本断言，旧程序 `cee-luban-1dd70600…/{default,projectScene}.err` 均选 Null，无参数探针因未加载 Luban 失败。仅在编入 Luban 且未指定引擎时默认创建 Luban，保留参数验证和原有显式后端。`Scripts/cee_smoke_luban.ps1 -Bin build/sandbox-native/bin/profile -Documents` 通过，见 `build1.log`、`launch-after.log` 与 `cee-luban-4bd55a4c…`。隔离桌面无参数、仅工程、仅场景、工程加场景、显式 Luban 和兼容参数分别 26、11、28、25、58、44 帧，镜像 1、1、3、3、3、3 节点，一次启停、零违规，场景哈希未改。无工程按 `m_browseProject` 禁止根枚举。两种显式 Null、非法参数、缺场景返回 2 与释放、三节点独立读回、文档测试均通过。`sandbox-null` 增量构建后 CTest `-R '^(session|documents|invalid_paths|sandbox_A1)$'` 4/4，见 `build1.log`、`M2-1.log`。
 

@@ -5,6 +5,7 @@
  */
 
 #include <Backends/LubanRuntime.h>
+#include <luban/Version.h>
 #include <luban/asset/AssetManager.h>
 #include <luban/asset/Storage.h>
 #include <luban/scene/Bake.h>
@@ -207,6 +208,10 @@ namespace CrossEngineEditor
                     return 0;
                 }
                 const Entity e = m_scene->Create("Node", p);
+                if (e == scene::NullEntity)
+                {
+                    return 0; // The SDK enforces hierarchy depth and entity limits.
+                }
                 m_scene->Registry().get<scene::Transform>(e) = Transform(pose);
                 Assign(*m_scene, e, m_lookup);
                 return Handle(e);
@@ -239,6 +244,10 @@ namespace CrossEngineEditor
                 {
                     m_scene->SetParent(e, p);
                     m_scene->Tick(0);
+                    if (m_scene->Parent(e) != p)
+                    {
+                        return;
+                    }
                 }
                 m_scene->Registry().get<scene::Transform>(e) = Transform(pose);
             }
@@ -266,11 +275,13 @@ namespace CrossEngineEditor
                         return false;
                     }
                 }
-                // The SDK detaches and tail-inserts even for the same parent.
-                // Queue only after validating every key. No subtree is recreated.
+                // SetParent(child, currentParent) is a no-op. Detach and append
+                // in the same flush after validating the entire permutation.
                 for (uint64_t key : children)
                 {
-                    m_scene->SetParent(Resolve(key), p);
+                    const Entity child = Resolve(key);
+                    m_scene->SetParent(child, scene::NullEntity);
+                    m_scene->SetParent(child, p);
                 }
                 m_scene->Tick(0);
                 size_t i = 0;
@@ -373,6 +384,9 @@ namespace CrossEngineEditor
                 return nullptr;
             }
             auto lease = std::make_unique<RuntimeLease>();
+            const auto version = luban::Version();
+            std::fprintf(stderr, "CEE Luban SDK %.*s, Diligent API %d.\n",
+                static_cast<int>(version.size()), version.data(), DILIGENT_API_VERSION);
             scene::RegisterComponent<scene::EditorNodeId>();
             return new Runtime(std::move(lease), project, guid);
         }
