@@ -32,7 +32,7 @@ int main()
     using namespace CrossEngineEditor;
     HMODULE library = LoadLibraryW(L"CeeLubanRuntime.dll");
     CHECK(library);
-    auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV2"));
+    auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV3"));
     CHECK(create);
     std::unique_ptr<LubanRuntime> runtime(create(L".", 123));
     CHECK(runtime);

@@ -2,10 +2,12 @@
 #include <Application/EntityMirrorBridge.h>
 #include <BackendAPI/IEngineBackend.h>
 #include <Framework/EngineNodeComponent.h>
+#include <AzToolsFramework/Entity/EditorEntityHelpers.h>
 #include <AzCore/Component/ComponentApplicationBus.h>
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Debug/Trace.h>
 #include <AzCore/std/smart_ptr/make_shared.h>
+#include <QDebug>
 
 namespace CrossEngineEditor
 {
@@ -133,6 +135,7 @@ namespace CrossEngineEditor
     {
         ++m_generation;
         m_pending.reset();
+        m_reorderedParents.clear();
         m_history.Reset();
         m_before.reset();
         m_changed = false;
@@ -211,6 +214,20 @@ namespace CrossEngineEditor
     {
         if (!m_syncing && !m_replaying && m_batch)
         {
+            // SetParent appends in some engines. The Outliner sets the final
+            // insertion point later in this batch, before posting the command.
+            for (auto parent : m_reorderedParents)
+            {
+                if (GetBackend() && Key(parent))
+                {
+                    BeforeEdit("Reorder");
+                    auto& mirror = GetBackend()->GetEntityMirror();
+                    const auto result = mirror.OnEditorChildOrderChanged(parent, AzToolsFramework::GetEntityChildOrder(parent));
+                    AZ_Warning("CrossEngineEditor", result != EditResult::Rejected, "Native child order rejected.");
+                    m_changed |= result == EditResult::Changed;
+                }
+            }
+            m_reorderedParents.clear();
             m_batch = false;
             FinishEdit();
         }
@@ -273,6 +290,7 @@ namespace CrossEngineEditor
                 return;
             }
             m_history.Post(aznew SceneCommand(*this, AZStd::move(*before), AZStd::move(after)));
+            qInfo("Scene command [%s] mirrors=%zu dirty=%d", m_label.c_str(), m_entities.size(), m_unsaved || !m_history.IsClean());
         }
         else
         {

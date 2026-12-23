@@ -143,7 +143,7 @@ int wmain(int argc, wchar_t** argv)
         (benchmark || ((argc == 2 || argc == 3) && argv[1][0] != L'-')));
     HMODULE library = LoadLibraryW(L"CeeLubanRuntime.dll");
     CHECK(library);
-    auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV2"));
+    auto create = reinterpret_cast<CreateLubanRuntime>(GetProcAddress(library, "CreateCeeLubanV3"));
     CHECK(create);
     std::unique_ptr<LubanRuntime> runtime(create(L".", 42));
     CHECK(runtime && runtime->Nodes().size() == 1);
@@ -202,6 +202,16 @@ int wmain(int argc, wchar_t** argv)
     CHECK(std::strcmp(restored[1].m_name, "Parent") == 0 && std::strcmp(restored[2].m_name, "Parent") == 0);
     const auto rebaked = runtime->Bake();
     CHECK(rebaked.size() == intact.size() && std::memcmp(rebaked.data(), intact.data(), intact.size()) == 0);
+    const uint64_t duplicate[]{ sibling, sibling }, wrongParent[]{ leaf, child }, reversed[]{ sibling, child };
+    CHECK(!runtime->SetChildOrder(root, duplicate) && !runtime->SetChildOrder(root, wrongParent));
+    CHECK(!runtime->SetChildOrder(root, std::span(reversed).first(1)));
+    CHECK(runtime->Nodes()[1].m_id == child);
+    CHECK(runtime->SetChildOrder(root, reversed));
+    const auto reordered = runtime->Bake();
+    CHECK(!reordered.empty() && runtime->Load(reordered));
+    const auto ordered = runtime->Nodes();
+    CHECK(ordered.size() == 4 && ordered[1].m_id == sibling && ordered[2].m_id == child);
+    CHECK(ordered[3].m_id == leaf && ordered[3].m_parent == child);
     CHECK(runtime->Load(afterDelete) && runtime->Nodes().size() == 2 && runtime->Nodes()[1].m_id == sibling);
     CHECK(runtime->Load(original));
     const auto roundTrip = runtime->Bake();

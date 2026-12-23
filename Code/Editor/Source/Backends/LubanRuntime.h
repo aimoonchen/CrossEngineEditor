@@ -45,6 +45,7 @@ namespace CrossEngineEditor
         virtual void Destroy(uint64_t id) = 0;
         virtual void SetPose(uint64_t id, uint64_t parent, const LubanPose& local) = 0;
         virtual void SetProperties(uint64_t id, const char* name, bool disabled) = 0;
+        virtual bool SetChildOrder(uint64_t parent, std::span<const uint64_t> children) = 0;
     };
     using CreateLubanRuntime = LubanRuntime* (*)(const wchar_t* project, uint64_t guid);
 }

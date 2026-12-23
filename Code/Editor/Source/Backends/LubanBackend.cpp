@@ -101,7 +101,7 @@ namespace CrossEngineEditor
             return std::unexpected(BackendError::InvalidProject);
         }
         state.m_library.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/CeeLubanRuntime.dll"));
-        auto create = reinterpret_cast<CreateLubanRuntime>(state.m_library.resolve("CreateCeeLubanV2"));
+        auto create = reinterpret_cast<CreateLubanRuntime>(state.m_library.resolve("CreateCeeLubanV3"));
         if (!create)
         {
             qCritical("Luban runtime unavailable: %s", qPrintable(state.m_library.errorString()));
@@ -371,6 +371,40 @@ namespace CrossEngineEditor
             return EditResult::Rejected;
         }
         return EditResult::Rejected;
+    }
+
+    EditResult LubanBackend::OnEditorChildOrderChanged(AZ::EntityId parent, const AZStd::vector<AZ::EntityId>& children)
+    {
+        const auto key = m_state->Handle(parent);
+        if (!key)
+        {
+            return EditResult::Rejected;
+        }
+        AZStd::vector<uint64_t> current;
+        for (const auto& node : m_state->m_runtime->Nodes())
+        {
+            if (node.m_parent == key)
+            {
+                current.push_back(node.m_id);
+            }
+        }
+        AZStd::vector<uint64_t> requested;
+        for (const auto id : children)
+        {
+            requested.push_back(m_state->Handle(id));
+        }
+        if (current == requested)
+        {
+            return EditResult::Unchanged;
+        }
+        if (!m_state->m_runtime->SetChildOrder(key, { requested.data(), requested.size() }))
+        {
+            return EditResult::Rejected;
+        }
+        // The cached intake order can no longer validate transform-only replay.
+        m_state->m_order.clear();
+        qInfo("Luban child order parent=%llu count=%zu", key, requested.size());
+        return EditResult::Changed;
     }
 
     EditResult LubanBackend::OnEditorPropertyChanged(AZ::EntityId id)

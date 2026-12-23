@@ -190,7 +190,13 @@ class Batch:
         require(owner(hwnd)[0] == self.pid, "Wrong target window")
         self.check()
         print(f"{time.monotonic() - self.start:.3f} {operation} {a} {b} {c} {d}", flush=True)
-        if operation == "key":
+        if operation in ("undo-burst", "redo-burst"):
+            require(1 <= a <= 3 and not any((b, c, d)), "Unexpected history burst")
+            modifiers = [17, 16] if operation == "redo-burst" else [17]
+            self.send(*(key(code) for code in modifiers),
+                      *([key(90), key(90, True)] * a),
+                      *(key(code, True) for code in reversed(modifiers)))
+        elif operation == "key":
             # Never send clipboard shortcuts on the interactive window station.
             require((b and a in map(ord, "ADSYZ")) or
                     (not b and (a in (13, 27, 32, 40, 46, 113, 189, 190)
@@ -199,7 +205,7 @@ class Batch:
             self.send(*(([key(modifier)] if modifier else []) + [key(a), key(a, True)] +
                         ([key(modifier, True)] if modifier else [])))
         else:
-            if operation in ("click", "drag") and (a, b) == self.last_click:
+            if operation in ("click", "drag", "drag-undo", "drag-release") and (a, b) == self.last_click:
                 # Distinct actions like Save followed by Retry must not be
                 # recognized as a double-click. The same applies when starting
                 # a drag at the position of a just-selected Outliner item.
@@ -225,14 +231,14 @@ class Batch:
                         "Pointer moved during the click")
                 self.last_click = a, b
                 self.last_click_time = time.monotonic()
-            elif operation in ("down", "drag", "undock", "dock", "caption"):
+            elif operation in ("down", "drag", "drag-undo", "drag-release", "undock", "dock", "caption"):
                 require(not self.pressed, "Nested button press")
                 middle = operation == "down" and c
                 self.send(mouse(32 if middle else 2))
                 self.pressed = 64 if middle else 4
                 if operation != "down":
                     time.sleep(.12)
-                    docking = operation != "drag"
+                    docking = operation not in ("drag", "drag-undo", "drag-release")
                     if operation == "undock":
                         self.move(a, b + 48)
                         time.sleep(.15)
@@ -248,7 +254,10 @@ class Batch:
                             print("Moving", i, bounds.left, bounds.top, bounds.right, bounds.bottom, flush=True)
                     if docking:
                         time.sleep(.25)
-                    self.send(mouse(4))
+                    if operation == "drag-undo":
+                        self.send(mouse(4), key(17), key(90), key(90, True), key(17, True))
+                    else:
+                        self.send(mouse(4))
                     self.pressed = 0
             elif operation == "up":
                 require(self.pressed == (64 if c else 4), "Unmatched release")
@@ -256,7 +265,8 @@ class Batch:
                 self.pressed = 0
             else:
                 require(operation == "move", "Unexpected mouse operation")
-        time.sleep(.035)
+        if operation != "drag-release":
+            time.sleep(.035)
 
     def close(self):
         try:

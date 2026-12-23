@@ -22,6 +22,7 @@
 #include <atomic>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace luban::scene
 {
@@ -242,6 +243,47 @@ namespace CrossEngineEditor
                 m_scene->Registry().get<scene::Transform>(e) = Transform(pose);
             }
 
+            bool SetChildOrder(uint64_t parent, std::span<const uint64_t> children) override
+            {
+                const Entity p = Resolve(parent);
+                if (!m_scene->Alive(p))
+                {
+                    return false;
+                }
+                std::unordered_set<uint64_t> remaining;
+                for (Entity child : m_scene->Children(p))
+                {
+                    remaining.insert(Handle(child));
+                }
+                if (remaining.size() != children.size())
+                {
+                    return false;
+                }
+                for (uint64_t key : children)
+                {
+                    if (!remaining.erase(key))
+                    {
+                        return false;
+                    }
+                }
+                // The SDK detaches and tail-inserts even for the same parent.
+                // Queue only after validating every key. No subtree is recreated.
+                for (uint64_t key : children)
+                {
+                    m_scene->SetParent(Resolve(key), p);
+                }
+                m_scene->Tick(0);
+                size_t i = 0;
+                for (Entity child : m_scene->Children(p))
+                {
+                    if (i >= children.size() || Handle(child) != children[i++])
+                    {
+                        return false;
+                    }
+                }
+                return i == children.size();
+            }
+
             void SetProperties(uint64_t id, const char* name, bool disabled) override
             {
                 const Entity e = Resolve(id);
@@ -314,7 +356,7 @@ namespace CrossEngineEditor
         };
     }
 
-    extern "C" __declspec(dllexport) LubanRuntime* CreateCeeLubanV2(const wchar_t* project, uint64_t guid)
+    extern "C" __declspec(dllexport) LubanRuntime* CreateCeeLubanV3(const wchar_t* project, uint64_t guid)
     {
         // Fail before publishing an apparently usable backend with a blank viewport.
         auto* factory = Diligent::GetEngineFactoryD3D12();

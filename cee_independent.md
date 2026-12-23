@@ -28,12 +28,12 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 
 | 记录项 | 当前状态（下次执行时原位更新） |
 | --- | --- |
-| 最近核对 | 2026-12-23，仓库 G:/CrossEngineEditor，main 与 baseline-independent 均为 b7c2447，实施分支 feature/sandbox-parity 从干净的 247c160 续做。忽略规则、Qt 6.11.1、VS 18 和两套增量缓存已核对，原生程序哈希与 round3 一致。 |
+| 最近核对 | 2026-12-23，G:/CrossEngineEditor，feature/sandbox-parity 从干净的 f0649dd 续做。main 与 baseline-independent 均为 b7c2447。已核对忽略项、Qt 6.11.1、VS 18 x64、两套缓存和后端开关。G:/o3de 8b6d1afa 保持只读。Luban SDK 为 cd2ed21，核对 I:/luban 对应提交的 Scene.cpp 和 Bake.cpp。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，截至 324e8cb，F8 Null 13/13、原生 19/19，依赖、只读搬迁复测和三后端冒烟通过。F6 实机双屏通过，未执行已取消的物理断屏。F3 有效换父、无效拖放及显式删除分开验证，Manual3 两节点异常缺少当次命令证据。A7、B4 未通过，未建标签，未推送。优先核对新增结构操作和回放日志，不重复要求人工测试。 |
+| 进行中与下一步 | 2026-12-23，F3 当前版本通过，历史 Manual3 未归因。复用 F5、F6、B1、F7 和 F1 的已验结果。下一步按 0.4 复核 F2 资产、样式及恢复，再执行 F4、F8。A7、B4 待评，未建标签，未推送。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
-| 验证证据与阻塞 | 两套构建树 evidence/M1/round4，保留 round2 和 round3。命令与结果见 6.3 及验收报告。用 git log --oneline 247c160..HEAD 查本轮提交。 |
+| 验证证据与阻塞 | 两套构建树 evidence/M1/round5，保留 round2–4 和人工副本。命令和结果见 6.3 与验收报告。用 git log --oneline f0649dd..HEAD 查本轮提交。 |
 
 ### 0.2 首次实施先保存现状
 
@@ -373,6 +373,12 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F3 当前版本复验**　2026-12-23。修正未选中行换父遗漏、Luban 同级排序和 QAction 重复派发。Luban 运行时工厂随接口升至 V3。profile 构建后 Null F3-check 4/4，原生 7/7，含非交互窗口站剪贴板剪切保存和撤销重存独立读回。SystemInput.py --stage Reparent --fixture build/sandbox-native/evidence/M1/round3/Manual/Luban --switch-desktop，见 round5/F3-delivery。F3-check 同批释放与 Ctrl+Z 的撤销断言失败，复验该批没有 Ctrl+Z 到达编辑器的 Windows 过滤器和 Qt，单独记录仅换父。另测拖放返回立即发键，两层都收到且只撤销一次。有效和无效拖放、焦点、连按、两种删除与恢复通过，原生独立核对 deleted、moved、scene 为 F06C2D3F…、9CF21E31…、07A5B4C9…。人工副本仍未归因。详见[验收记录](Docs/SandboxReview/M1/acceptance.md)。
+
+**F3 复现与失败记录**　2026-12-23。原生 round5/F3-native 使用新运行时对独立副本重读，原始文件 91AC0CA4…、Manual 07A5B4C9…、Manual3 F06C2D3F… 分别 3、3、2 个节点。历史触发命令未知。F3-before 用原版产品逻辑，选 Parent 后直接拖其未选中的 Node（已改名 Manual）到 Scene，投放 1 次，界面已换父，原生和历史断言失败，Ctrl+Z 撤销 Rename。Outliner 允许拖非选中行，SetParent 在重选前发送属性通知，原桥只订阅选中行。另在 Null F3-actions-before 验出同一动作在控件与上下文中重复派发，显式 Qt ShortcutOverride 与会生成覆盖事件的 KeyPress 合计 4 次，另有一次 Shortcut 检查失败。Qt 6.11.1 的 QShortcutEvent 直接继承 QEvent，原有强转读取 QKeyEvent 的重复标志无效。
+
+原生 F3-order 指针偏移中止。F3-order-b 临时尝试以 OpenClipboard(NULL) 锁定交互窗口站再发 Ctrl+X，实际发生一次 Cut，剪贴板序号改变，测试失败并自动回切。原有剪贴板内容可能被替换。已告知用户，撤掉该路径。后续只在非交互窗口站进行剪贴板测试。两次失败均保留，均未计通过。
 
 **F8 完整回归与本轮结论**　2026-12-23。feature/sandbox-parity 自 247c160 续做，F6 5de90dd，F2 a096101、4206400、42f4acd、eb470fd，F3 127307b、b07c65c，F4 324e8cb。两套构建树 evidence/M1/round4 执行 6.1 和 6.2，VS 18 x64、windows 与 windows-native、profile、CEE_REQUIRE_CLIPBOARD=1、CEE_REUSE_CLIPBOARD_FIXTURE=1。Null 13/13、原生 19/19，零跳过、零失败，check_no_atom 两套通过。原生 F8-last.log 核对编辑器退出后独立读取一致的 CEE 子树。只读搬迁测试两套部署中的 Null 宿主，原生部署首轮 A3 超时未完成，保留 F8-portable-first*，未改时限及断言重新执行完整脚本，两套均通过。F8-digests.txt 中 Luban 原件和恢复副本 CA63C359D192… 相同，StandardMaterial3D 为 541EDA50EEBA…，两份 512 × 512 原生预览均为 138497E75408…。Luban、Godot、Filament 冒烟分别 45、59、511 帧，各一次启动退出，0 违规。已核对[验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)及[四档对照](Docs/SandboxReview/M1/comparison.md)的本地链接。生效的实机范围按 0.4，后文相同项为历史记录。实际 Luban 副本 Manual3 的键缺失尚无触发操作证据，未将自动复验等同于已查明该异常。A7 与 B4 均未通过，不建里程碑标签，不推送。
 

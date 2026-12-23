@@ -41,6 +41,7 @@ namespace CrossEngineEditor
         void FinishSync() override;
         void EnumerateObjectTypes(AZStd::vector<ObjectTypeInfo>& out) override;
         EditResult OnEditorTransformChanged(AZ::EntityId id, const AZ::Transform& world) override;
+        EditResult OnEditorChildOrderChanged(AZ::EntityId parent, const AZStd::vector<AZ::EntityId>& children) override;
         EditResult OnEditorPropertyChanged(AZ::EntityId id) override;
         CreateResult CreateObject(const ObjectSpec& spec) override;
         EditResult DestroyObject(AZ::EntityId id) override;

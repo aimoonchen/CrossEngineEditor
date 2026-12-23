@@ -51,7 +51,7 @@ namespace AzToolsFramework
 
                     // Check if the widget has any actions that could accept the shortcut event
                     auto keyEvent = static_cast<QKeyEvent*>(event);
-                    if (widgetWatcher->TriggerActiveActionsForWidget(watchedWidget, keyEvent))
+                    if (!keyEvent->isAutoRepeat() && widgetWatcher->TriggerActiveActionsForWidget(watchedWidget, keyEvent))
                     {
                         // We need to accept the event in addition to return true on this event filter to ensure the event doesn't get propagated
                         // to any parent widgets. Signal the application eventFilter to eat the KeyPress that will be spawned by accepting the event.
@@ -119,24 +119,14 @@ namespace AzToolsFramework
         }
         case QEvent::Shortcut:
         {
-            // QActions default "autoRepeat" to true, which is not an ideal user experience.
-            // We globally disable that behavior here - in the unlikely event a shortcut needs to
-            // replicate it, its owner can instead implement a keyEvent handler
-            if (static_cast<QKeyEvent*>(event)->isAutoRepeat())
+            // QShortcutEvent is not a QKeyEvent. Qt's shortcut map already
+            // applied the action's autoRepeat policy before dispatch.
+            const auto* shortcutEvent = static_cast<QShortcutEvent*>(event);
+            if (auto* widget = qobject_cast<QWidget*>(watched);
+                widget && TriggerActiveActionsWithShortcut(m_editorActionContext->GetActions(), widget->actions(), shortcutEvent->key()))
             {
                 event->accept();
                 return true;
-            }
-
-            if (auto shortcutEvent = static_cast<QShortcutEvent*>(event))
-            {
-                QWidget* watchedWidget = qobject_cast<QWidget*>(watched);
-
-                if (TriggerActiveActionsWithShortcut(
-                        m_editorActionContext->GetActions(), watchedWidget->actions(), shortcutEvent->key()))
-                {
-                    return true;
-                }
             }
             break;
         }
@@ -158,7 +148,9 @@ namespace AzToolsFramework
         {
             for (QAction* action : actions)
             {
-                if (action->isEnabled() && action->shortcut() == shortcutKeySequence)
+                // One shared QAction can belong to both lists. Distinct
+                // context actions keep their original dispatch order.
+                if (action->isEnabled() && action->shortcut() == shortcutKeySequence && !matchingActions.contains(action))
                 {
                     matchingActions.append(action);
                 }

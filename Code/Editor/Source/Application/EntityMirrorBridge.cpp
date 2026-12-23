@@ -41,6 +41,7 @@ namespace CrossEngineEditor
     {
         AZ::EntitySystemBus::Handler::BusConnect();
         AzToolsFramework::EditorTransformChangeNotificationBus::Handler::BusConnect();
+        AzToolsFramework::EditorEntityInfoNotificationBus::Handler::BusConnect();
         AzToolsFramework::ToolsApplicationNotificationBus::Handler::BusConnect();
     }
 
@@ -49,6 +50,7 @@ namespace CrossEngineEditor
         ReleaseMirrorIds(m_entities);
         AzToolsFramework::PropertyEditorEntityChangeNotificationBus::MultiHandler::BusDisconnect();
         AzToolsFramework::ToolsApplicationNotificationBus::Handler::BusDisconnect();
+        AzToolsFramework::EditorEntityInfoNotificationBus::Handler::BusDisconnect();
         AzToolsFramework::EditorTransformChangeNotificationBus::Handler::BusDisconnect();
         AZ::EntitySystemBus::Handler::BusDisconnect();
     }
@@ -402,6 +404,34 @@ namespace CrossEngineEditor
         spec.m_assetPath = assetPath;
         const auto result = Create(AZStd::move(spec));
         AZ_Warning("CrossEngineEditor", result.m_status == CreateStatus::Created, "%s", result.m_error.c_str());
+    }
+
+    void EntityMirrorBridge::EntityParentChanged(AZ::EntityId id, AZ::EntityId parent, AZ::EntityId)
+    {
+        // Outliner drags do not select the dragged rows until after SetParent.
+        // The inspector property bus only observes the previous selection.
+        if (m_syncing || m_replaying || m_pending || !Key(id))
+        {
+            return;
+        }
+        if (m_batch && Key(parent))
+        {
+            m_reorderedParents.insert(parent);
+        }
+        if (!AzToolsFramework::PropertyEditorEntityChangeNotificationBus::MultiHandler::BusIsConnectedId(id))
+        {
+            OnEntityTransformChanged({ id });
+        }
+    }
+
+    void EntityMirrorBridge::OnEntityInfoUpdatedOrderEnd(AZ::EntityId parent, AZ::EntityId, AZ::u64)
+    {
+        if (m_batch && !m_syncing && !m_replaying && !m_pending && Key(parent))
+        {
+            // A same-parent drop can reorder siblings without any transform event.
+            BeforeEdit("Reorder");
+            m_reorderedParents.insert(parent);
+        }
     }
 
     void EntityMirrorBridge::OnEntityTransformChanged(const AzToolsFramework::EntityIdList& entityIds)

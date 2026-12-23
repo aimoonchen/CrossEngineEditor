@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QSaveFile>
+#include <QAbstractNativeEventFilter>
 
 namespace CrossEngineEditor::SystemInput
 {
@@ -57,7 +58,46 @@ namespace CrossEngineEditor::SystemInput
         return position;
     }
 
-    enum class DropOutcome { Delivered, Rejected };
+    enum class DropOutcome { Delivered, Rejected, SimultaneousUndo, ImmediateUndo };
+
+    // Observe only this editor's message loop. A SendInput batch can be
+    // dequeued by the modal DoDragDrop loop before Qt resumes dispatching.
+    struct UndoDelivery final : QObject, QAbstractNativeEventFilter
+    {
+        UndoDelivery()
+        {
+            qApp->installEventFilter(this);
+            qApp->installNativeEventFilter(this);
+        }
+        ~UndoDelivery() override
+        {
+            qApp->removeNativeEventFilter(this);
+            qApp->removeEventFilter(this);
+        }
+        bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
+        {
+            const auto* msg = static_cast<const MSG*>(message);
+            if (msg->message == WM_KEYDOWN && (msg->wParam == VK_CONTROL || msg->wParam == 'Z'))
+            {
+                qInfo("Drag WM_KEYDOWN vk=%u ctrl=%d", unsigned(msg->wParam), GetKeyState(VK_CONTROL) < 0);
+                if (msg->wParam == 'Z' && GetKeyState(VK_CONTROL) < 0) { nativeUndo = true; }
+            }
+            return false;
+        }
+        bool eventFilter(QObject*, QEvent* event) override
+        {
+            if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+            {
+                const auto* key = static_cast<QKeyEvent*>(event);
+                if (key->key() == Qt::Key_Z && key->modifiers().testFlag(Qt::ControlModifier))
+                {
+                    qtUndo = true;
+                }
+            }
+            return false;
+        }
+        bool nativeUndo{}, qtUndo{};
+    };
 
     inline bool Drag(QTreeView& tree, const QModelIndex& from, const QModelIndex& to,
         DropOutcome expected = DropOutcome::Delivered)
@@ -85,9 +125,14 @@ namespace CrossEngineEditor::SystemInput
             int enters{}, moves{}, drops{};
         } observer;
         viewport->installEventFilter(&observer);
-        Request(hwnd, "drag", a.x, a.y, b.x, b.y);
+        Request(hwnd, expected == DropOutcome::SimultaneousUndo ? "drag-undo" :
+            expected == DropOutcome::ImmediateUndo ? "drag-release" : "drag", a.x, a.y, b.x, b.y);
+        if (expected == DropOutcome::ImmediateUndo)
+        {
+            Request(hwnd, "key", 'Z', 1);
+        }
         qInfo("System Outliner drag enters=%d moves=%d drops=%d", observer.enters, observer.moves, observer.drops);
         return observer.enters && observer.moves &&
-            observer.drops == (expected == DropOutcome::Delivered ? 1 : 0);
+            observer.drops == (expected == DropOutcome::Rejected ? 0 : 1);
     }
 }

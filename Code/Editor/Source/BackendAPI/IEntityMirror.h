@@ -86,6 +86,13 @@ namespace CrossEngineEditor
         //! Editor -> engine: a manipulator moved a mirrored entity.
         virtual EditResult OnEditorTransformChanged(AZ::EntityId entityId, const AZ::Transform& worldTm) = 0;
 
+        //! Final sibling order after all parent changes in one editor batch.
+        //! Backends with ordered native children must validate the complete permutation.
+        virtual EditResult OnEditorChildOrderChanged(AZ::EntityId, const AZStd::vector<AZ::EntityId>&)
+        {
+            return EditResult::Unchanged;
+        }
+
         //! Editor -> engine: a reflected property changed in the inspector. The change bus only
         //! identifies the component, not the individual value, so the backend re-reads the
         //! EngineNodeComponent's PropertyBag and pushes it to the engine (rbfx SetAttribute /

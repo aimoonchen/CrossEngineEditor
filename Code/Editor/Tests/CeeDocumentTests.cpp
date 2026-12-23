@@ -1758,6 +1758,25 @@ namespace CrossEngineEditor
                 QKeyEvent press(QEvent::KeyPress, Qt::Key_F8, shortcut.modifiers());
                 QApplication::sendEvent(&window, &press);
                 Check(shortcut.isAccepted() && events.factories == 4 && window.IsPanelOpen(ProbePane), "pane hotkey opens once");
+                if (open)
+                {
+                    // An extension can expose a context action on its widget too.
+                    // Count the actual signal, since reopening the same pane is idempotent.
+                    window.addAction(open);
+                    int triggered = 0;
+                    const auto connection = QObject::connect(open, &QAction::triggered, [&triggered] { ++triggered; });
+                    // QApplication generates ShortcutOverride for this press.
+                    QKeyEvent sharedPress(QEvent::KeyPress, Qt::Key_F8, shortcut.modifiers());
+                    QApplication::sendEvent(&window, &sharedPress);
+                    qInfo("Shared context/widget action triggers=%d repeat=%d", triggered, open->autoRepeat());
+                    Check(triggered == 1 && !open->autoRepeat(), "one shortcut per shared action");
+                    triggered = 0;
+                    QShortcutEvent activated(open->shortcut());
+                    QApplication::sendEvent(&window, &activated);
+                    Check(triggered == 1, "shortcut event uses its own key sequence once");
+                    QObject::disconnect(connection);
+                    window.removeAction(open);
+                }
                 UnregisterViewPane(ProbePane);
                 Check(open && toggle && !open->isEnabled() && !toggle->isEnabled() && open->shortcut().isEmpty() &&
                     !tools->actions().contains(open) && !view->actions().contains(toggle) && toolbar && !toolbar->actions().contains(open),
@@ -2937,6 +2956,26 @@ namespace CrossEngineEditor
                 shortcut("o3de.action.edit.undo", Qt::Key_Z);
                 Check(native.CaptureScene() == before && !window.IsSceneDirty() && !window.CanEditHistory(false),
                     "one undo for paste reaches clean document");
+                if (failures || !QGuiApplication::clipboard()->ownsClipboard() || !key ||
+                    bridge.Key(bridge.FirstSelectedMirrorId()) != key)
+                {
+                    Check(false, "original leaf selected and private clipboard still owned before branching");
+                    return;
+                }
+                shortcut("cee.action.entity.cut", Qt::Key_X);
+                Check(!bridge.Resolve(*key).IsValid() && !bridge.FirstSelectedMirrorId().IsValid() &&
+                    window.IsSceneDirty() && !bridge.CanReplay(true) && QString::fromUtf8(bridge.ReplayName(false)) == "Cut",
+                    "cut the original leaf and replace the paste branch");
+                const QDir out(qEnvironmentVariable("CEE_TEST_OUTPUT"));
+                shortcut("o3de.action.file.save", Qt::Key_S);
+                Check(!window.IsSceneDirty() && QFile::copy(out.filePath("scene.lbp"), out.filePath("cut.lbp")),
+                    "archive the saved cut");
+                shortcut("o3de.action.edit.undo", Qt::Key_Z);
+                Check(window.IsSceneDirty() && !bridge.CanReplay(false) && bridge.CanReplay(true) &&
+                    bridge.Key(bridge.FirstSelectedMirrorId()) == key && native.CaptureScene() == before,
+                    "undo the saved cut restores the exact original and its selection");
+                shortcut("o3de.action.file.save", Qt::Key_S);
+                Check(!window.IsSceneDirty() && native.CaptureScene() == before, "resave the restored original");
             }
 
             void Luban(EditorMainWindow& window, bool readBack)
@@ -3228,6 +3267,112 @@ namespace CrossEngineEditor
                             nodes().size() == 3 && window.IsSceneDirty(), "after a rejected drag Ctrl+Z only undoes the rename");
                         Check(command(actions->GetAction("o3de.action.edit.redo")), "redo the rename");
                         Check(!window.IsSceneDirty() && mirror.CaptureScene() == renamed, "return to saved three-node state");
+
+                        // Outliner supports dragging an unselected row. The previous
+                        // selection belongs to the before-state of the command.
+                        const auto rootKey = bridge.Key(parent(bridge.Resolve(sourceKey)));
+                        if (!rootKey || !clickNode(bridge.Resolve(sourceKey)) ||
+                            !SystemInput::Drag(*tree, row(bridge.Resolve(leaf)), row(bridge.Resolve(*rootKey))))
+                        {
+                            Check(false, "drag the unselected leaf away from the selected parent");
+                            return;
+                        }
+                        inspect("unselected-drop", "Scene");
+                        Check(mirror.CaptureScene() == moved && window.IsSceneDirty() && !bridge.CanReplay(true) &&
+                            actions->GetAction("o3de.action.edit.undo")->toolTip().contains("Reparent"),
+                            "unselected row reparent writes Luban and branches exactly once");
+                        WindowsKey(hwnd, 'Z', true);
+                        Check(bridge.Key(selected()) == sourceKey && !window.IsSceneDirty() &&
+                            bridge.Key(parent(bridge.Resolve(leaf))) == sourceKey && mirror.CaptureScene() == renamed,
+                            "undo unselected drop restores Parent selection and saved hierarchy");
+                        if (failures)
+                        {
+                            return;
+                        }
+                        auto* undoAction = actions->GetAction("o3de.action.edit.undo");
+                        auto* redoAction = actions->GetAction("o3de.action.edit.redo");
+                        const auto state = [&](const char* step, const IEntityMirror::Snapshot& expectedScene,
+                            AZ::u64 owner, AZ::u64 selection, const char* label, bool dirty, const char* undo, const char* redo)
+                        {
+                            QApplication::processEvents();
+                            const auto id = bridge.Resolve(leaf);
+                            const auto index = row(id);
+                            const auto selectedIndex = row(selected());
+                            const auto parentKey = bridge.Key(parent(id)).value_or(0);
+                            const auto selectedKey = bridge.Key(selected()).value_or(0);
+                            qInfo("History %s nodes=%zu leaf=%llu name=%s parent=%llu selection=%llu undo=[%s] redo=[%s] dirty=%d",
+                                step, nodes().size(), leaf, qPrintable(index.data().toString()), parentKey, selectedKey,
+                                bridge.ReplayName(false), bridge.ReplayName(true), window.IsSceneDirty());
+                            Check(nodes().size() == 3 && id.IsValid() && index.data().toString() == label &&
+                                parentKey == owner && index.parent() == row(bridge.Resolve(owner)) &&
+                                selectedKey == selection && selectedIndex.isValid() && tree->selectionModel()->isSelected(selectedIndex) &&
+                                bridge.CanReplay(false) == bool(*undo) && bridge.CanReplay(true) == bool(*redo) &&
+                                QString::fromUtf8(bridge.ReplayName(false)).startsWith(undo) &&
+                                QString::fromUtf8(bridge.ReplayName(true)).startsWith(redo) &&
+                                window.IsSceneDirty() == dirty && mirror.CaptureScene() == expectedScene, step);
+                        };
+                        const auto burst = [&](bool redo, int presses, int expectedCount)
+                        {
+                            int count = 0;
+                            auto listener = QObject::connect(redo ? redoAction : undoAction, &QAction::triggered, [&count] { ++count; });
+                            SystemInput::Request(hwnd, redo ? "redo-burst" : "undo-burst", presses, 0);
+                            QObject::disconnect(listener);
+                            qInfo("History burst redo=%d presses=%d commands=%d", redo, presses, count);
+                            Check(count == expectedCount, "history shortcut count bounded by available commands");
+                        };
+                        state("unselected-undo", renamed, sourceKey, sourceKey, "Manual", false, "Rename", "Reparent");
+                        burst(true, 2, 1);
+                        state("redo-end", moved, *rootKey, leaf, "Manual", true, "Reparent", "");
+                        WindowsKey(hwnd, 'S', true);
+                        Check(!window.IsSceneDirty() && QFile::copy(out.filePath("scene.lbp"), out.filePath("moved.lbp")),
+                            "archive the moved node with native sibling order");
+                        burst(false, 3, 2);
+                        state("undo-start", original, sourceKey, leaf, "Node", true, "", "Rename");
+                        burst(true, 2, 2);
+                        state("redo-saved", moved, *rootKey, leaf, "Manual", false, "Reparent", "");
+                        burst(false, 1, 1);
+                        state("undo-moved", renamed, sourceKey, sourceKey, "Manual", true, "Rename", "Reparent");
+                        WindowsKey(hwnd, 'S', true);
+                        auto* search = window.GetPaneRegistry().Dock("OutlinerDock")->findChild<QLineEdit*>("textSearch");
+                        if (!search || !ClickOnDesktop(search, search->rect().center()) || !search->hasFocus())
+                        {
+                            Check(false, "focus the Outliner search field");
+                            return;
+                        }
+                        WindowsKey(hwnd, 'M');
+                        WindowsKey(hwnd, 'Z', true);
+                        Check(search->text().isEmpty() && search->hasFocus() && !actions->GetAction("cee.action.entity.delete")->isEnabled(),
+                            "search consumes local undo and blocks scene deletion");
+                        Check(clickNode(bridge.Resolve(leaf)), "return focus to the original leaf");
+                        state("after-search", renamed, sourceKey, leaf, "Manual", false, "Rename", "Reparent");
+                        {
+                            SystemInput::UndoDelivery delivery;
+                            Check(SystemInput::Drag(*tree, row(bridge.Resolve(leaf)), row(bridge.Resolve(*rootKey)),
+                                SystemInput::DropOutcome::SimultaneousUndo), "mouse release and Ctrl+Z in one SendInput batch");
+                            qInfo("Simultaneous Ctrl+Z native=%d Qt=%d", delivery.nativeUndo, delivery.qtUndo);
+                            if (!delivery.nativeUndo && !delivery.qtUndo)
+                            {
+                                state("release-only", moved, *rootKey, leaf, "Manual", true, "Reparent", "");
+                                burst(false, 1, 1);
+                            }
+                            state("simultaneous-end", renamed, sourceKey, leaf, "Manual", false, "Rename", "Reparent");
+                        }
+                        SystemInput::UndoDelivery delivery;
+                        Check(SystemInput::Drag(*tree, row(bridge.Resolve(leaf)), row(bridge.Resolve(*rootKey)),
+                            SystemInput::DropOutcome::ImmediateUndo) && delivery.nativeUndo && delivery.qtUndo,
+                            "Ctrl+Z delivered immediately after drop returns");
+                        state("immediate-undo", renamed, sourceKey, leaf, "Manual", false, "Rename", "Reparent");
+                        burst(true, 1, 1);
+                        state("immediate-redo", moved, *rootKey, leaf, "Manual", true, "Reparent", "");
+                        Check(clickNode(bridge.Resolve(sourceKey)), "select former parent after moving its child");
+                        WindowsKey(hwnd, VK_DELETE);
+                        Check(nodes().size() == 2 && !bridge.Resolve(sourceKey).IsValid() && bridge.Resolve(leaf).IsValid() &&
+                            bridge.Key(parent(bridge.Resolve(leaf))) == rootKey && !selected().IsValid() &&
+                            window.IsSceneDirty() && !bridge.CanReplay(true), "deleting the old parent keeps the moved leaf");
+                        burst(false, 1, 1);
+                        state("restore-parent", moved, *rootKey, sourceKey, "Manual", true, "Reparent", "Delete");
+                        burst(false, 1, 1);
+                        state("finish", renamed, sourceKey, leaf, "Manual", false, "Rename", "Reparent");
                         return;
                     }
                     if (desktop)
@@ -3814,6 +3959,7 @@ namespace CrossEngineEditor
                     {
                         return;
                     }
+                    for (bool dragSelected : { true, false })
                     {
                         auto* dock = window.GetPaneRegistry().Dock("OutlinerDock");
                         auto* tree = dock ? dock->findChild<QTreeView*>("m_objectTree") : nullptr;
@@ -3836,6 +3982,12 @@ namespace CrossEngineEditor
                                 tree->scrollTo(to);
                                 const auto pt = tree->visualRect(to).center();
                                 std::unique_ptr<QMimeData> mime(model->mimeData({from}));
+                                // A drag from an unselected row must work even
+                                // when the old parent is the current selection.
+                                if (!dragSelected)
+                                {
+                                    Check(choose(ownerKey), "select the old parent before dropping its child");
+                                }
                                 QDragEnterEvent enter(pt, tree->defaultDropAction(), mime.get(), Qt::LeftButton, Qt::NoModifier);
                                 QDragMoveEvent move(pt, tree->defaultDropAction(), mime.get(), Qt::LeftButton, Qt::NoModifier);
                                 QDropEvent drop(pt, tree->defaultDropAction(), mime.get(), Qt::LeftButton, Qt::NoModifier);
@@ -3844,14 +3996,21 @@ namespace CrossEngineEditor
                                 QApplication::sendEvent(tree->viewport(), &drop);
                                 QApplication::processEvents();
                                 qInfo("Outliner enter=%d move=%d drop=%d", enter.isAccepted(), move.isAccepted(), drop.isAccepted());
-                                Check(drop.isAccepted() && window.IsSceneDirty() && parent(selected()) == find(sourceKey)->GetEntityId(),
+                                Check(drop.isAccepted() && window.IsSceneDirty() && find(key) && selected() == find(key)->GetEntityId() &&
+                                    parent(selected()) == find(sourceKey)->GetEntityId(),
                                     "Outliner drop reparents a native child");
                                 if (window.IsSceneDirty())
                                 {
                                     replay(undo);
                                 }
-                                Check(!window.IsSceneDirty() && parent(selected()) == find(ownerKey)->GetEntityId(),
+                                Check(!window.IsSceneDirty() && find(key) && find(ownerKey) &&
+                                    selected() == find(dragSelected ? key : ownerKey)->GetEntityId() &&
+                                    parent(find(key)->GetEntityId()) == find(ownerKey)->GetEntityId(),
                                     "one undo restores the dropped child and selection");
+                                if (!choose(key))
+                                {
+                                    return;
+                                }
                             }
                         }
                     }

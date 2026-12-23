@@ -24,6 +24,7 @@
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzToolsFramework/API/ToolsApplicationAPI.h>
 #include <AzToolsFramework/Entity/EditorEntityTransformBus.h>
+#include <AzToolsFramework/Entity/EditorEntityInfoBus.h>
 #include <AzToolsFramework/UI/PropertyEditor/PropertyEditorAPI.h>
 
 namespace CrossEngineEditor
@@ -33,6 +34,7 @@ namespace CrossEngineEditor
     class EntityMirrorBridge final
         : private AZ::EntitySystemBus::Handler
         , private AzToolsFramework::EditorTransformChangeNotificationBus::Handler
+        , private AzToolsFramework::EditorEntityInfoNotificationBus::Handler
         , private AzToolsFramework::PropertyEditorEntityChangeNotificationBus::MultiHandler
         , private AzToolsFramework::ToolsApplicationNotificationBus::Handler
     {
@@ -118,6 +120,9 @@ namespace CrossEngineEditor
 
         // EditorTransformChangeNotificationBus::Handler...
         void OnEntityTransformChanged(const AzToolsFramework::EntityIdList& entityIds) override;
+        void EntityParentChanged(AZ::EntityId id, AZ::EntityId parent, AZ::EntityId oldParent) override;
+        void OnEntityInfoUpdatedOrderEnd(AZ::EntityId parent, AZ::EntityId child, AZ::u64 index) override;
+        AzToolsFramework::EntityIdSet m_reorderedParents;
 
         // PropertyEditorEntityChangeNotificationBus::MultiHandler...
         //! Transform-component events (one per gizmo-drag frame) are routed to the transform-only
