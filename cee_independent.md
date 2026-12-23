@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，仓库 G:/CrossEngineEditor，main 与 baseline-independent 均为 b7c2447，实施分支 feature/sandbox-parity 从干净的 247c160 续做。忽略规则、Qt 6.11.1、VS 18 和两套增量缓存已核对，原生程序哈希与 round3 一致。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，已完成 F2 四档复测和归档，继续 F4 后端往返与 F8 最终回归。 |
+| 进行中与下一步 | 2026-12-23，F2 42f4acd、eb470fd，F3 b07c65c。已完成 F4 最终系统输入复测。接下来 F8 两套完整回归、冒烟及 A7 / B4 复评。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | 两套构建树 evidence/M1/round4，保留 round2 和 round3。命令与结果见 6.3 及验收报告。用 git log --oneline 247c160..HEAD 查本轮提交。 |
 
@@ -373,6 +373,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F4 界面改动后复验**　2026-12-23。系统已恢复双屏 150%，SystemInput.py --stage Dock --mixed 见 F6-after-ui，Inspector 跨屏 421 → 421 并成功拖回。首次 F4-luban 首击未选中 Parent，后续 5 条断言失败。F4-godot 指针偏离，F4-godot-b 检测到鼠标或修饰键已按下，均退出且保留。增加点击前后物理位置检查和桌面激活前后的窗口几何、DPI 记录，未放宽前台、目标或超时检查。F4-luban-b 以 --stage Luban --mixed 通过，双批 20.41 和 22.52 秒，2131 和 91 帧。15 点逐像素检查，10 步编辑与历史链、取消、锁定、重试、原生验证两份五节点场景均通过，SHA256 F283433C94F0…。F4-godot-c 以 --stage Godot 通过，两批 11.09 和 2.34 秒，156 和 112 帧，工具栏创建、属性、撤销重做、取消、保存失败与重试、关闭、重开。文件 541EDA50EEBA…，两次预览均为 138497E75408…。见 round4/F4-system-digests.txt 和各自 run.log。全部成功批次已回到 Default，0 会话违规。
 
 **F2 激活焦点与对照**　2026-12-23。选择器按焦点显示白底，Qt 激活测试桌面的模态顶层后检查焦点确实进入搜索框，取消分支对焦点控件发送 Qt 合成首字符。F2-active 四档的 A2 首启、同目录重启、A3、Godot 和 GodotRead 共 20 次均通过。最终截图时 Windows 已恢复双屏 150%，见 displays-restored.txt。见 round4/F2-active-{run.log,dimensions.txt,visual.log,digests.txt} 和[对照报告](Docs/SandboxReview/M1/comparison.md)。首启、普通窗口、选择器、浮窗和材质外框与官方基准相符。保留工作区重启、工具与插件分组、ADS 按钮和字形差异，不用官方独立材质工具替代 Godot 读回。
 

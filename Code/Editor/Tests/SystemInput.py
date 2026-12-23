@@ -135,6 +135,11 @@ class Batch:
             require(user.SetThreadDesktop(wt.HANDLE(self.handle)), "Cannot bind input worker")
             require(owner(hwnd)[0] == pid, "Expected an editor window on the test desktop")
             require(current() == "Default" and self.guard.poll() is None, "Desktop changed")
+            def geometry():
+                frame = wt.RECT()
+                require(user.GetWindowRect(wt.HWND(hwnd), ct.byref(frame)), "Missing input target")
+                return frame.left, frame.top, frame.right, frame.bottom, user.GetDpiForWindow(wt.HWND(hwnd))
+            before = geometry()
             require(user.SwitchDesktop(wt.HANDLE(self.handle)), "SwitchDesktop failed")
             time.sleep(.15)
             require(current() == self.target, "Wrong input desktop")
@@ -142,6 +147,7 @@ class Batch:
                 user.SetForegroundWindow(wt.HWND(user.GetAncestor(wt.HWND(hwnd), 2)))
                 time.sleep(.1)
             self.check()
+            print("Input target before and after activation", before, geometry(), flush=True)
             require(not any(user.GetAsyncKeyState(code) & 0x8000 for code in (1, 2, 4, 16, 17, 18, 91, 92)),
                     "Mouse or modifier already held")
             print("Active", self.target, "editor", self.pid, flush=True)
@@ -211,7 +217,12 @@ class Batch:
                 if operation == "dock":
                     require(hit == 2, "Not a native caption")
             if operation == "click":
+                point = wt.POINT()
+                require(user.GetCursorPos(ct.byref(point)) and (point.x, point.y) == (a, b),
+                        "Pointer moved before the click")
                 self.send(mouse(2), mouse(4))
+                require(user.GetCursorPos(ct.byref(point)) and (point.x, point.y) == (a, b),
+                        "Pointer moved during the click")
                 self.last_click = a, b
                 self.last_click_time = time.monotonic()
             elif operation in ("down", "drag", "undock", "dock", "caption"):
