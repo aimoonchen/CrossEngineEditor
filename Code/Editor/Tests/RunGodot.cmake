@@ -14,6 +14,9 @@ run/main_scene="res://root.tscn"
 [rendering]
 renderer/rendering_method="gl_compatibility"
 ]=])
+# Godot derives user:// from config/name, independently of CEE_USER_ROOT.
+# Keep parallel fixtures from rotating or opening one another's log.
+file(APPEND "${work}/project.godot" "\n[debug]\nfile_logging/log_path=\"${work}/godot.log\"\n")
 file(WRITE "${work}/root.tscn" [=[[gd_scene format=3]
 
 [node name="Root" type="Node3D"]
@@ -28,6 +31,9 @@ foreach(stage IN ITEMS Godot GodotRead)
     execute_process(COMMAND "${PROBE}" "${bin_native}" "${args}" "${log}" "CEE Sandbox ${stage} finished" godot "${work}"
         RESULT_VARIABLE result)
     file(READ "${log}" output)
+    if(NOT EXISTS "${work}/godot.log")
+        message(FATAL_ERROR "Godot did not create the private project log in ${work}")
+    endif()
     if(NOT result EQUAL 0 OR NOT output MATCHES "CEE Sandbox ${stage} passed"
             OR NOT output MATCHES "CEE session godot starts=1 stops=1 frames=[1-9][0-9]* violations=0"
             OR output MATCHES "Trace::Assert|Trace::Error|CEE session violation|Sandbox failure|ERROR:")

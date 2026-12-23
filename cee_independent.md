@@ -31,7 +31,7 @@ git check-ignore -v build/windows 3rdParty/packages CMakeUserPresets.json
 | 最近核对 | 2026-12-23，G:/CrossEngineEditor，feature/sandbox-parity 从干净的 f0649dd 续做。main 与 baseline-independent 均为 b7c2447。已核对忽略项、Qt 6.11.1、VS 18 x64、两套缓存和后端开关。G:/o3de 8b6d1afa 保持只读。Luban SDK 为 cd2ed21，核对 I:/luban 对应提交的 Scene.cpp 和 Bake.cpp。 |
 | 已验收任务 | 0.2、A0 `4efd2bb`、A1 宿主与路径 `b165848`、A2 首批资源 `8c4a1de`、A3 共享模型和资产窗口 `af134c6`、`902c450`、A4 面板和布局 `4630c12`、`1781378`、`8d7f824`、`964c32b`。A5 键位迁移 `9e43f6c`，菜单 `ff04e5b`，历史路由 `145351f`、`d8a0224`。A6 创建删除、契约、属性与变换、延迟同步 `2321f01`、`dbccef1`、`22c77a8`、`3911fc7`。A7 自动回归 `8f1151c`，三档缩放 `140dfd4`。B1–B2 Luban 快照、回放、子树 `3594809`、`2897e69`、`8581638`。B3 通用界面 `a390fcc`、`7954ba3`、`282da55`、`4fa23f7`、`f2f33e2`、`3ab2930`、`e73bb1c`，A2 图标 `094b831`。B4 只读重读 `6cc2f7c`，Godot 材质 `e7dbe80`，Luban 格式保护 `a4282cf`。B3 拾取与去重 `6053c8a`，B1 Esc `6956f54`，B4 扩展冒烟 `0253338`、锁定与恢复副本 `15ed4b3`、双屏各 20 轮 `b8dbb1d`。B1 部分回放修复 `b44b8a3`。上轮回归 Null 11/11，原生 14/14。本轮详见下行。 |
 | 034ab4c 及此前收尾证据 | 依次为 F5 `8d319c9`、F3 `a83e9a1`、F6 `bffbe1b`、B1 性能 `f4b7d0e`、F7 `75bc1e7`、F1 `9c47ae4`、F2 `8119e86`、F4 `d734626`、F8 [验收报告与后端清单](Docs/SandboxReview/M1/acceptance.md)。各项通过范围见 6.3 顶部，本次提交用 `git log --oneline 07d937a..HEAD` 查找。 |
-| 进行中与下一步 | 2026-12-23，F3 afeb729、F2 f7d3f9d、F4 系统输入及原生重读通过。历史 Manual3 未归因。按 0.4 执行 F8 重新配置构建、两套全量测试、依赖与搬迁、三后端冒烟。A7、B4 待 F8，未建标签，未推送。 |
+| 进行中与下一步 | 2026-12-23，F3 afeb729、F2 f7d3f9d、F4 44f5618。F8 Null 13/13、两套依赖与搬迁通过。原生首轮 18/19，临时项目日志冲突已隔离，双项目定向复验通过。下一步重跑全部原生和后端冒烟。A7、B4 待评，未建标签。 |
 | F6 双屏 | 2026-12-23 用户取消运行中物理断屏、断电验收，不执行。系统 150% / 200% 和 Qt 指定 100% / 200% 均验证双向标题栏拖动、Inspector 跨屏拖靠、坐标与焦点、越界恢复、重启。详见 6.3。 |
 | 验证证据与阻塞 | 两套构建树 evidence/M1/round5，保留 round2–4 和人工副本。命令和结果见 6.3 与验收报告。用 git log --oneline f0649dd..HEAD 查本轮提交。 |
 
@@ -373,6 +373,8 @@ Write-Output "Luban 测试副本 $testProject"
 ```
 
 ### 6.3 新增断言与人工对照
+
+**F8 并发日志**　2026-12-23。原生 round5/F8-first 首轮 18/19，sandbox_windows_godot 因 user://logs/godot.log 打开失败而拒绝验收。Godot core/os/os.cpp 按项目名派生 user://，main/main.cpp 默认在该目录轮转日志，两个临时工程同名。RunGodot.cmake 为每份临时工程设置独立的 debug/file_logging/log_path，并检查日志实际生成，保留 ERROR 检查。F8-godot-isolated 的 Qt 与窗口消息两个项目并发创建和重开，分别生成独立日志，材质与预览哈希相同。未改变用户工程的 Godot 日志配置。
 
 **F4 原生复验**　2026-12-23。本次 F4 以 f7d3f9d 的 profile 产物执行。round5/F4-luban 用 SystemInput.py --stage Luban --mixed，Qt 倍率 1 和 2。Luban 编辑进程接收 218 次系统输入请求，包含结构编辑、手柄、跨屏和故障用例。十步往返的第七步为干净保存点，换父一次投放。LubanRead 独立进程自动验证，未注入按键。原生运行时再分别核对原件和唯一恢复副本，均为 5 节点，SHA256 3876850FCC223959291DC03CCD1F516775FD16F667D47FFF471CB85C88B0379F。round5/F4-godot 用 --stage Godot，新建及重开两个进程分别接收 31、19 次系统输入请求。锁定失败保留原件，重试后 Metallic 为 0.75，材质 541EDA50EEBA…，两份预览 138497E75408…，创建和重开都能查到资产。四个编辑器阶段零失败、零会话违规。核对见 round5/F4-digests.log。
 

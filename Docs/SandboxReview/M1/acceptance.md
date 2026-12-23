@@ -52,6 +52,10 @@
 
 本次 F4 以 f7d3f9d 的 profile 产物执行。round5/F4-luban 用 SystemInput.py --stage Luban --mixed，Qt 倍率 1 和 2。Luban 编辑进程接收 218 次系统输入请求，包含结构编辑、手柄、跨屏和故障用例。十步往返的第七步为干净保存点，换父一次投放。LubanRead 独立进程自动验证，未注入按键。原生运行时再分别核对原件和唯一恢复副本，均为 5 节点，SHA256 3876850FCC223959291DC03CCD1F516775FD16F667D47FFF471CB85C88B0379F。round5/F4-godot 用 --stage Godot，新建及重开两个进程分别接收 31、19 次系统输入请求。锁定失败保留原件，重试后 Metallic 为 0.75，材质 541EDA50EEBA…，两份预览 138497E75408…，创建和重开都能查到资产。四个编辑器阶段零失败、零会话违规。核对见 round5/F4-digests.log。
 
+## F8 首轮与修正
+
+原生 round5/F8-first 首轮 18/19，sandbox_windows_godot 因 user://logs/godot.log 打开失败而拒绝验收。Godot core/os/os.cpp 按项目名派生 user://，main/main.cpp 默认在该目录轮转日志，两个临时工程同名。RunGodot.cmake 为每份临时工程设置独立的 debug/file_logging/log_path，并检查日志实际生成，保留 ERROR 检查。F8-godot-isolated 的 Qt 与窗口消息两个项目并发创建和重开，分别生成独立日志，材质与预览哈希相同。未改变用户工程的 Godot 日志配置。
+
 ## F8 回归（上轮）
 
 | 构建 | 实际通过 | 跳过 | 失败 | 依赖检查 | 只读搬迁 |
