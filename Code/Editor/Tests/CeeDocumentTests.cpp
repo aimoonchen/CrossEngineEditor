@@ -2740,9 +2740,15 @@ namespace CrossEngineEditor
                 const auto axis = screen(AZ::Vector3(0.8f * scale, 0.f, 0.f));
                 const auto end = screen(AZ::Vector3(0.8f * scale + 1.23f, 0.f, 0.f));
                 const auto initial = AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene();
-                mouse(QEvent::MouseButtonPress, axis, Qt::LeftButton);
-                mouse(QEvent::MouseMove, end, Qt::LeftButton);
-                frame();
+                const auto drag = [&]()
+                {
+                    mouse(QEvent::MouseButtonPress, axis, Qt::LeftButton);
+                    mouse(QEvent::MouseMove, (axis + end) * 0.5, Qt::LeftButton);
+                    frame();
+                    mouse(QEvent::MouseMove, end, Qt::LeftButton);
+                    frame();
+                };
+                drag();
                 Check(AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() != initial,
                     "drag previews a native transform before release");
                 if (qEnvironmentVariableIntValue("CEE_WINDOWS_INPUT") == 1)
@@ -2758,11 +2764,7 @@ namespace CrossEngineEditor
                 frame();
                 Check(AZ::Interface<IEngineBackend>::Get()->GetEntityMirror().CaptureScene() == initial &&
                     !window.CanEditHistory(false) && window.IsSceneDirty() == wasDirty, "Escape cancels a live drag without history");
-                mouse(QEvent::MouseButtonPress, axis, Qt::LeftButton);
-                mouse(QEvent::MouseMove, (axis + end) * 0.5, Qt::LeftButton);
-                frame();
-                mouse(QEvent::MouseMove, end, Qt::LeftButton);
-                frame();
+                drag();
                 mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton);
                 frame();
                 AZ::Vector3 world = AZ::Vector3::CreateZero();
