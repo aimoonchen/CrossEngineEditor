@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # Packages are enabled individually. Disabled engines are never searched for.
 set(CEE_SDK_ROOT "$ENV{CEE_SDK_ROOT}" CACHE PATH "Root of installed engine SDKs")
-foreach(key IN ITEMS LUBAN GODOT RBFX FILAMENT)
+foreach(key IN ITEMS GODOT RBFX FILAMENT)
     option(CEE_ENABLE_${key} "Build the ${key} SDK adapter" OFF)
 endforeach()
 
@@ -81,17 +81,9 @@ function(cee_import_sdk package)
         if(path MATCHES "(^|/)([.][.]?|third_party|ThirdParty|CMakeFiles|[.]git|build)(/|$)|(^|/)CMakeCache[.]txt$")
             message(FATAL_ERROR "Non-SDK file in ${package} package: ${path}")
         endif()
-        if(package STREQUAL "Luban" AND path MATCHES "^include/" AND NOT path MATCHES "^include/luban/")
-            message(FATAL_ERROR "Luban SDK must only install public headers under include/luban: ${path}")
-        endif()
         if(path MATCHES "^include/.*[.](h|hh|hpp|hxx|inc|inl)$")
             file(STRINGS "${prefix}/${path}" private_includes REGEX
                 "^[ \t]*#[ \t]*include[ \t]*[<\"](entt/|stdexec/|cgltf|stb_|EASTL/|tsl/|SDL[23_/]|DiligentCore/|third_party/)")
-            if(package STREQUAL "Luban")
-                file(STRINGS "${prefix}/${path}" graphics_includes REGEX
-                    "^[ \t]*#[ \t]*include[ \t]*[<\"](Graphics/|Platforms/|Common/interface/|Diligent|Primitives/)")
-                list(APPEND private_includes ${graphics_includes})
-            endif()
             if(private_includes)
                 message(FATAL_ERROR "${package} SDK header ${path} exposes a private dependency: ${private_includes}")
             endif()

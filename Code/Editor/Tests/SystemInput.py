@@ -110,7 +110,7 @@ def key(code, release=False):
 
 
 class Batch:
-    def __init__(self, pid, hwnd, build, folder, cmake_pid):
+    def __init__(self, pid, hwnd, editor, probe_path, folder, cmake_pid):
         self.pid = pid
         self.pressed = 0
         self.last_click = None
@@ -119,10 +119,10 @@ class Batch:
         self.home = original()
         self.thread_desktop = user.GetThreadDesktop(kernel.GetCurrentThreadId())
         probe = psutil.Process(pid).parent()
-        require(probe and probe.ppid() == cmake_pid and executable(pid) == build / "bin/profile/CrossEngineEditor.exe",
+        require(probe and probe.ppid() == cmake_pid and executable(pid) == editor,
                 "Expected the built test editor")
         self.target = f"CeeTest-{probe.pid}"
-        require(executable(probe.pid) == build / "tests/profile/CeeDesktopTests.exe",
+        require(executable(probe.pid) == probe_path,
                 "Expected a desktop owned by the CEE probe")
         self.handle = user.OpenDesktopW(self.target, 0, False, 0x1ff)
         require(self.handle and desktop_name(self.handle) == self.target, "Cannot open test desktop")
@@ -283,7 +283,10 @@ class Batch:
 
 
 def run(build, stage, root, mixed, native_dpi, fixture):
-    tests = build / "tests/profile"
+    embedded = stage in ("Luban", "Reparent")
+    binary = build / ("editor/bin/RelWithDebInfo" if embedded else "bin/profile")
+    editor = binary / ("LubanEditor.exe" if embedded else "CrossEngineEditor.exe")
+    probe = binary / "EditorProbe.exe" if embedded else build / "tests/profile/CeeDesktopTests.exe"
     root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=stage + "-", dir=root))
     print("Evidence", work, flush=True)
@@ -300,8 +303,9 @@ def run(build, stage, root, mixed, native_dpi, fixture):
             env["QT_SCREEN_SCALE_FACTORS"] = "1;2"
         print("Qt scale overrides:", env.get("QT_SCREEN_SCALE_FACTORS", "none (Windows DPI)"), flush=True)
     script = {"Dock": "Documents", "Reparent": "Luban"}.get(stage, stage)
-    command = ["cmake", f"-DPROBE={tests}/CeeDesktopTests.exe", f"-DBIN={build}/bin/profile",
-               f"-DFIXTURE={tests}/LubanRuntimeTests.exe", *(["-DSTAGE=A2"] if stage == "Dock" else []),
+    command = ["cmake", f"-DPROBE={probe}", f"-DBIN={binary}",
+               *([f"-DFIXTURE={binary}/EditorFixture.exe"] if embedded else []),
+               *(["-DSTAGE=A2"] if stage == "Dock" else []),
                *(["-DREPARENT=ON"] if stage == "Reparent" else []),
                *([f"-DREPARENT_FIXTURE={fixture.resolve().as_posix()}"] if fixture else []),
                "-P", str(Path(__file__).with_name(f"Run{script}.cmake"))]
@@ -325,7 +329,7 @@ def run(build, stage, root, mixed, native_dpi, fixture):
                     pid = int(path.name.split("-")[0])
                     window, operation, *args = path.read_text().split()
                     if not active:
-                        active = Batch(pid, int(window), build, work, child.pid)
+                        active = Batch(pid, int(window), editor, probe, work, child.pid)
                         batches += 1
                     require(active.pid == pid, "Editor changed during batch")
                     if operation == "pause":
@@ -348,7 +352,8 @@ if __name__ == "__main__":
         watch(sys.argv[2], Path(sys.argv[3]))
     else:
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--build", type=Path, required=True)
+        parser.add_argument("--build", type=Path, required=True,
+                            help="Luban windows-editor build for Luban/Reparent, CEE profile build otherwise")
         parser.add_argument("--fixture", type=Path, help="Copy a generated Luban fixture for the Reparent case")
         parser.add_argument("--stage", choices=["Luban", "Godot", "Dock", "Reparent"], required=True)
         scales = parser.add_mutually_exclusive_group()

@@ -60,9 +60,6 @@ function(cee_backend name)
 endfunction()
 
 cee_backend(Null)
-if(CEE_ENABLE_LUBAN)
-    include(cmake/Luban.cmake)
-endif()
 
 if(CEE_ENABLE_RBFX)
     cee_import_sdk(Rbfx external-event-loop scene-edit)
@@ -113,6 +110,6 @@ option(CEE_ENABLE_DOCUMENT_TESTS "Include the opt-in null backend document smoke
 if(CEE_ENABLE_DOCUMENT_TESTS)
     add_subdirectory(Tests)
     target_sources(CrossEngineEditor PRIVATE Tests/CeeDocumentTests.cpp Tests/SandboxFixtures.qrc)
-    set_property(SOURCE Source/Application/RunEditor.cpp Source/Backends/LubanBackend.cpp APPEND PROPERTY COMPILE_DEFINITIONS CEE_ENABLE_DOCUMENT_TESTS)
+    set_property(SOURCE Source/Application/RunEditor.cpp APPEND PROPERTY COMPILE_DEFINITIONS CEE_ENABLE_DOCUMENT_TESTS)
     set_source_files_properties(Tests/CeeDocumentTests.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif()

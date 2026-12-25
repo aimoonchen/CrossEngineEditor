@@ -4,41 +4,15 @@ param(
     [switch]$Documents,
     [string]$RbfxProject,
     [string]$GodotProject,
-    [string]$FilamentScene,
-    [string]$VerifyScene,
-    [string]$ExpectedNodes
+    [string]$FilamentScene
 )
 
 $ErrorActionPreference = 'Stop'
 $Bin = (Resolve-Path $Bin).Path
 $code = (Resolve-Path (Join-Path $PSScriptRoot '../Code/Editor')).Path
-$work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("cee-luban-" + [guid]::NewGuid()))
+$work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("cee-backends-" + [guid]::NewGuid()))
 $env:PATH = "$Bin;$env:PATH"
 $env:QT_FORCE_STDERR_LOGGING = '1'
-$test = Join-Path $work 'LubanRuntimeTests.exe'
-$scene = Join-Path $work 'scene.lbp'
-& cl.exe /nologo /std:c++latest /EHsc /MD /utf-8 "/I$code/Source" "$code/Tests/LubanRuntimeTests.cpp" "/Fo$work/test.obj" "/Fe$test"
-if ($LASTEXITCODE) { throw "Could not compile Luban tests" }
-if ($VerifyScene -or $ExpectedNodes) {
-    if (!$VerifyScene -or !$ExpectedNodes) { throw 'Specify both -VerifyScene and -ExpectedNodes' }
-    $inputScene = (Resolve-Path -LiteralPath $VerifyScene).Path
-    $manifest = (Resolve-Path -LiteralPath $ExpectedNodes).Path
-    $before = (Get-FileHash -LiteralPath $inputScene).Hash
-    & $test --verify $inputScene $manifest
-    if ($LASTEXITCODE -or $before -ne (Get-FileHash -LiteralPath $inputScene).Hash) {
-        throw "Native read-only check failed for $inputScene"
-    }
-    return
-}
-# Legacy CEE v1 Transform-only scene (three nodes, no persistent keys).
-$legacy = Join-Path $work 'legacy.lbp'
-[IO.File]::WriteAllBytes($legacy, [Convert]::FromBase64String("TEJBUAIAAACh4xEFiefTBQEAAAAzjhr6KgAAAAAAAAAAAAAAM8ysRAAAAABAAAAAQAAAAAcBAAAAAAAAQAAAAAMAAAABAAAAAwAAAHgAAAAbAAAAAAAAAP////8AAAAAAAAAAAAAAAAJAAAAAQAAAAEAAAATAAAAAAAAAAAAAADTWYedsRo0GwEAAAADAAAAAAAAAAAAAAAoAAAAAQAAACgAAAAoAAAAAgAAAFAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAgD8AAABAAABAwAAAAAAAAAAAAAAAAAAAgD8AAABAAAAAQAAAAEAAAIA/AAAAQAAAQMAAAAAAAAAAAAAAAAAAAIA/AAAAQAAAAEAAAABABQAAAFNjZW5lBgAAAFBhcmVudAQAAABOb2Rl"))
-$expected = Join-Path $work 'nodes.txt'
-& $test --generate $scene $expected $legacy
-if ($LASTEXITCODE) { throw "Native Luban round trip failed" }
-& $test --verify $scene $expected
-if ($LASTEXITCODE) { throw "Native Luban read-only check failed" }
-
 $session = Join-Path $work 'EngineSessionTests.exe'
 & cl.exe /nologo /std:c++latest /EHsc /MD /utf-8 "/I$code/Source" "$code/Tests/EngineSessionTests.cpp" "/Fo$work/session.obj" "/Fe$session"
 if ($LASTEXITCODE) { throw "Could not compile session tests" }
@@ -54,18 +28,18 @@ $desktop = Join-Path $work 'CeeDesktopTests.exe'
 if ($LASTEXITCODE) { throw "Could not compile the isolated desktop test" }
 
 function Test-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [string]$Marker,
-        [string]$Engine = $Name, [int]$Nodes = 3) {
+        [string]$Engine = $Name) {
     $oldRoot = $env:CEE_USER_ROOT
     try {
         $env:CEE_USER_ROOT = Join-Path $work ("user-$Name-" + [guid]::NewGuid())
-        Invoke-CeeLaunch $Name $Options $ExpectedCode $Marker $Engine $Nodes
+        Invoke-CeeLaunch $Name $Options $ExpectedCode $Marker $Engine
     } finally {
         $env:CEE_USER_ROOT = $oldRoot
     }
 }
 
 function Invoke-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [string]$Marker,
-        [string]$Engine, [int]$Nodes) {
+        [string]$Engine) {
     $err = Join-Path $work "$Name.err"
     $out = Join-Path $work "$Name.out"
     if ($ExpectedCode -eq 0) {
@@ -78,10 +52,6 @@ function Invoke-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [
         if (!$log.Contains("CrossEngineEditor engine=$Engine") -or [regex]::Matches($log, 'CEE session ').Count -ne 1 -or
                 $log -notmatch "CEE session $Engine $expected violations=0") {
             throw "$Name unexpected native lifetime or frame count, see $err"
-        }
-        if ($Engine -eq 'luban' -and (!$log.Contains('CEE Luban viewport ready') -or
-                !$log.Contains('CEE Luban first present completed.') -or !$log.Contains("Luban mirrored $Nodes nodes."))) {
-            throw "Missing Luban D3D12 viewport, see $err"
         }
         if ($Name -eq 'rbfx' -and [regex]::Matches($log, 'Loading resource Scenes/RenderingShowcase_0\.xml').Count -ne 1) {
             throw "Expected exactly one rbfx sample load, see $err"
@@ -106,33 +76,19 @@ function Invoke-CeeLaunch([string]$Name, [string]$Options, [int]$ExpectedCode, [
         if ($log.Contains('CrossEngineEditor engine=') -or $log.Contains('CEE session violation')) {
             throw "$Name published a backend or violated the session protocol, see $err"
         }
-        if ($Engine -eq 'luban' -and (!$log.Contains("Cannot initialize engine 'luban'") -or
-                [regex]::Matches($log, 'CEE session ').Count -ne 1 -or
-                $log -notmatch 'CEE session luban starts=1 stops=1 frames=0 violations=0')) {
-            throw "Failed initialization did not release the Luban session, see $err"
-        }
         Write-Host "PASS $Name"
     } finally {
         if (!$process.HasExited) { $process.Kill() }
     }
 }
 
-$before = (Get-FileHash -LiteralPath $scene).Hash
-Test-CeeLaunch 'default' '' 0 'CrossEngineEditor engine=' luban 1
-Test-CeeLaunch 'project' "--project=""$work""" 0 'CrossEngineEditor engine=' luban 1
-Test-CeeLaunch 'scene' "--scene=""$scene""" 0 'CrossEngineEditor engine=' luban
-Test-CeeLaunch 'projectScene' "--project ""$work"" --scene scene.lbp" 0 'CrossEngineEditor engine=' luban
-Test-CeeLaunch 'luban' "--engine=luban --project ""$work"" --scene scene.lbp" 0 'CEE Luban first present completed.'
-Test-CeeLaunch 'compat' "--backend Luban --project ""$work"" --scene scene.lbp" 0 'CEE Luban first present completed.' luban
-if ($before -ne (Get-FileHash -LiteralPath $scene).Hash) { throw "Startup changed $scene" }
+Test-CeeLaunch 'default' '' 0 'CrossEngineEditor engine=null' null
 Test-CeeLaunch 'invalid' '--engine=unknown' 2 ''
 Test-CeeLaunch 'o3de' '--engine=o3de' 2 ''
-Test-CeeLaunch 'duplicate' '--engine=luban --engine=luban' 2 ''
-Test-CeeLaunch 'conflict' '--engine=luban --backend null' 2 ''
+Test-CeeLaunch 'duplicate' '--engine=null --engine=null' 2 ''
+Test-CeeLaunch 'conflict' '--engine=null --backend godot' 2 ''
 Test-CeeLaunch 'missing' '--engine=' 2 ''
 Test-CeeLaunch 'missingBackend' '--backend' 2 ''
-Test-CeeLaunch 'badScene' "--engine=luban --project ""$work"" --scene missing.lbp" 2 '' luban
-Test-CeeLaunch 'badDefault' "--project ""$work"" --scene missing.lbp" 2 '' luban
 Test-CeeLaunch 'compatNull' '--backend null' 0 'CrossEngineEditor engine=null' null
 Test-CeeLaunch 'null' '--engine=null' 0 'CrossEngineEditor engine=null'
 if ($Documents) {
@@ -154,4 +110,4 @@ if ($GodotProject) {
 if ($FilamentScene) {
     Test-CeeLaunch 'filament' "--engine=filement --scene ""$FilamentScene""" 0 'engine=filament'
 }
-Write-Host "Logs and test product in $work"
+Write-Host "Logs in $work"

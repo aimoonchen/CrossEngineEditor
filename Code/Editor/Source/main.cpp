@@ -40,14 +40,6 @@ namespace CrossEngineEditor
         {
             choice = "filament";
         }
-#if defined(CEE_HAVE_LUBAN)
-        if (!key || choice == "luban")
-        {
-            nameOut = "luban";
-            return CreateLubanBackend();
-        }
-#endif
-
 #if defined(CEE_HAVE_RBFX)
         if (choice == "rbfx")
         {

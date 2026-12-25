@@ -62,40 +62,6 @@ add_test(NAME invalid_paths COMMAND "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:
     -P "${CMAKE_CURRENT_SOURCE_DIR}/InvalidPaths.cmake")
 set_tests_properties(invalid_paths PROPERTIES TIMEOUT 80)
 
-if(CEE_ENABLE_LUBAN)
-    set(fixtures "${CEE_LUBAN_SDK_PREFIX}/share/luban/fixtures")
-    foreach(name IN ITEMS legacy nonuniform zero-scale negative-scale bad-rotation unknown-component
-            external-reference embedded-nul invalid-utf8 zero-key partial-keys duplicate-keys utf8 keyed)
-        cee_sdk_path("${CEE_LUBAN_SDK_PREFIX}" "${fixtures}/${name}.lbp")
-    endforeach()
-    add_executable(LubanFormatTests LubanFormatTests.cpp)
-    target_include_directories(LubanFormatTests PRIVATE ../Source)
-    target_compile_features(LubanFormatTests PRIVATE cxx_std_23)
-    target_compile_options(LubanFormatTests PRIVATE /utf-8)
-    set_target_properties(LubanFormatTests PROPERTIES FOLDER Tests RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests/$<CONFIG>")
-    add_dependencies(LubanFormatTests CeeLubanRuntime)
-    add_dependencies(CrossEngineEditor LubanFormatTests)
-    add_test(NAME luban_formats COMMAND "${CMAKE_COMMAND}" -E env
-        --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:CeeLubanRuntime>" "$<TARGET_FILE:LubanFormatTests>" "${fixtures}")
-    set_tests_properties(luban_formats PROPERTIES TIMEOUT 30 LABELS sandbox)
-
-    add_executable(LubanRuntimeTests LubanRuntimeTests.cpp)
-    target_include_directories(LubanRuntimeTests PRIVATE ../Source)
-    target_compile_features(LubanRuntimeTests PRIVATE cxx_std_23)
-    set_target_properties(LubanRuntimeTests PROPERTIES FOLDER Tests RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests/$<CONFIG>")
-    add_dependencies(CrossEngineEditor LubanRuntimeTests)
-    add_test(NAME sandbox_luban COMMAND "${CMAKE_COMMAND}"
-        "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
-        "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
-    set_tests_properties(sandbox_luban PROPERTIES TIMEOUT 160 LABELS sandbox)
-    cee_windows_input_test(luban RunLuban "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>")
-    add_test(NAME sandbox_clipboard COMMAND "${CMAKE_COMMAND}" -DCLIPBOARD=ON
-        "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"
-        "-DFIXTURE=$<TARGET_FILE:LubanRuntimeTests>" -P "${CMAKE_CURRENT_SOURCE_DIR}/RunLuban.cmake")
-    set_tests_properties(sandbox_clipboard PROPERTIES TIMEOUT 90 LABELS sandbox
-        SKIP_REGULAR_EXPRESSION "SKIP: exclusive Windows clipboard unavailable")
-endif()
-
 if(CEE_ENABLE_GODOT)
     add_test(NAME sandbox_godot COMMAND "${CMAKE_COMMAND}"
         "-DPROBE=$<TARGET_FILE:CeeDesktopTests>" "-DBIN=$<TARGET_FILE_DIR:CrossEngineEditor>"

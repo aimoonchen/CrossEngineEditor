@@ -50,42 +50,42 @@ function(check_case name expected)
 endfunction()
 
 check_case(disabled ok)
-foreach(package IN ITEMS Luban Godot Rbfx Filament)
+foreach(package IN ITEMS Godot Rbfx Filament)
     string(TOUPPER "${package}" key)
     check_case("missing-${package}" "needs a published SDK"
         "-DTEST_ENGINE=${package}" "-DCEE_${key}_SDK_DIR=${WORK}/absent")
 endforeach()
 set(store "${WORK}/SDK 测试")
-set(sdk "${store}/luban/1.0.0-test123-r1/win-x64-msvc1952-md/test")
-set(cmake_dir "${sdk}/lib/cmake/Luban")
-file(MAKE_DIRECTORY "${cmake_dir}" "${sdk}/include/luban" "${sdk}/share/luban")
-file(WRITE "${sdk}/share/luban/sdk.json" [[
-{"package":"Luban","version":"1.0.0","revision":"test123","packaging":1,"abiMajor":1,
+set(sdk "${store}/rbfx/1.0.0-test123-r1/win-x64-msvc1952-md/test")
+set(cmake_dir "${sdk}/lib/cmake/Rbfx")
+file(MAKE_DIRECTORY "${cmake_dir}" "${sdk}/include/rbfx" "${sdk}/share/rbfx")
+file(WRITE "${sdk}/share/rbfx/sdk.json" [[
+{"package":"Rbfx","version":"1.0.0","revision":"test123","packaging":1,"abiMajor":1,
  "platform":"win-x64-msvc1952-md","variant":"test","capabilities":{"viewport":true}}
 ]])
-file(WRITE "${cmake_dir}/LubanConfigVersion.cmake" [[
+file(WRITE "${cmake_dir}/RbfxConfigVersion.cmake" [[
 set(PACKAGE_VERSION "1.0.0")
 set(PACKAGE_VERSION_COMPATIBLE TRUE)
 set(PACKAGE_VERSION_EXACT TRUE)
 ]])
-file(WRITE "${cmake_dir}/LubanConfig.cmake" [=[
+file(WRITE "${cmake_dir}/RbfxConfig.cmake" [=[
 get_filename_component(p "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
-add_library(Luban::Engine SHARED IMPORTED)
-function(luban_deploy_runtime target)
+add_library(Rbfx::Engine SHARED IMPORTED)
+function(rbfx_deploy_runtime target)
 endfunction()
-set_property(TARGET Luban::Engine PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${p}/include")
+set_property(TARGET Rbfx::Engine PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${p}/include")
 foreach(c IN ITEMS DEBUG RELWITHDEBINFO RELEASE)
-    set_target_properties(Luban::Engine PROPERTIES
+    set_target_properties(Rbfx::Engine PROPERTIES
         IMPORTED_LOCATION_${c} "${p}/engine.dll" IMPORTED_IMPLIB_${c} "${p}/engine.lib")
 endforeach()
 if(LEAK)
-    set_property(TARGET Luban::Engine PROPERTY INTERFACE_LINK_LIBRARIES ThirdParty::Private)
+    set_property(TARGET Rbfx::Engine PROPERTY INTERFACE_LINK_LIBRARIES ThirdParty::Private)
 endif()
 if(OUTSIDE)
-    set_property(TARGET Luban::Engine PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${p}/..")
+    set_property(TARGET Rbfx::Engine PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${p}/..")
 endif()
 ]=])
-file(WRITE "${sdk}/include/luban/Public.h" "#pragma once\n")
+file(WRITE "${sdk}/include/rbfx/Public.h" "#pragma once\n")
 file(WRITE "${sdk}/engine.dll" "test")
 file(WRITE "${sdk}/engine.lib" "test")
 file(GLOB_RECURSE files RELATIVE "${sdk}" "${sdk}/*")
@@ -95,23 +95,23 @@ foreach(path IN LISTS files)
     file(SHA256 "${sdk}/${path}" hash)
     file(APPEND "${sdk}/files.sha256" "${hash}  ${path}\n")
 endforeach()
-set(args -DTEST_ENGINE=Luban "-DCEE_LUBAN_SDK_DIR=${sdk}")
+set(args -DTEST_ENGINE=Rbfx "-DCEE_RBFX_SDK_DIR=${sdk}")
 check_case(accepted ok ${args})
-check_case(legacy "is obsolete" ${args} -DCEE_LUBAN_ROOT=old)
+check_case(legacy "is obsolete" ${args} -DCEE_RBFX_ROOT=old)
 check_case(leak "leaks INTERFACE_LINK_LIBRARIES" ${args} -DLEAK=ON)
 check_case(outside "missing or outside" ${args} -DOUTSIDE=ON)
-file(APPEND "${sdk}/include/luban/Public.h" "#include <entt/entity/entity.hpp>\n")
+file(APPEND "${sdk}/include/rbfx/Public.h" "#include <entt/entity/entity.hpp>\n")
 check_case(private-header "exposes a private" ${args})
-file(WRITE "${sdk}/include/luban/Public.h" "#pragma once\n")
+file(WRITE "${sdk}/include/rbfx/Public.h" "#pragma once\n")
 file(SHA256 "${sdk}/files.sha256" digest)
-set(template [[{"schema":1,"backends":{"luban":{
-    "package":"Luban","version":"1.0.0","revision":"test123","packaging":1,"abiMajor":1,
+set(template [[{"schema":1,"backends":{"rbfx":{
+    "package":"Rbfx","version":"1.0.0","revision":"test123","packaging":1,"abiMajor":1,
     "platform":"win-x64-msvc1952-md","variant":"test","capabilities":["viewport"],
     "indexSha256":"@digest@"
 }}}]])
 string(CONFIGURE "${template}" locked @ONLY)
 file(WRITE "${WORK}/src/BackendSdks.lock.json" "${locked}")
-check_case(locked-root ok "-DCEE_SDK_ROOT=${store}" -DCEE_LUBAN_SDK_DIR= -DTEST_ENGINE=Luban)
+check_case(locked-root ok "-DCEE_SDK_ROOT=${store}" -DCEE_RBFX_SDK_DIR= -DTEST_ENGINE=Rbfx)
 string(REPLACE "test123" "test456" different "${locked}")
 file(WRITE "${WORK}/src/BackendSdks.lock.json" "${different}")
 check_case(wrong-revision "revision differs" ${args})

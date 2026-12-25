@@ -64,13 +64,10 @@ if (!$SourceOnly) {
         'Framework/AzQtComponents/AzQtComponents', 'Framework/AzToolsFramework/AzToolsFramework',
         'Framework/AzToolsFramework/AzToolsFramework.Static')
     $targets += 'Editor/CeeBackendNull'
-    foreach ($backend in 'Luban','Rbfx','Filament','Godot') {
+    foreach ($backend in 'Rbfx','Filament','Godot') {
         if ($cache -match "(?m)^CEE_ENABLE_${backend}:BOOL=ON\s*$") {
             $targets += "Editor/CeeBackend$backend"
         }
-    }
-    if ($cache -match '(?m)^CEE_ENABLE_LUBAN:BOOL=ON\s*$') {
-        $targets += 'Editor/CeeLubanRuntime'
     }
     foreach ($target in $targets) {
         $file = Join-Path $BuildDir "Code/$target.vcxproj"

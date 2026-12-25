@@ -73,7 +73,6 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
     unsigned localFrameworks = 0;
     bool qtCore = false;
     bool qtWindows = false;
-    unsigned luban = 0;
     unsigned godot = 0;
     MODULEENTRY32W entry{ sizeof(entry) };
     bool valid = Module32FirstW(snapshot, &entry) != FALSE;
@@ -110,24 +109,11 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
         {
             break;
         }
-#ifdef CEE_EMBEDDED_EXECUTABLE
         if (!_wcsicmp(name, L"CeeLubanRuntime.dll") || !_wcsicmp(name, L"Luban.dll"))
         {
             valid = false;
             break;
         }
-#else
-        if (!_wcsicmp(name, L"CeeLubanRuntime.dll"))
-        {
-            if (_wcsicmp(entry.szExePath, (bin + L"\\CeeLubanRuntime.dll").c_str()) != 0)
-            {
-                std::fwprintf(stderr, L"External Luban runtime: %ls\n", entry.szExePath);
-                valid = false;
-                break;
-            }
-            ++luban;
-        }
-#endif
         godot += !_wcsnicmp(name, L"libgodot", 8) || !_wcsnicmp(name, L"godot.", 6);
         if (!_wcsnicmp(name, L"Atom_", 5) || !_wcsnicmp(name, L"CommonFeaturesAtom", 18) ||
             !_wcsnicmp(name, L"LmbrCentral", 11) || !_wcsnicmp(name, L"CrySystem", 9) ||
@@ -145,9 +131,6 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
     }
     CloseHandle(snapshot);
     return valid && qtCore && qtWindows && localFrameworks == 5 &&
-#ifndef CEE_EMBEDDED_EXECUTABLE
-        luban == (engine == L"luban" ? 1u : 0u) &&
-#endif
         godot == (engine == L"godot" ? 1u : 0u);
 }
 

@@ -9,7 +9,6 @@ namespace CrossEngineEditor
 
     // Each factory is defined in its own adapter. The application only sees IEngineBackend.
     AZStd::unique_ptr<IEngineBackend> CreateNullBackend();
-    AZStd::unique_ptr<IEngineBackend> CreateLubanBackend();
     AZStd::unique_ptr<IEngineBackend> CreateGodotBackend();
     AZStd::unique_ptr<IEngineBackend> CreateFilamentBackend();
     AZStd::unique_ptr<IEngineBackend> CreateRbfxBackend();
