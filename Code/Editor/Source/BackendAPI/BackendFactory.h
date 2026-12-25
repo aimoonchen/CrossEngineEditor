@@ -13,5 +13,4 @@ namespace CrossEngineEditor
     AZStd::unique_ptr<IEngineBackend> CreateGodotBackend();
     AZStd::unique_ptr<IEngineBackend> CreateFilamentBackend();
     AZStd::unique_ptr<IEngineBackend> CreateRbfxBackend();
-    AZStd::unique_ptr<IEngineBackend> CreateDiligentBackend();
 }

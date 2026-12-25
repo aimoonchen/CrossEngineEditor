@@ -64,7 +64,7 @@ if (!$SourceOnly) {
         'Framework/AzQtComponents/AzQtComponents', 'Framework/AzToolsFramework/AzToolsFramework',
         'Framework/AzToolsFramework/AzToolsFramework.Static')
     $targets += 'Editor/CeeBackendNull'
-    foreach ($backend in 'Luban','Diligent','Rbfx','Filament','Godot') {
+    foreach ($backend in 'Luban','Rbfx','Filament','Godot') {
         if ($cache -match "(?m)^CEE_ENABLE_${backend}:BOOL=ON\s*$") {
             $targets += "Editor/CeeBackend$backend"
         }

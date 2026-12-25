@@ -11,7 +11,7 @@ set(FILES
     WelcomeScreen/WelcomeScreenDialog.qrc
     Style/resources.qrc
     Style/CeeDocking.qrc
-    Source/main.cpp
+    Source/Application/RunEditor.cpp
     Source/Application/PrefabLevelIO.h
     Source/Application/EditorPaths.h
     Source/Application/EditorPaths.cpp

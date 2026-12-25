@@ -57,11 +57,7 @@ namespace CrossEngineEditor
         bool m_backgroundBlock = false;
     };
 
-    //! A world-space line segment queued with its requested on-screen width. Diligent (and every
-    //! Diligent backend) cannot render wide lines portably (D3D has no wide lines, Vulkan needs the
-    //! wideLines feature), so any segment wider than ~1px is expanded at flush time into a
-    //! camera-facing quad (two triangles) that keeps a constant pixel width - exactly what Blender's
-    //! polyline shader does. Thin (1px) segments stay in the cheap LINE_LIST batch.
+    //! Wide lines are expanded to camera-facing quads to preserve pixel width across backends.
     struct DebugLineSegment
     {
         AZ::Vector3 m_start;
@@ -94,7 +90,7 @@ namespace CrossEngineEditor
         //! Flush the accumulated line/triangle batches to the backend. Split by depth
         //! state so gizmos submitted with DepthTestOff stay drawn-in-front (Blender look).
         //! The camera state is needed to expand wide lines into screen-constant-width
-        //! camera-facing quads (Diligent has no portable wide-line support).
+        //! camera-facing quads.
         void Flush(ISceneRenderer& renderer, const AzFramework::CameraState& cameraState);
 
         DebugDisplayStyle& Style() { return m_style; }

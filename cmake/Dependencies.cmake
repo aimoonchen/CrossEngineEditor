@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # Only third-party packages. No O3DE engine, SDK, manifest or build tree is queried.
-set(packages_default "${PROJECT_SOURCE_DIR}/3rdParty/packages")
+set(packages_default "${CEE_ROOT}/3rdParty/packages")
 if(DEFINED ENV{CEE_PACKAGES_DIR})
     set(packages_default "$ENV{CEE_PACKAGES_DIR}")
 endif()
@@ -16,6 +16,8 @@ function(cee_package name folder)
         message(FATAL_ERROR "Missing ${module}. Set CEE_PACKAGES_DIR to the unpacked packages directory.")
     endif()
     include("${module}")
+    list(APPEND CEE_DEPENDENCY_PACKAGES "${folder}")
+    set(CEE_DEPENDENCY_PACKAGES "${CEE_DEPENDENCY_PACKAGES}" PARENT_SCOPE)
 endfunction()
 
 cee_package(Lua       Lua-5.4.4-rev1-windows)
@@ -28,7 +30,9 @@ cee_package(lz4       lz4-1.9.4-rev1-windows)
 cee_package(OpenSSL   OpenSSL-1.1.1o-rev1-windows)
 cee_package(SQLite    SQLite-3.37.2-rev1-windows)
 
-list(APPEND CMAKE_PREFIX_PATH "${CEE_PACKAGES_DIR}/qt-6.11.1-rev1-windows/qt")
+set(qt_package qt-6.11.1-rev1-windows)
+list(APPEND CEE_DEPENDENCY_PACKAGES "${qt_package}")
+list(APPEND CMAKE_PREFIX_PATH "${CEE_PACKAGES_DIR}/${qt_package}/qt")
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Widgets Svg SvgWidgets Xml OpenGL OpenGLWidgets
     CorePrivate GuiPrivate WidgetsPrivate)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

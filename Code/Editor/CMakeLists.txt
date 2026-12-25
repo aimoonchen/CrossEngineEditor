@@ -4,24 +4,34 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 #
 
-include("${PROJECT_SOURCE_DIR}/cmake/BackendSdks.cmake")
-add_subdirectory("../../External" "${PROJECT_BINARY_DIR}/External")
-add_executable(CrossEngineEditor WIN32)
-cee_target(CrossEngineEditor)
-cee_sources(CrossEngineEditor crossengineeditor_files.cmake)
-cee_qt(CrossEngineEditor)
-target_include_directories(CrossEngineEditor PRIVATE . Source)
-target_link_libraries(CrossEngineEditor PRIVATE
+if(NOT CEE_EDITOR_TARGET)
+    include("${CEE_ROOT}/cmake/BackendSdks.cmake")
+    set(CEE_EDITOR_TARGET CrossEngineEditor)
+    add_executable(CrossEngineEditor WIN32 Source/main.cpp)
+    cee_deploy(CrossEngineEditor)
+endif()
+add_subdirectory("../../External" "${CMAKE_CURRENT_BINARY_DIR}/External")
+cee_target(${CEE_EDITOR_TARGET})
+cee_sources(${CEE_EDITOR_TARGET} crossengineeditor_files.cmake)
+cee_qt(${CEE_EDITOR_TARGET})
+target_include_directories(${CEE_EDITOR_TARGET} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+target_link_libraries(${CEE_EDITOR_TARGET} PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
     AZ::AzCore AZ::AzFramework AZ::AzQtComponents AZ::AzToolsFramework
     ads::qtadvanceddocking)
 
-# HARD CONSTRAINT (see Plan §A0): all first-party code compiles as C++23.
-set_target_properties(CrossEngineEditor PROPERTIES
-    CXX_STANDARD 23
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-)
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application/CrossEngineEditorApplication.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/AssetEditor/AssetEditorWindow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Window/EditorConsole.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application/SceneHistory.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application/CeeAssetBrowserService.cpp
+    TARGET_DIRECTORY ${CEE_EDITOR_TARGET}
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
+if(NOT CEE_EDITOR_TARGET STREQUAL "CrossEngineEditor")
+    return()
+endif()
 
 # Compile each adapter with its own SDK. A private static dependency propagates
 # the final link requirements without exposing SDK includes or defines to the host.
@@ -50,17 +60,6 @@ function(cee_backend name)
 endfunction()
 
 cee_backend(Null)
-if(CEE_ENABLE_DILIGENT)
-    cee_import_sdk(Diligent d3d12)
-    cee_backend(Diligent
-        Source/Viewport/DiligentSceneRenderer.h
-        Source/Viewport/DiligentSceneRenderer.cpp
-        Source/Viewport/DiligentDebugRenderer.h
-        Source/Viewport/DiligentDebugRenderer.cpp)
-    target_link_libraries(CeeBackendDiligent PRIVATE Diligent::Engine CeeBackendNull)
-    diligent_deploy_runtime(CrossEngineEditor)
-endif()
-
 if(CEE_ENABLE_LUBAN)
     include(cmake/Luban.cmake)
 endif()
@@ -110,35 +109,10 @@ if(CEE_HAVE_TRACY)
     endif()
 endif()
 
-set_source_files_properties(
-    Source/Application/CrossEngineEditorApplication.cpp
-    Source/AssetEditor/AssetEditorWindow.cpp
-    Source/Window/EditorConsole.cpp
-    Source/Application/SceneHistory.cpp
-    Source/Application/CeeAssetBrowserService.cpp
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
-
 option(CEE_ENABLE_DOCUMENT_TESTS "Include the opt-in null backend document smoke test" OFF)
 if(CEE_ENABLE_DOCUMENT_TESTS)
     add_subdirectory(Tests)
     target_sources(CrossEngineEditor PRIVATE Tests/CeeDocumentTests.cpp Tests/SandboxFixtures.qrc)
-    set_property(SOURCE Source/main.cpp Source/Backends/LubanBackend.cpp APPEND PROPERTY COMPILE_DEFINITIONS CEE_ENABLE_DOCUMENT_TESTS)
+    set_property(SOURCE Source/Application/RunEditor.cpp Source/Backends/LubanBackend.cpp APPEND PROPERTY COMPILE_DEFINITIONS CEE_ENABLE_DOCUMENT_TESTS)
     set_source_files_properties(Tests/CeeDocumentTests.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif()
-
-add_custom_command(TARGET CrossEngineEditor POST_BUILD
-    COMMAND "$<TARGET_FILE_DIR:Qt6::qmake>/windeployqt.exe"
-        "$<IF:$<CONFIG:debug>,--debug,--release>" --no-translations --no-compiler-runtime
-        --no-system-d3d-compiler --no-opengl-sw -svgwidgets -xml -opengl -openglwidgets "$<TARGET_FILE:CrossEngineEditor>"
-    VERBATIM)
-
-# Assets change independently of C++ compilation, so refresh them even on a no-op link.
-add_custom_target(CeeEditorResources
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${PROJECT_SOURCE_DIR}/Assets/Editor"
-        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Assets/Editor"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${PROJECT_SOURCE_DIR}/Assets/Engine"
-        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Assets/Engine"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${PROJECT_SOURCE_DIR}/Registry"
-        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Registry"
-    VERBATIM)
-add_dependencies(CrossEngineEditor CeeEditorResources)

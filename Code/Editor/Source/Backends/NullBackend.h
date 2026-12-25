@@ -41,11 +41,6 @@ namespace CrossEngineEditor
         class NullSceneRenderer final : public ISceneRenderer
         {
         public:
-            // Native surface lifecycle. The Null backend has no RHI/swapchain, so it never
-            // becomes "surface ready" and draws nothing. Two uses: the fall-back when the
-            // Diligent backend is not built (CrossEngineEditorApplication::CreateBackendFromCommandLine),
-            // and the entity-mirror/asset-source delegate embedded in DiligentBackend (no engine
-            // scene yet). The editor logic (camera/picking) still runs.
             void OnSurfaceCreated(void* nativeWindowHandle, uint32_t width, uint32_t height) override;
             void OnSurfaceResized(uint32_t width, uint32_t height) override;
             void OnSurfaceAboutToBeDestroyed() override;

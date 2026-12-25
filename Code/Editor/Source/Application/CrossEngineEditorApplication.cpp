@@ -13,7 +13,6 @@
 #include <Application/EntityMirrorBridge.h>
 #include <AzCore/Component/TransformBus.h>
 #include <Framework/EngineNodeComponent.h>
-#include <BackendAPI/BackendFactory.h>
 #include <BackendAPI/IEngineBackend.h>
 #include <BackendAPI/ISceneRenderer.h>
 #include <BackendAPI/IAssetSource.h>
@@ -71,29 +70,27 @@ AZ_POP_DISABLE_WARNING
 
 namespace CrossEngineEditor
 {
-    namespace
+    AZStd::string ReadArgValue(const QStringList& args, const char* key)
     {
-        AZStd::string ReadArgValue(const QStringList& args, const char* key)
+        const QString option = QString::fromUtf8(key);
+        for (qsizetype i = 1; i < args.size(); ++i)
         {
-            const QString option = QString::fromUtf8(key);
-            for (qsizetype i = 1; i < args.size(); ++i)
+            if (args[i].startsWith(option + QLatin1Char('=')))
             {
-                if (args[i].startsWith(option + QLatin1Char('=')))
-                {
-                    return args[i].mid(option.size() + 1).toUtf8().constData();
-                }
-                if (args[i] == option && i + 1 < args.size() && !args[i + 1].startsWith(QStringLiteral("--")))
-                {
-                    return args[i + 1].toUtf8().constData();
-                }
+                return args[i].mid(option.size() + 1).toUtf8().constData();
             }
-            return {};
+            if (args[i] == option && i + 1 < args.size() && !args[i + 1].startsWith(QStringLiteral("--")))
+            {
+                return args[i + 1].toUtf8().constData();
+            }
         }
-    } // namespace
+        return {};
+    }
 
-    CrossEngineEditorApplication::CrossEngineEditorApplication(int* argc, char*** argv)
+    CrossEngineEditorApplication::CrossEngineEditorApplication(int* argc, char*** argv, BackendFactory factory)
         : AzQtComponents::AzQtApplication(*argc, *argv)
         , AzToolsFramework::ToolsApplication(argc, argv)
+        , m_factory(factory)
     {
         setOrganizationName(QStringLiteral("CrossEngineEditor"));
         setApplicationName(QStringLiteral("CrossEngineEditor"));
@@ -173,7 +170,7 @@ namespace CrossEngineEditor
         AzToolsFramework::EditorRequests::Bus::Handler::BusConnect();
 
         // Publish exactly one successfully initialized backend, before creating any panes.
-        m_backend = CreateBackendFromCommandLine();
+        m_backend = m_factory(m_backendName);
         if (!m_backend)
         {
             return;
@@ -459,80 +456,6 @@ namespace CrossEngineEditor
     {
         qWarning("InstanceViewPane(%s) requires QDockWidget. Use ViewPaneRegistry::Open with an ADS instance key.", name);
         return nullptr;
-    }
-
-    AZStd::unique_ptr<IEngineBackend> CrossEngineEditorApplication::CreateBackendFromCommandLine()
-    {
-        const auto args = arguments();
-        const char* key = nullptr;
-        for (const QString& arg : args)
-        {
-            const QString name = arg.section(QLatin1Char('='), 0, 0);
-            if (name == QStringLiteral("--engine") || name == QStringLiteral("--backend"))
-            {
-                if (key)
-                {
-                    qCritical("Specify exactly one --engine or --backend option.");
-                    return {};
-                }
-                key = name == QStringLiteral("--engine") ? "--engine" : "--backend";
-            }
-        }
-        AZStd::string choice = key ? ReadArgValue(args, key) : AZStd::string{};
-        if (key && choice.empty())
-        {
-            qCritical("Missing engine name for %s.", key);
-            return {};
-        }
-        AZStd::to_lower(choice.begin(), choice.end());
-        if (choice == "filement")
-        {
-            choice = "filament";
-        }
-#if defined(CEE_HAVE_LUBAN)
-        if (!key || choice == "luban")
-        {
-            m_backendName = "luban";
-            return CreateLubanBackend();
-        }
-#endif
-
-#if defined(CEE_HAVE_RBFX)
-        if (choice == "rbfx")
-        {
-            m_backendName = "rbfx";
-            return CreateRbfxBackend();
-        }
-#endif
-#if defined(CEE_HAVE_GODOT)
-        if (choice == "godot")
-        {
-            m_backendName = "godot";
-            return CreateGodotBackend();
-        }
-#endif
-#if defined(CEE_HAVE_FILAMENT)
-        if (choice == "filament")
-        {
-            m_backendName = "filament";
-            return CreateFilamentBackend();
-        }
-#endif
-#if defined(CEE_HAVE_DILIGENT)
-        if (choice == "diligent" || choice.empty())
-        {
-            // Standalone demo builds without Luban retain their default.
-            m_backendName = "diligent";
-            return CreateDiligentBackend();
-        }
-#endif
-        if (!choice.empty() && choice != "null")
-        {
-            qCritical("Unknown or unavailable engine '%s' in this build.", choice.c_str());
-            return {};
-        }
-        m_backendName = "null";
-        return CreateNullBackend();
     }
 
     void CrossEngineEditorApplication::CreateEditorRepresentation(AZ::Entity* entity)

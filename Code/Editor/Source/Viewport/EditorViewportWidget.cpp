@@ -215,7 +215,7 @@ namespace CrossEngineEditor
     namespace
     {
         //! Match the native surface type to the RHI the backend presents with. On Windows the
-        //! Diligent D3D12 backend needs a Direct3D surface; other platforms use their native RHI.
+        //! D3D12 needs a Direct3D surface; other platforms use their native RHI.
 #if defined(Q_OS_WIN)
         constexpr QSurface::SurfaceType k_viewportSurfaceType = QSurface::Direct3DSurface;
 #elif defined(Q_OS_MAC)

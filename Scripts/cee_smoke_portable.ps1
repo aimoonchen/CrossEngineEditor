@@ -91,20 +91,18 @@ try {
     } catch [System.UnauthorizedAccessException] {
         Write-Host "Confirmed read-only deployment in $bin"
     }
-    if ($luban -or $cache -notmatch '(?m)^CEE_ENABLE_DILIGENT:BOOL=ON\s*$') {
-        $env:CEE_USER_ROOT = Join-Path $stage 'default-user'
-        $engine = if ($luban) { 'luban' } else { 'null' }
-        $log = Join-Path $stage 'default.log'
-        & "$PSScriptRoot/Invoke-CeeDesktopProbe.ps1" $probe $bin '' $log "CrossEngineEditor engine=$engine" $engine
-        $output = [IO.File]::ReadAllText($log)
-        $session = if ($luban) { 'luban starts=1 stops=1 frames=[1-9][0-9]*' } else { 'null starts=0 stops=0 frames=0' }
-        if ($output -notmatch "CEE session $session violations=0" -or
-            $output -match 'Trace::Assert|Trace::Error|CEE session violation' -or
-            ($luban -and (!$output.Contains('Luban mirrored 1 nodes.') -or !$output.Contains('CEE Luban first present completed.')))) {
-            throw "Unexpected default startup. See $log"
-        }
-        Write-Host "PASS relocated default $engine and unavailable Luban rejection"
+    $env:CEE_USER_ROOT = Join-Path $stage 'default-user'
+    $engine = if ($luban) { 'luban' } else { 'null' }
+    $log = Join-Path $stage 'default.log'
+    & "$PSScriptRoot/Invoke-CeeDesktopProbe.ps1" $probe $bin '' $log "CrossEngineEditor engine=$engine" $engine
+    $output = [IO.File]::ReadAllText($log)
+    $session = if ($luban) { 'luban starts=1 stops=1 frames=[1-9][0-9]*' } else { 'null starts=0 stops=0 frames=0' }
+    if ($output -notmatch "CEE session $session violations=0" -or
+        $output -match 'Trace::Assert|Trace::Error|CEE session violation' -or
+        ($luban -and (!$output.Contains('Luban mirrored 1 nodes.') -or !$output.Contains('CEE Luban first present completed.')))) {
+        throw "Unexpected default startup. See $log"
     }
+    Write-Host "PASS relocated default $engine and unavailable Luban rejection"
     & $cmake "-DPROBE=$probe" "-DBIN=$bin" -P $runner
     if ($LASTEXITCODE) { throw "Deployment failed. See $stage\documents.log" }
     & $cmake "-DPROBE=$probe" "-DBIN=$bin" -DSTAGE=A2 -P $runner

@@ -110,6 +110,13 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
         {
             break;
         }
+#ifdef CEE_EMBEDDED_EXECUTABLE
+        if (!_wcsicmp(name, L"CeeLubanRuntime.dll") || !_wcsicmp(name, L"Luban.dll"))
+        {
+            valid = false;
+            break;
+        }
+#else
         if (!_wcsicmp(name, L"CeeLubanRuntime.dll"))
         {
             if (_wcsicmp(entry.szExePath, (bin + L"\\CeeLubanRuntime.dll").c_str()) != 0)
@@ -120,6 +127,7 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
             }
             ++luban;
         }
+#endif
         godot += !_wcsnicmp(name, L"libgodot", 8) || !_wcsnicmp(name, L"godot.", 6);
         if (!_wcsnicmp(name, L"Atom_", 5) || !_wcsnicmp(name, L"CommonFeaturesAtom", 18) ||
             !_wcsnicmp(name, L"LmbrCentral", 11) || !_wcsnicmp(name, L"CrySystem", 9) ||
@@ -137,7 +145,10 @@ static bool CheckModules(DWORD pid, const std::wstring& engine, const std::wstri
     }
     CloseHandle(snapshot);
     return valid && qtCore && qtWindows && localFrameworks == 5 &&
-        luban == (engine == L"luban" ? 1u : 0u) && godot == (engine == L"godot" ? 1u : 0u);
+#ifndef CEE_EMBEDDED_EXECUTABLE
+        luban == (engine == L"luban" ? 1u : 0u) &&
+#endif
+        godot == (engine == L"godot" ? 1u : 0u);
 }
 
 int wmain(int argc, wchar_t** argv)
@@ -146,7 +157,11 @@ int wmain(int argc, wchar_t** argv)
     {
         return 1;
     }
+#ifdef CEE_EMBEDDED_EXECUTABLE
+    const std::wstring exe = std::wstring(argv[1]) + L"\\" + CEE_EMBEDDED_EXECUTABLE;
+#else
     const std::wstring exe = std::wstring(argv[1]) + L"\\CrossEngineEditor.exe";
+#endif
     std::wstring command = L"\"" + exe + L"\" " + argv[2];
     std::wstring desktopName = L"CeeTest-" + std::to_wstring(GetCurrentProcessId());
     // A desktop alone shares the interactive window station's clipboard.

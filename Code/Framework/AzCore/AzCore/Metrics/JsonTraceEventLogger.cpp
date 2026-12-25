@@ -89,7 +89,7 @@ namespace AZ::Metrics
                 // Recursive call to visit the array fields
                 auto VisitChildFields = [this](const EventValue& entryValue)
                 {
-                    AZStd::visit(*this, entryValue.m_value);
+                    Visit(entryValue);
                 };
                 AZ_Verify(m_jsonWriter.StartArray(), "Failed to start a new array for event string");
                 AZStd::ranges::for_each(fieldValue.GetArrayValues(), VisitChildFields);
@@ -102,7 +102,7 @@ namespace AZ::Metrics
                 {
                     AZ_Verify(m_jsonWriter.Key(entryField.m_name.data(), static_cast<rapidjson::SizeType>(entryField.m_name.size())),
                         R"(Unable to add child field key "%.*s" to event string)");
-                    AZStd::visit(*this, entryField.m_value.m_value);
+                    Visit(entryField.m_value);
                 };
 
                 AZ_Verify(m_jsonWriter.StartObject(), "Failed to start a new object for event string");
@@ -110,8 +110,14 @@ namespace AZ::Metrics
                 AZ_Verify(m_jsonWriter.EndObject(), "Failed to end object for event string");
             }
         }
+        void Visit(const EventValue& value) const;
         EventJsonWriter& m_jsonWriter;
     };
+
+    void VisitField::Visit(const EventValue& value) const
+    {
+        AZStd::visit(*this, value.m_value);
+    }
 
     static void AppendEventField(EventJsonWriter& jsonWriter, const EventField& field)
     {

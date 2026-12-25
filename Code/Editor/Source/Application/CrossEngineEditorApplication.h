@@ -38,6 +38,9 @@ namespace CrossEngineEditor
     class EntityMirrorBridge;
     class CeeAssetBrowserService;
     class IEngineBackend;
+    using BackendFactory = AZStd::unique_ptr<IEngineBackend> (*)(AZStd::string& name);
+    int RunEditor(int argc, char** argv, BackendFactory factory);
+    AZStd::string ReadArgValue(const QStringList& args, const char* key);
 
     //! Material document system tool id (material_migration.md §6.3).
     inline constexpr AZ::Crc32 k_ceeMaterialToolId = AZ_CRC_CE("CEE_MaterialEditor");
@@ -57,7 +60,7 @@ namespace CrossEngineEditor
         AZ_CLASS_ALLOCATOR(CrossEngineEditorApplication, AZ::SystemAllocator)
         AZ_RTTI(CrossEngineEditorApplication, "{4C8E1A90-3D2F-4B77-9A1E-6F0B2C7D5E33}", AzToolsFramework::ToolsApplication)
 
-        CrossEngineEditorApplication(int* argc, char*** argv);
+        CrossEngineEditorApplication(int* argc, char*** argv, BackendFactory factory);
         ~CrossEngineEditorApplication() override;
 
         //! Enter the Qt event loop, driving the AZ system tick from idle (Plan §B3).
@@ -119,7 +122,7 @@ namespace CrossEngineEditor
         void OnIdle();
 
         //! Resolve --engine (legacy --backend). Explicit requests never silently fall back.
-        AZStd::unique_ptr<IEngineBackend> CreateBackendFromCommandLine();
+        BackendFactory m_factory;
 
         AZStd::unique_ptr<AzQtComponents::StyleManager> m_styleManager;
 

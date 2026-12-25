@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # Packages are enabled individually. Disabled engines are never searched for.
 set(CEE_SDK_ROOT "$ENV{CEE_SDK_ROOT}" CACHE PATH "Root of installed engine SDKs")
-foreach(key IN ITEMS LUBAN GODOT RBFX FILAMENT DILIGENT)
+foreach(key IN ITEMS LUBAN GODOT RBFX FILAMENT)
     option(CEE_ENABLE_${key} "Build the ${key} SDK adapter" OFF)
 endforeach()
 

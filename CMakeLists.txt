@@ -28,6 +28,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT CrossEngineEditor)
 
 enable_testing()
+set(CEE_ROOT "${PROJECT_SOURCE_DIR}")
 include(cmake/Dependencies.cmake)
 include(cmake/EditorTargets.cmake)
 add_subdirectory(Code)

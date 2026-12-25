@@ -9,11 +9,10 @@ foreach(path IN LISTS sources)
         code MATCHES "getSourceAsset[(]|[.]Registry[(]|->Registry[(]|SDL_SetHint")
         message(FATAL_ERROR "Private engine implementation used in ${path}")
     endif()
-    if(NOT path MATCHES "/(Viewport|Backends)/Diligent[^/]+[.](h|cpp)$" AND
-        code MATCHES "#[ \t]*include[ \t]*[<\"](Viewport/Diligent|Graphics/GraphicsEngine|Common/interface/|Platforms/interface/)")
-        message(FATAL_ERROR "Diligent used outside the standalone backend in ${path}")
+    if(code MATCHES "#[ \t]*include[ \t]*[<\"](Viewport/Diligent|Graphics/GraphicsEngine|Common/interface/|Platforms/interface/)")
+        message(FATAL_ERROR "Unexpected Diligent dependency in ${path}")
     endif()
-    if(NOT path MATCHES "/(Backends/|Viewport/Diligent|MaterialEditor/(Rbfx|Filament)MaterialSource|Tests/)" AND
+    if(NOT path MATCHES "/(Backends/|MaterialEditor/(Rbfx|Filament)MaterialSource|Tests/)" AND
         code MATCHES "#[ \t]*include[ \t]*[<\"](Backends/|luban/|Urho3D/|filament/|gltfio/|core/extension/)")
         message(FATAL_ERROR "Host includes an engine implementation in ${path}")
     endif()
@@ -51,7 +50,7 @@ function(check_case name expected)
 endfunction()
 
 check_case(disabled ok)
-foreach(package IN ITEMS Luban Godot Rbfx Filament Diligent)
+foreach(package IN ITEMS Luban Godot Rbfx Filament)
     string(TOUPPER "${package}" key)
     check_case("missing-${package}" "needs a published SDK"
         "-DTEST_ENGINE=${package}" "-DCEE_${key}_SDK_DIR=${WORK}/absent")

@@ -4,7 +4,7 @@ target_link_libraries(AzNetworking PRIVATE AZ::AzCore 3rdParty::zstd 3rdParty::O
     PUBLIC 3rdParty::RapidJSON 3rdParty::RapidXML)
 
 # Generate the packet API from the local XML and Jinja templates, never from a previous build.
-set(generator "${PROJECT_SOURCE_DIR}/cmake/AzAutoGen.py")
+set(generator "${CEE_ROOT}/cmake/AzAutoGen.py")
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/Generated")
 set(prefix "${gen}/AzNetworking/AutoGen/CorePackets.AutoPackets")
 set(inputs "${CMAKE_CURRENT_BINARY_DIR}/packets.txt")

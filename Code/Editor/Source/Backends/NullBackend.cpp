@@ -46,11 +46,6 @@ namespace CrossEngineEditor
 
     // --- NullSceneRenderer ---
     //
-    // The Null backend has no engine scene and no RHI/swapchain. It is the fall-back used
-    // only when the Diligent backend is not compiled in. It never reports a ready surface,
-    // so the viewport controller skips all present/overlay work - the editor still runs its
-    // camera/picking/manipulator logic against the camera state.
-
     void NullBackend::NullSceneRenderer::OnSurfaceCreated(void* /*nativeWindowHandle*/, uint32_t width, uint32_t height)
     {
         m_width = AZStd::max(1u, width);
